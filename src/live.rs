@@ -23,7 +23,7 @@ use crate::{
     guide::{Comp, Guide},
     marks::{Marks, Placed, State, Tag, add_icons},
     names::Names,
-    rivals::{self, Rival, Taken},
+    rivals::{self, Partner, Rival, Taken},
     screen::{self, Card, Eyes, Round, Seen, Shop},
     settings::{Settings, beside},
     web::{News, Web},
@@ -70,6 +70,8 @@ pub struct View {
     pub rivals: Vec<Rival>,
     pub taken: Vec<Taken>,
 }
+
+const DOUBLE_UP: u64 = 1160;
 
 /// Processor time and wall time spent since the start.
 #[derive(Clone, Copy)]
@@ -120,6 +122,7 @@ pub struct Engine {
     chosen: Option<usize>,
     hand: Hand,
     others: Vec<Player>,
+    partner: Partner,
     web: Web,
     /// Why the screen cannot be read.
     pub problem: Option<String>,
@@ -159,6 +162,7 @@ impl Engine {
             chosen: None,
             hand: Hand::default(),
             others: Vec::new(),
+            partner: Partner::default(),
             web,
             problem,
             cost: String::new(),
@@ -375,6 +379,7 @@ impl Engine {
             };
             self.hand = Hand::default();
             self.others.clear();
+            self.partner = Partner::default();
             if let Some(eyes) = &mut self.eyes {
                 eyes.forget();
             }
@@ -385,9 +390,12 @@ impl Engine {
         }
         self.live.phase = current.phase;
         self.live.queue = current.queue.or(self.live.queue);
-        if let Some(table) = stats.follow(current) {
+        if let Some(mut table) = stats.follow(current) {
             self.hand.see_board(&table.own.units, &self.names);
             self.live.queue = self.live.queue.or(table.own.queue);
+            if self.live.queue == Some(DOUBLE_UP) {
+                self.partner.take_out(table.own.hp, &mut table.others);
+            }
             self.live.written = Some(table.written);
             self.live.own = Some(table.own);
             self.others = table.others;
@@ -601,7 +609,7 @@ pub fn mode(queue: u64) -> String {
         1090 => "Normal".into(),
         1100 => "Ranked".into(),
         1130 => "Hyper Roll".into(),
-        1160 => "Double Up".into(),
+        DOUBLE_UP => "Double Up".into(),
         1220 => "Tocker's Trials".into(),
         other => format!("kolejka {other}"),
     }

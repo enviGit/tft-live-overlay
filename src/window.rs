@@ -25,16 +25,16 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetMessageW,
+                DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW,
                 GetWindowRect, HMENU, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
                 LoadCursorW, MB_ICONERROR, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
                 MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
                 SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
                 SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TPM_NONOTIFY,
-                TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, WM_DESTROY, WM_ERASEBKGND, WM_EXITSIZEMOVE,
-                WM_LBUTTONUP, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL, WM_PAINT, WM_RBUTTONUP,
-                WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-                WS_EX_TOPMOST, WS_POPUP,
+                TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, WM_DESTROY, WM_ERASEBKGND,
+                WM_EXITSIZEMOVE, WM_LBUTTONUP, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL, WM_PAINT,
+                WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -599,7 +599,8 @@ fn open_menu(window: HWND) {
         let line = TrackPopupMenu(menu.0, flags, point.x, point.y, None, window, None);
         let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu.0);
-        if let Some(game) = game_window() {
+        // Unless another window was clicked in the meantime.
+        if let Some(game) = game_window().filter(|_| GetForegroundWindow() == window) {
             let _ = SetForegroundWindow(game);
         }
         line.0 as usize

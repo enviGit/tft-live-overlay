@@ -31,6 +31,28 @@ pub struct Taken {
     pub of: u32,
 }
 
+/// Finds the partner in Double Up. Partners share their HP, so after a few
+/// fights only one player has had the same HP all the time.
+#[derive(Default)]
+pub struct Partner {
+    maybe: Option<Vec<String>>,
+}
+
+impl Partner {
+    /// Takes the partner out of the list as soon as it is clear who it is.
+    pub fn take_out(&mut self, own_hp: i64, others: &mut Vec<Player>) {
+        let same = others.iter().filter(|other| other.hp == own_hp);
+        let same: Vec<String> = same.map(|other| other.name.clone()).collect();
+        match &mut self.maybe {
+            Some(maybe) => maybe.retain(|name| same.contains(name)),
+            None => self.maybe = Some(same),
+        }
+        if let Some([partner]) = self.maybe.as_deref() {
+            others.retain(|other| other.name != *partner);
+        }
+    }
+}
+
 /// Strength of a board. A rule of thumb, not statistics: a star is worth 60%,
 /// a finished item 20%, a gold of cost 25% and a step of a trait 5%.
 pub fn strength(units: &[Unit], names: &Names) -> f64 {
@@ -146,6 +168,27 @@ mod tests {
             hp,
             units,
         }
+    }
+
+    #[test]
+    fn the_partner_is_the_one_with_the_same_hp() {
+        let mut partner = Partner::default();
+        let mut left = |own: i64, hp: [i64; 3]| {
+            let names = ["A", "B", "C"].into_iter().zip(hp);
+            let mut others: Vec<Player> = names.map(|(n, hp)| player(n, hp, vec![])).collect();
+            partner.take_out(own, &mut others);
+            others.iter().map(|one| one.name.clone()).collect::<String>()
+        };
+        // Everyone starts alike, so nobody is left out yet.
+        assert_eq!(left(100, [100, 100, 100]), "ABC");
+        assert_eq!(left(90, [100, 90, 90]), "ABC");
+        assert_eq!(left(80, [80, 80, 70]), "AC");
+        // A rival who catches up later is still a rival.
+        assert_eq!(left(60, [60, 60, 60]), "AC");
+        // Without a partner in the file nobody disappears.
+        let mut others = vec![player("A", 50, vec![])];
+        Partner::default().take_out(100, &mut others);
+        assert_eq!(others.len(), 1);
     }
 
     #[test]
