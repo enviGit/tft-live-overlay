@@ -62,10 +62,7 @@ impl Facts<'_> {
         let held = self.items.into_iter().flatten();
         let held = held.filter(|(id, count)| {
             let kind = self.names.kind(id);
-            let is_worn = matches!(
-                kind,
-                Some(Kind::Finished | Kind::Artifact | Kind::Radiant)
-            );
+            let is_worn = matches!(kind, Some(Kind::Finished | Kind::Artifact | Kind::Radiant));
             **count > 0 && is_worn
         });
         let best = held.filter_map(|(id, _)| {

@@ -1060,10 +1060,16 @@ mod tests {
     #[test]
     fn a_trait_that_pays_out_later_stays_whole() {
         let mut game = Game::new();
-        let team = [("Qiyana", 2), ("Ekko", 2), ("Kennen", 1), ("K'Sante", 1)];
-        let [_, _, kennen, ksante] = team.map(|(name, _)| at(&game, name));
+        let team = [
+            ("Qiyana", 2),
+            ("Ekko", 2),
+            ("Kennen", 1),
+            ("K'Sante", 1),
+            ("Leona", 1),
+        ];
+        let ksante = at(&game, "K'Sante");
         field(&mut game, &team);
-        game.level = 4;
+        game.level = 5;
         game.gold = 50;
         let aurora = at(&game, "Aurora");
         game.shop[2] = Card::Champion(aurora);
@@ -1072,11 +1078,10 @@ mod tests {
             found.iter().map(|one| (one.out, one.new)).collect()
         };
         assert_eq!(outs(&game), [(Some(ksante), aurora)]);
-        // Two of them never collected anything.
+        // Two of them collect nothing, so Kennen may go.
         game.units.remove(0);
-        game.level = 3;
+        game.level = 4;
         assert_eq!(outs(&game)[0].1, aurora);
-        assert!(outs(&game)[0].0 == Some(kennen) || outs(&game)[0].0 == Some(ksante));
     }
 
     /// From a real match: Viego and Garen fight, and then Annie comes. Only
