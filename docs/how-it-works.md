@@ -32,6 +32,7 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - The program's own window is left out of its pictures, so it can lie anywhere. That needs Windows 10 version 2004 or newer.
 - The encounter is read once, from the text in round 1-1.
 - When a menu, the Team Planner or a choice of augments covers the board, the drawings on the game go away.
+- The program asks Windows to leave its own windows out of pictures of the screen, so that it sees the game behind them. Where Windows does not do that, the settings say so, and what lies under the panel is not read.
 
 ## What is a guess
 
@@ -39,7 +40,9 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - **Chance to win** comes from stars, items, costs and traits of both boards. The program does not know who is next.
 - **Double Up.** The partner is recognised by the shared HP.
 - **Effects.** Less healing, armor and magic resist do not add up, so the program knows which items and champions cause them. It cannot see effects from augments.
-- **Chance to hit** counts the gold, not the free rerolls, which the program does not see.
+- **Chance to hit** is for the whole goal of the advice, such as all copies that three stars still need. Free rerolls count, and so does a duplicator when it makes the last copy.
+- **Places for items.** Nobody gets a fourth item. What went from the bench to a champion since the last fight is a guess until the next fight begins.
+- **Hands of Twisted Fate.** The rewards of three, four and five of a kind come from the League of Legends Wiki. Players have seen others, so take them as likely.
 - **Late game** comes from TFTAcademy. A guide that is silent about it borrows from the comp with the most champions in common, and the panel names it.
 - **Advice** follows plain rules from the guide of the comp, not statistics.
 

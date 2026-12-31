@@ -12,7 +12,7 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 
 ## Co potrafi
 
-- **Plan na planszy** - gdzie stoi każda postać kompozycji i co nosi, narysowane tak, żeby nie zasłaniać planszy. Na zajętym polu zostają same itemy i gwiazdki
+- **Plan na planszy** - gdzie stoi każda postać kompozycji i co nosi, narysowane tak, żeby nie zasłaniać planszy. Znika na czas walki i wraca zaraz po niej
 - **Augmenty** - ocena od S do D pod każdą kartą. Gdy augment dotyczy cechy, której nie grasz, zobaczysz to zamiast oceny
 - **Kompozycje** - poradniki z itemami, zamiennikami, emblematami, augmentami i początkiem gry oraz tym, czym różnią się inne warianty. Ulubione przypniesz gwiazdką
 - **Późna gra** - kto dochodzi na 9 i 10 poziomie i kto kogo zastępuje

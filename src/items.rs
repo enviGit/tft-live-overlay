@@ -870,6 +870,20 @@ impl<'a> Facts<'a> {
         }
     }
 
+    /// Whom a duplicator that is gone has copied, most likely: the champion of
+    /// the comp that was closest to its stars. The rest is like `to_copy`.
+    pub fn copied(&self, comp: Option<&Comp>, limit: u8) -> Option<(usize, u8, u32)> {
+        let spots = comp.into_iter().flat_map(|comp| &comp.board);
+        let close = spots.filter_map(|spot| {
+            let stars = spot.stars.unwrap_or(2).max(2);
+            let missing = copies_for(stars).saturating_sub(self.hand.copies(spot.champion));
+            let fits = self.names.champions[spot.champion].cost <= limit;
+            (fits && (1..=2).contains(&missing)).then_some((spot.champion, stars, missing))
+        });
+        let best = close.min_by_key(|(_, stars, missing)| (*missing, Reverse(*stars)));
+        best.or_else(|| self.to_copy(comp, limit))
+    }
+
     /// Whom a duplicator is meant for, the stars it is about and the copies that
     /// are missing for them.
     ///
@@ -892,7 +906,10 @@ impl<'a> Facts<'a> {
                 let at = spot.champion;
                 let missing = missing(at, stars)?;
                 let carry = comp.carry == Some(at);
-                Some((carry, spot.items.len(), champions[at].cost, at, missing))
+                // Whoever is finished by what lies on the bench goes first.
+                let there = self.duplicators(champions[at].cost);
+                let ends = there.is_some_and(|(_, count)| missing <= count);
+                Some((ends, carry, spot.items.len(), champions[at].cost, at, missing))
             });
             spots.max().map(|(.., at, missing)| (at, stars, missing))
         };
@@ -1289,6 +1306,17 @@ mod tests {
         // With two stars there is nothing left to do for him.
         game.hand.copy(holder);
         assert_eq!(ask(&game, &fast), None);
+        // Another champion of the reroll lacks one copy, the carry five.
+        let second = game.names.by_id("DA_Evelynn19").unwrap();
+        game.field(carry, 2, &[]);
+        game.field(second, 2, &[]);
+        (0..5).for_each(|_| game.hand.copy(second));
+        assert_eq!(ask(&game, &reroll), Some((second, Cause::Copies(3))));
+        // It was used, but the last copy was bought unseen.
+        game.hand.undo_copy(second);
+        game.items.clear();
+        let used = game.facts().copied(Some(&reroll), 3);
+        assert_eq!(used, Some((second, 3, 2)));
     }
 
     /// An emblem is good when it switches on a step of a trait that the comp has.

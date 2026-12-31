@@ -12,7 +12,7 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 
 ## Features
 
-- **Plan on the board** - where each champion of your comp stands and what it wears, drawn small enough to see the board. On a taken hex only the items and stars stay
+- **Plan on the board** - where each champion of your comp stands and what it wears, drawn small enough to see the board. It goes away while you fight and is back right after
 - **Augments** - a grade from S to D under each card. One that is about a trait you do not play says so instead
 - **Comps** - guides with items, replacements, emblems, augments, an early game, and what other variants do differently. Pin your favourites with the star
 - **Late game** - who joins on level 9 and 10, and who takes whose place

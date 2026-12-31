@@ -824,7 +824,7 @@ impl Engine {
         let more = |id: &&String| count(after, id) > count(before, id);
         let back = after.keys().filter(more).any(|id| limit(id).is_some());
         if let Some(limit) = used {
-            let meant = self.facts().to_copy(self.comp(), limit);
+            let meant = self.facts().copied(self.comp(), limit);
             if let Some((champion, stars, missing)) = meant {
                 // Nobody uses one for three stars before the last copy, so one
                 // more was bought unseen. The next fight tells for sure.
