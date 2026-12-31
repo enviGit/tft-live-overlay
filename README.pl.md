@@ -49,7 +49,7 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 | Spokojna część meczu | 0,5% | |
 | Złoto i sklep zmieniają się bez przerwy | 2% | |
 | Najgorszy przypadek, miga cały ekran | 7% | |
-| Pamięć | | 44 MB |
+| Pamięć | | 48 MB |
 | Plik do pobrania | | 1 MB |
 
 Zmierzone w automatycznym teście na maszynie GitHuba, w 1920x1080. Program patrzy na kilka małych fragmentów ekranu i czyta fragment dopiero, gdy się zmieni. Animacje, przezroczystość i przejścia mają osobne wyłączniki.

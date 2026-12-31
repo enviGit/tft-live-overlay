@@ -49,7 +49,7 @@ Riot does not allow other programs to advise by the state of the game or to show
 | Calm part of a match | 0.5% | |
 | Gold and shop change all the time | 2% | |
 | Worst case, everything on the screen flickers | 7% | |
-| Memory | | 44 MB |
+| Memory | | 48 MB |
 | Download | | 1 MB |
 
 Measured in the automated test on a GitHub machine at 1920x1080. The program looks at a few small parts of the screen and reads one only after it changed. Animations, transparency and transitions can be switched off one by one.
