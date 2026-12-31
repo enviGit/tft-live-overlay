@@ -408,10 +408,7 @@ mod tests {
         assert_eq!(reroll.board[0].items, items);
         assert_eq!(reroll.core.as_deref(), Some("DA_KDA19_Emblem"));
         assert_eq!(reroll.tempo.as_deref(), Some("reroll2"));
-        assert_eq!(
-            reroll.augments,
-            ["DA_PandorasBench", "DA_19_PyramidScheme"]
-        );
+        assert_eq!(reroll.augments, ["DA_PandorasBench", "DA_19_PyramidScheme"]);
         // Leona is a tank.
         assert_eq!(reroll.carry, Some(at("DA_Qiyana19")));
         let idol = &reroll.things[0];
@@ -434,7 +431,10 @@ mod tests {
 
     #[test]
     fn text_loses_its_tags() {
-        assert_eq!(plain("K&#x2019;Sante &amp;&nbsp; <b>Kai</b> & co"), "K'Sante & Kai & co");
+        assert_eq!(
+            plain("K&#x2019;Sante &amp;&nbsp; <b>Kai</b> & co"),
+            "K'Sante & Kai & co"
+        );
         assert_eq!(plain("a <b"), "a");
         assert_eq!(base64("SGk_-w"), Some(vec![0x48, 0x69, 0x3f, 0xfb]));
         assert_eq!(base64("a+"), None);

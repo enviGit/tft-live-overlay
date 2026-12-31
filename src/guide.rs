@@ -500,12 +500,13 @@ impl Guide {
         self.leads.get(at).copied().unwrap_or(at)
     }
 
-    /// All variants of a comp with itself, the best one first.
+    /// All variants of a comp with itself, the best ones first.
     pub fn variants(&self, at: usize) -> Vec<usize> {
         let lead = self.lead(at);
-        let others = 0..self.comps.len();
-        let others = others.filter(|other| *other != lead && self.lead(*other) == lead);
-        std::iter::once(lead).chain(others).collect()
+        let mut all: Vec<usize> = (0..self.comps.len()).collect();
+        all.retain(|other| self.lead(*other) == lead);
+        all.sort_by_key(|other| (*other != lead, place(&self.comps[*other])));
+        all
     }
 
     /// What makes a comp better late in the match, and the comp whose guide
