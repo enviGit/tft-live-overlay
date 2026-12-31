@@ -307,7 +307,9 @@ impl Engine {
         // Any champion can be in the shop or in a comp.
         let champions = engine.names.champions.iter();
         let champions = champions.map(|one| ("tft-champion", one.id.clone()));
-        engine.web.icons(version, champions.collect());
+        let traits = engine.names.trait_icons();
+        let traits = traits.map(|id| ("tft-trait", id.to_owned()));
+        engine.web.icons(version, champions.chain(traits).collect());
         engine.web.update(engine.settings.updates);
         engine
     }
@@ -478,6 +480,11 @@ impl Engine {
     }
 
     /// Takes over what is special in this match. The player may know better.
+    /// Whether this kind of match begins with an encounter.
+    pub fn has_encounters(&self) -> bool {
+        self.live.queue != Some(TOCKERS)
+    }
+
     pub fn set_encounter(&mut self, encounter: Option<usize>) {
         self.live.encounter = encounter;
         self.think();
@@ -780,6 +787,9 @@ impl Engine {
         }
         self.live.phase = current.phase;
         self.live.queue = current.queue.or(self.live.queue);
+        if !self.has_encounters() {
+            self.live.encounter = None;
+        }
         if let Some(mut table) = stats.follow(current) {
             self.hand.see_board(&table.own.units, &self.names);
             self.live.queue = self.live.queue.or(table.own.queue);
@@ -805,7 +815,7 @@ impl Engine {
             Some(round) => round == FIRST,
             None => now.duration_since(self.match_start) < OPENING,
         };
-        let search = opening && self.live.encounter.is_none();
+        let search = opening && self.live.encounter.is_none() && self.has_encounters();
         let extras = Extras {
             encounters: search.then_some(&self.encounters),
             offer: (self.settings.augments && !fighting).then_some(&self.augments),
@@ -874,7 +884,8 @@ impl Engine {
             Seen::Encounter(at) => self.live.encounter = Some(at),
             Seen::Cheaper => {
                 self.cheap += 1;
-                if self.live.encounter.is_none() && self.cheap >= CHEAP_READS {
+                let is_open = self.live.encounter.is_none() && self.has_encounters();
+                if is_open && self.cheap >= CHEAP_READS {
                     self.live.encounter = self.encounters.by_id(CHEAPER_LEVELS);
                 }
             }

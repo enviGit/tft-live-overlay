@@ -118,7 +118,7 @@ pub struct Marks {
 struct Layer {
     window: Option<HWND>,
     visible: bool,
-    /// Whether it is out of screenshots.
+    /// Whether it was taken out of screenshots.
     out: bool,
 }
 
@@ -139,32 +139,32 @@ impl Marks {
             grades,
             shift,
         } = drawing;
-        for layer in [&mut self.board, &mut self.shop, &mut self.offer] {
-            layer.keep_out(self.out);
-        }
+        let out = self.out;
         if area != self.area {
             self.repaint();
             self.area = area;
         }
         if units.is_empty() {
             self.board.hide();
-        } else if !self.board.visible || units != self.units {
+        } else if self.board.is_old(out) || units != self.units {
             let canvas = self.paint_board(&units);
-            self.board.put(above, &canvas, area, w!("TFT Live board"));
+            let title = w!("TFT Live board");
+            self.board.put(above, &canvas, area, title, out);
             self.units = units;
             self.painted += 1;
         }
         if tags.is_empty() {
             self.shop.hide();
-        } else if !self.shop.visible || tags != self.tags || shift != self.shift {
+        } else if self.shop.is_old(out) || tags != self.tags || shift != self.shift {
             let canvas = shop_tags(&Screen::new(size(area)), &tags, shift);
-            self.shop.put(above, &canvas, area, w!("TFT Live shop"));
+            let title = w!("TFT Live shop");
+            self.shop.put(above, &canvas, area, title, out);
             (self.tags, self.shift) = (tags, shift);
             self.painted += 1;
         }
         if grades.is_empty() {
             self.offer.hide();
-        } else if !self.offer.visible || grades != self.grades {
+        } else if self.offer.is_old(out) || grades != self.grades {
             let screen = Screen::new(size(area));
             let canvas = tag_row(
                 &screen,
@@ -173,14 +173,10 @@ impl Marks {
                 [GRADES_AT, GRADE_HEIGHT],
                 grade,
             );
-            self.offer
-                .put(above, &canvas, area, w!("TFT Live augments"));
+            let title = w!("TFT Live augments");
+            self.offer.put(above, &canvas, area, title, out);
             self.grades = grades;
             self.painted += 1;
-        }
-        // New windows start inside of screenshots.
-        for layer in [&mut self.board, &mut self.shop, &mut self.offer] {
-            layer.keep_out(self.out);
         }
     }
 
@@ -200,9 +196,19 @@ impl Marks {
                 self.tiles.push((unit.clone(), tile));
             }
         }
-        let [left, top] = screen.at(0.235, 0.325);
-        let [right, bottom] = screen.at(0.75, 0.68);
-        let mut canvas = Canvas::new([left, top, right, bottom]);
+        // Windows mixes the whole window with every picture of the game, so it
+        // is no larger than what it shows.
+        let mut around = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for (_, tile) in &self.tiles {
+            let (left, top) = (tile.left as f32, tile.top as f32);
+            around = [
+                around[0].min(left),
+                around[1].min(top),
+                around[2].max(left + tile.width as f32),
+                around[3].max(top + tile.height as f32),
+            ];
+        }
+        let mut canvas = Canvas::new(around);
         for (_, tile) in &self.tiles {
             canvas.over(tile);
         }
@@ -211,10 +217,9 @@ impl Marks {
 }
 
 impl Layer {
-    fn keep_out(&mut self, out: bool) {
-        if let Some(window) = self.window.filter(|_| self.out != out) {
-            self.out = keep_out(window, out);
-        }
+    /// Whether it has to be painted, no matter what it shows.
+    fn is_old(&self, out: bool) -> bool {
+        !self.visible || self.out != out
     }
 
     fn hide(&mut self) {
@@ -225,7 +230,7 @@ impl Layer {
         self.visible = false;
     }
 
-    fn put(&mut self, above: HWND, canvas: &Canvas, area: RECT, title: PCWSTR) {
+    fn put(&mut self, above: HWND, canvas: &Canvas, area: RECT, title: PCWSTR, out: bool) {
         if self.window.is_none() {
             self.window = open_window(title);
         }
@@ -243,6 +248,12 @@ impl Layer {
             }
         }
         self.visible = true;
+        // New windows start inside of screenshots.
+        if self.out != out {
+            self.out = out;
+            keep_out(window, out);
+            upload(window, canvas, area);
+        }
     }
 }
 

@@ -1200,6 +1200,8 @@
   "Cost": "Coût",
   "Copies": "Copies",
   "under 1%": "moins de 1%",
-  "{from} has them. It takes: {item}": "{from} les porte. Il faut : {item}"
+  "{from} has them. It takes: {item}": "{from} les porte. Il faut : {item}",
+  "Match history": "Historique de la partie",
+  "Traits": "Traits"
  }
 }

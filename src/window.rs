@@ -35,7 +35,7 @@ use windows::{
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
                 DestroyWindow, DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW,
-                GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
+                GetSystemMetrics, GetWindowRect, IsWindowVisible, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
                 KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MA_NOACTIVATE, MB_ICONERROR,
                 MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
                 RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SM_SWAPBUTTON, SW_HIDE,
@@ -102,6 +102,8 @@ struct App {
     dpi: u32,
     timer_ms: u32,
     looks: u32,
+    /// Whether this window was to be taken out of screenshots.
+    asked: bool,
     /// The program sees the game behind this window.
     out: bool,
     /// The menu lies on this window as long as it is open.
@@ -327,6 +329,7 @@ impl App {
             "size": self.panel.size().map(|side| (side * scale).ceil()),
             "place": self.shown,
             "scrolls": self.panel.can_scroll(),
+            "seen": self.panel.is_seen,
             "zones": zones.collect::<Vec<_>>(),
         })
     }
@@ -459,6 +462,7 @@ pub fn run() -> Result<()> {
             dpi: GetDpiForWindow(window).max(96),
             timer_ms: 0,
             looks: 0,
+            asked: false,
             out: false,
             in_menu: false,
             place: [0; 2],
@@ -476,6 +480,7 @@ pub fn run() -> Result<()> {
         tick(window);
         refresh(window);
         let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+        refresh(window);
         tray(window, true);
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
@@ -583,10 +588,13 @@ fn tick(window: HWND) {
 fn refresh(window: HWND) {
     let in_menu = with_app(|app| {
         let out = !app.engine.settings.shots;
-        if app.out != out {
+        // SAFETY: a plain call. Hidden windows cannot be taken out everywhere.
+        if app.asked != out && unsafe { IsWindowVisible(window) }.as_bool() {
+            app.asked = out;
             app.out = keep_out(window, out);
+            app.painted = None;
         }
-        app.panel.is_seen = out && !app.out;
+        app.panel.is_seen = app.asked && !app.out;
         app.engine.draw(window);
         app.in_menu
     });

@@ -1150,6 +1150,8 @@
   "Cost": "Koszt",
   "Copies": "Kopie",
   "under 1%": "poniżej 1%",
-  "{from} has them. It takes: {item}": "Ma je {from}. Potrzebny: {item}"
+  "{from} has them. It takes: {item}": "Ma je {from}. Potrzebny: {item}",
+  "Match history": "Historia meczu",
+  "Traits": "Cechy"
  }
 }

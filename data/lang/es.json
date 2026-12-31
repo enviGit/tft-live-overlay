@@ -1212,6 +1212,8 @@
   "Cost": "Coste",
   "Copies": "Copias",
   "under 1%": "menos del 1%",
-  "{from} has them. It takes: {item}": "Los lleva {from}. Hace falta: {item}"
+  "{from} has them. It takes: {item}": "Los lleva {from}. Hace falta: {item}",
+  "Match history": "Historial de la partida",
+  "Traits": "Atributos"
  }
 }

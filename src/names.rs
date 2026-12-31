@@ -112,6 +112,9 @@ pub enum Kind {
 
 struct Trait {
     name: String,
+    icon: String,
+    /// How the game colours each step: 1 bronze, 3 silver, 5 gold, 6 prismatic.
+    looks: Vec<u8>,
     /// Champions needed for each step. Empty when something else counts.
     steps: Vec<usize>,
     /// The steps are not the same in every match.
@@ -167,8 +170,13 @@ impl Names {
         let traits = data["traits"].as_object().into_iter().flatten();
         let traits = traits.map(|(id, data)| {
             let steps = data["steps"].as_array().into_iter().flatten();
+            let looks = data["looks"].as_array().into_iter().flatten();
             let one = Trait {
                 name: name(id, id),
+                icon: data["icon"].as_str().unwrap_or_default().to_owned(),
+                looks: looks
+                    .filter_map(|look| Some(look.as_u64()? as u8))
+                    .collect(),
                 steps: steps
                     .filter_map(|step| Some(step.as_u64()? as usize))
                     .collect(),
@@ -227,6 +235,22 @@ impl Names {
     pub fn reached(&self, id: &str, count: usize) -> Option<usize> {
         let steps = &self.traits.get(id)?.steps;
         steps.iter().copied().filter(|step| *step <= count).max()
+    }
+
+    /// How the game colours a trait with this many champions.
+    pub fn look(&self, id: &str, count: usize) -> Option<u8> {
+        let found = self.traits.get(id)?;
+        let step = self.reached(id, count)?;
+        let at = found.steps.iter().position(|one| *one == step)?;
+        found.looks.get(at).copied()
+    }
+
+    pub fn trait_icon(&self, id: &str) -> &str {
+        self.traits.get(id).map_or("", |found| &found.icon)
+    }
+
+    pub fn trait_icons(&self) -> impl Iterator<Item = &str> {
+        self.traits.values().map(|found| &*found.icon)
     }
 
     pub fn first_step(&self, id: &str) -> Option<usize> {

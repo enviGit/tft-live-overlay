@@ -291,9 +291,9 @@ try {
     $shop = 0..4 | ForEach-Object { Add-Text @("Jax", "Ezreal", "Jhin", "Ashe", "Jhin")[$_] (0.2362 + 0.1055 * $_) 0.963 }
     $sell = Add-Text "" 0.405 0.913
 
-    $started = "RMS for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS' payload '{`"id`":77,`"queueId`":1220,`"playerCredentials`":{`"gameId`":77,`"puuid`":`"$secretId`"}}'", "LogTFT: Entering LobbyState[ETFTLobbyState::InGame]"
+    $started = "RMS for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS' payload '{`"id`":77,`"queueId`":1100,`"playerCredentials`":{`"gameId`":77,`"puuid`":`"$secretId`"}}'", "LogTFT: Entering LobbyState[ETFTLobbyState::InGame]"
     Write-Log $started
-    Expect "the match started" { param($s) $s.playing -and $s.queue -eq 1220 }
+    Expect "the match started" { param($s) $s.playing -and $s.queue -eq 1100 }
     Expect "round 1-1" { param($s) $s.round -eq "1-1" }
     Expect "the encounter" { param($s) $s.encounter -eq "Golden Prelude" }
     foreach ($label in $box) { $label.Text = "" }
@@ -314,7 +314,15 @@ try {
     $xp4 = (Get-State).needed[3]; Set-Encounter "Cheaper Levels"
     Expect "cheaper levels" { param($s) $s.needed[3] -eq $xp4 - 2 }
     Set-Encounter "Reroll Subscription"
+    # Nothing special ever happens there, so nobody is asked about it.
+    Write-Log "LogTFT: SetActiveQueue=[1220] ActiveQueueId=[1220] GameId=[77]"
+    Expect "no encounter in Tocker's Trials" { param($s) $s.queue -eq 1220 -and $null -eq $s.encounter }
+    Push "Open(Comps)"; Save-Panel "comps-new"
+    Expect "no question about it" { param($s) -not ($s.panel.zones | Where-Object { $_[0] -eq "Open(Encounters)" }) }
+    Push "Back"
     Show-InPictures $false
+    Expect "Windows hides the panel" { param($s) $s.out -and -not $s.panel.seen }
+    Expect "a window that pictures do not show" { -not (Test-InPicture) }
 
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]"
     Expect "combat" { param($s) $s.phase -eq "Combat" }

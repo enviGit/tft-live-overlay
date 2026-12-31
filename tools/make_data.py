@@ -336,7 +336,10 @@ def mark(drop: dict) -> str:
     kind = drop["kind"]
     if kind == "champion":
         return f"champion:{drop.get('cost') or ''}"
-    return f"{kind}:{drop['count']}" if kind in ("gold", "xp", "reroll") else kind
+    if kind in ("gold", "xp", "reroll"):
+        return f"{kind}:{drop['count']}"
+    # Those with a name instead of a kind are special items.
+    return kind if kind in KINDS else "item"
 
 
 def sheets(source: dict, names: dict[str, str], language) -> list[dict]:
@@ -437,7 +440,8 @@ def others(source: dict, out: dict, hands: list[dict], folder: Path) -> None:
             continue
         language = json.loads(file.read_text(encoding="utf-8"))
         if downloads:
-            [there] = downloads.glob(f"{file.stem}_*.json")
+            there = next(downloads.glob(f"{file.stem}_*.json"), None)
+        if downloads and there:
             english = json.loads((downloads / "en_us.json").read_text(encoding="utf-8"))
             english = {one["apiName"]: one["name"] for one in english["items"] if one.get("name")}
             found = official(there, english, ours | traits)
@@ -458,6 +462,24 @@ def others(source: dict, out: dict, hands: list[dict], folder: Path) -> None:
 def hand(step: dict, names: dict[str, str], language) -> list[str]:
     """What a hand of Twisted Fate is called and what it gives."""
     return [pick(HANDS[step["hand"]], language)[0], ", ".join(rewards(step, names, language))]
+
+
+def colours(traits: dict[str, dict]) -> dict[str, dict]:
+    """How the game colours each step of a trait: 1 bronze, 3 silver, 5 gold, 6 prismatic."""
+    if len(sys.argv) < 3:
+        old = json.loads((Path(__file__).parent.parent / "data/game.json").read_text(encoding="utf-8"))
+        return {name: {"looks": t["looks"]} for name, t in old["traits"].items() if "looks" in t}
+    data = json.loads((Path(sys.argv[2]) / "en_us.json").read_text(encoding="utf-8"))
+    ids = {t["id"]: name for name, t in traits.items()}
+    found = {}
+    for part in data["setData"]:
+        for one in part["traits"]:
+            if (name := ids.get(one["apiName"])) and name not in found:
+                steps = (STEPS.get(name) or {}).get("steps") or traits[name].get("thresholds", [])
+                # Some steps have a second colour that a special condition brings.
+                known = {effect["minUnits"]: effect["style"] for effect in reversed(one["effects"])}
+                found[name] = {"looks": [known[step] for step in steps]}
+    return found
 
 
 def official(file: Path, english: dict[str, str], ours: dict[str, str]) -> dict[str, str]:
@@ -575,6 +597,7 @@ def main() -> None:
         for name in sources:
             found = [items[name]] if name in items else [c["id"] for c in by_name[name]]
             effects |= dict.fromkeys(found, effect)
+    looks = colours(traits)
     known = {e["id"]: e for e in source["encounters"]}
     assert set(known) == set(ENCOUNTERS), f"encounters: {set(known) ^ set(ENCOUNTERS)}"
     out = {
@@ -584,7 +607,9 @@ def main() -> None:
         "traits": {
             name: {
                 "pl": t.get("name_pl") or name,
+                "icon": t["id"],
                 **(STEPS.get(name) or {"steps": t.get("thresholds", [])}),
+                **looks.get(name, {}),
                 **({"varies": True} if t.get("varies") else {}),
             }
             for name, t in traits.items()

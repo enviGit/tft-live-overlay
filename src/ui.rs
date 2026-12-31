@@ -39,12 +39,10 @@ pub mod sign {
     pub const BOOK: char = '\u{e736}';
     pub const BOX: char = '\u{e7b8}';
     pub const CHECK: char = '\u{e73e}';
-    pub const CLOCK: char = '\u{e81c}';
     pub const CLOSE: char = '\u{e711}';
     pub const COPY: char = '\u{e8c8}';
     pub const DOWN: char = '\u{e70d}';
     pub const SUN: char = '\u{e706}';
-    pub const SWAP: char = '\u{e8ab}';
     pub const GEAR: char = '\u{e713}';
     pub const LEVEL: char = '\u{e74a}';
     pub const NEXT: char = '\u{e76c}';
@@ -141,6 +139,16 @@ pub fn tier_color(tier: &str) -> Color {
     }
 }
 
+/// As the game colours the steps of a trait.
+pub fn look_color(look: u8) -> Color {
+    match look {
+        6 => rgb(0x9F_ECFF),
+        5 => rgb(0xFF_CC4D),
+        3 => rgb(0xBC_C8D6),
+        _ => rgb(0xD8_9A6A),
+    }
+}
+
 /// How often a reward comes, in percent.
 pub fn share_color(share: u32) -> Color {
     match share {
@@ -224,6 +232,22 @@ fn choice_width(text: &str) -> f32 {
     measure(text, Font::SmallStrong, None)[0] + 18.0
 }
 
+/// A trait with the number of its champions, in the colour of its step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub icon: String,
+    pub text: String,
+    pub color: Color,
+}
+
+impl Mark {
+    const HEIGHT: f32 = 19.0;
+
+    fn width(&self) -> f32 {
+        measure(&self.text, Font::SmallStrong, None)[0] + 29.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     lead: Lead,
@@ -231,6 +255,8 @@ pub struct Row {
     color: Color,
     strong: bool,
     sub: String,
+    /// Small signs below the text, as many as fit in one line.
+    marks: Vec<Mark>,
     trail: Vec<Trail>,
     action: Option<Action>,
 }
@@ -243,6 +269,7 @@ impl Row {
             color: WHITE,
             strong: false,
             sub: String::new(),
+            marks: Vec::new(),
             trail: Vec::new(),
             action: None,
         }
@@ -256,6 +283,11 @@ impl Row {
     pub fn sub(mut self, sub: impl Into<String>) -> Self {
         self.sub = sub.into();
         self.strong = !self.sub.is_empty();
+        self
+    }
+
+    pub fn marks(mut self, marks: Vec<Mark>) -> Self {
+        self.marks = marks;
         self
     }
 
@@ -513,7 +545,12 @@ impl Part {
         } else {
             46.0
         };
-        let height = (title + sub + 14.0).max(least);
+        let marks = if row.marks.is_empty() {
+            0.0
+        } else {
+            Mark::HEIGHT + 5.0
+        };
+        let height = (title + sub + marks + 14.0).max(least);
         if !card.empty {
             let line = Rect::new(start, top, right - start, 1.0);
             self.fill(line, 0.0, LINE);
@@ -539,12 +576,19 @@ impl Part {
             }
             Lead::Cost(cost) => self.cost(at.inset(2.0), *cost),
         }
-        let y = middle - (title + sub) / 2.0;
+        let y = middle - (title + sub + marks) / 2.0;
         let at = Rect::new(start, y, room, title);
         self.words(at, &row.title, font, row.color, Align::Left, true);
         if sub > 0.0 {
             let at = Rect::new(start, y + title, room, sub);
             self.words(at, &row.sub, Font::Small, SECOND, Align::Left, true);
+        }
+        let mut x = start;
+        for one in &row.marks {
+            if x + one.width() > start + room {
+                break;
+            }
+            x += self.mark(one, x, y + title + sub + 5.0) + 4.0;
         }
         // The light goes below the parts that have their own.
         if let Some(action) = row.action {
@@ -667,6 +711,36 @@ impl Part {
             x += width + 5.0;
         }
         self.height += HEIGHT + GAP;
+    }
+
+    fn mark(&mut self, mark: &Mark, x: f32, y: f32) -> f32 {
+        let at = Rect::new(x, y, mark.width(), Mark::HEIGHT);
+        self.fill(at, Mark::HEIGHT / 2.0, mark.color.fade(0.2));
+        self.ops.push(Op::Picture {
+            at: Rect::new(x + 6.0, y + 2.5, 14.0, 14.0),
+            radius: 0.0,
+            id: mark.icon.clone(),
+            alpha: 1.0,
+        });
+        let text = Rect::new(x + 22.0, y, at.w - 22.0, at.h);
+        self.text(text, &mark.text, Font::SmallStrong, mark.color, Align::Left);
+        at.w
+    }
+
+    /// Signs on a card of their own, in as many lines as they need.
+    pub fn marks(&mut self, all: &[Mark]) {
+        let mut card = self.open_card();
+        card.empty = false;
+        let (left, right) = (EDGE + PAD, EDGE + CARD_WIDTH - PAD);
+        let (mut x, mut y) = (left, self.height + 11.0);
+        for one in all {
+            if x > left && x + one.width() > right {
+                (x, y) = (left, y + Mark::HEIGHT + 6.0);
+            }
+            x += self.mark(one, x, y) + 6.0;
+        }
+        self.height = y + Mark::HEIGHT + 11.0;
+        self.close_card(card);
     }
 
     /// Places for a number of each price, next to the name of the line.

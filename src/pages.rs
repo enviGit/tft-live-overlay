@@ -2,7 +2,7 @@
 
 use crate::{
     advice::{LATE, Why},
-    board::{Gain, Move, Swap},
+    board::{self, Gain, Move, Swap},
     coach::{self, Aim, Money, Reason},
     encounters::Favour,
     guide::{ACADEMY, Comp, Kit, OWN, Sheet},
@@ -14,9 +14,9 @@ use crate::{
     screen::Round,
     settings::Switch,
     ui::{
-        Action, BLUE, Face, GREEN, GREY, Lead, Number, ORANGE, PRICES, PURPLE, Part, Pill, RED,
+        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Pill, RED,
         Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color,
-        share_color, sign,
+        look_color, share_color, sign,
     },
     update::{self, Update},
 };
@@ -25,6 +25,8 @@ use crate::{
 const BUYS: usize = 3;
 /// Champions of the late game on the first page. The guide has all of them.
 const LATE_ROWS: usize = 4;
+/// Traits of a comp in a list. Its guide has all of them.
+const MARKS: usize = 4;
 /// Reasons under a comp that fits.
 const REASONS: usize = 2;
 /// Pictures at the end of a reward. More would leave no room for its text.
@@ -725,6 +727,8 @@ impl Pages<'_> {
         if let Some(main) = main {
             row = row.lead(self.champion(main));
         }
+        let marks = self.traits(comp).into_iter().map(|(mark, _)| mark);
+        row = row.marks(marks.take(MARKS).collect());
         if self.engine.chosen() == Some(at) {
             row = row.trail(Trail::Check);
         }
@@ -732,6 +736,22 @@ impl Pages<'_> {
             row = row.trail(Trail::Tier(comp.tier.clone()));
         }
         row.trail(Trail::Pin(self.is_pinned(comp), at))
+    }
+
+    /// What a comp plays: signs with the numbers, and the names of the traits.
+    fn traits(&self, comp: &Comp) -> Vec<(Mark, &str)> {
+        let names = &self.engine.names;
+        let played = board::played(comp, names).into_iter();
+        let marks = played.map(|one| {
+            let known = names.trait_ids().find(|id| **id == one.id);
+            let mark = Mark {
+                icon: names.trait_icon(&one.id).to_owned(),
+                text: one.count.to_string(),
+                color: look_color(one.look),
+            };
+            (mark, known.map_or("", |id| names.trait_name(id)))
+        });
+        marks.collect()
     }
 
     fn is_pinned(&self, comp: &Comp) -> bool {
@@ -920,7 +940,7 @@ impl Pages<'_> {
             (OWN, tab == Tab::Own, Action::Tab(Tab::Own)),
             (ACADEMY, tab == Tab::Academy, Action::Tab(Tab::Academy)),
         ]);
-        if tab == Tab::Fits && engine.live.playing {
+        if tab == Tab::Fits && engine.live.playing && engine.has_encounters() {
             let known = engine.live.encounter;
             let name = known.map(|at| engine.encounters.list()[at].name.clone());
             let name = name.unwrap_or_else(|| tr("Choose").into());
@@ -1147,6 +1167,17 @@ impl Pages<'_> {
             matches!(kind, Some(Kind::Emblem | Kind::Artifact | Kind::Radiant))
         });
         let core = core.map(|id| Row::new(engine.names.item(id)).lead(Lead::Item(id.clone())));
+        let traits = self.traits(comp).into_iter();
+        let traits: Vec<Mark> = traits
+            .map(|(mark, name)| Mark {
+                text: format!("{} {name}", mark.text),
+                ..mark
+            })
+            .collect();
+        if !traits.is_empty() {
+            body.heading(tr("Traits"));
+            body.marks(&traits);
+        }
         self.variants(body);
         let parts = [
             (tr("The comp needs"), core.collect()),
@@ -1260,7 +1291,8 @@ impl Pages<'_> {
     /// Everything to look up, one tap away from each other.
     fn sheets(&self, head: &mut Part, body: &mut Part) {
         let sheets = &self.engine.guide.sheets;
-        head.bar(tr("Cheat sheets"));
+        let title = sheets.get(self.sheet).map(|sheet| &*sheet.title);
+        head.bar(title.unwrap_or_else(|| tr("Match history")));
         let tabs = sheets.iter().map(|sheet| &*sheet.short);
         let tabs = tabs.chain([tr("History")]).enumerate();
         let tabs: Vec<_> = tabs
@@ -1302,7 +1334,7 @@ impl Pages<'_> {
         let copies = std::array::from_fn(|at| guide.copies(at as u8 + 1));
         body.line(&mut card, tr("Copies"), copies, "", false);
         body.close_card(card);
-        for note in pool {
+        if let Some(note) = pool {
             body.note(note, SECOND);
         }
     }

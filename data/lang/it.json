@@ -1202,6 +1202,8 @@
   "Cost": "Costo",
   "Copies": "Copie",
   "under 1%": "meno dell'1%",
-  "{from} has them. It takes: {item}": "Li ha {from}. Serve: {item}"
+  "{from} has them. It takes: {item}": "Li ha {from}. Serve: {item}",
+  "Match history": "Cronologia della partita",
+  "Traits": "Tratti"
  }
 }

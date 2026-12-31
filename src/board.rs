@@ -6,7 +6,7 @@
 use std::{cmp::Reverse, collections::BTreeMap};
 
 use crate::{
-    advice::{Hand, LATE, copies_for},
+    advice::{Hand, LATE},
     client::Unit,
     coach::Facts,
     guide::Comp,
@@ -92,6 +92,43 @@ pub fn traits<'a>(units: &'a [Unit], names: &'a Names) -> BTreeMap<&'a str, usiz
     };
     let found = found.iter();
     found.map(|(name, all)| (*name, count(name, all))).collect()
+}
+
+/// A trait that a comp switches on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Active {
+    pub id: String,
+    pub count: usize,
+    /// How the game colours it.
+    pub look: u8,
+}
+
+/// What a comp plays, the strongest trait first. Traits that every champion
+/// has for itself are left out.
+pub fn played(comp: &Comp, names: &Names) -> Vec<Active> {
+    let units: Vec<Unit> = comp
+        .board
+        .iter()
+        .map(|spot| Unit {
+            id: names.champions[spot.champion].id.clone(),
+            // Two stars are the usual ones in a finished comp.
+            stars: spot.stars.unwrap_or(2),
+            items: spot.items.clone(),
+        })
+        .collect();
+    let found = traits(&units, names);
+    let found = found.into_iter().filter(|(id, _)| !names.is_unique(id));
+    let mut found: Vec<Active> = found
+        .filter_map(|(id, count)| {
+            Some(Active {
+                id: id.to_owned(),
+                count,
+                look: names.look(id, count)?,
+            })
+        })
+        .collect();
+    found.sort_by_key(|one| std::cmp::Reverse((one.look, one.count)));
+    found
 }
 
 fn stars_of(copies: u32) -> u8 {
@@ -471,7 +508,7 @@ pub fn spread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{coach::testing::Game, guide::Late};
+    use crate::{advice::copies_for, coach::testing::Game, guide::Late};
 
     fn at(game: &Game, name: &str) -> usize {
         let mut all = game.names.champions.iter();
@@ -489,6 +526,26 @@ mod tests {
     fn hold(game: &mut Game, name: &str, copies: u32) {
         let at = at(game, name);
         (0..copies).for_each(|_| game.hand.copy(at));
+    }
+
+    #[test]
+    fn a_comp_tells_what_it_plays() {
+        let game = Game::new();
+        let find = |name: &str| {
+            let comp = game.guide.comps.iter().find(|comp| comp.name == name);
+            played(comp.unwrap(), &game.names)
+        };
+        let looks: Vec<u8> = find("Qiyana Evelynn Reroll")
+            .iter()
+            .map(|one| one.look)
+            .collect();
+        assert!(!looks.is_empty() && looks.is_sorted_by(|a, b| a >= b));
+        for comp in &game.guide.comps {
+            let played = played(comp, &game.names);
+            assert!(played.iter().any(|one| one.look > 1), "{}", comp.name);
+            let has_icon = |one: &Active| !game.names.trait_icon(&one.id).is_empty();
+            assert!(played.iter().all(has_icon));
+        }
     }
 
     #[test]
@@ -632,10 +689,10 @@ mod tests {
         };
         assert!(found.changes.iter().all(|(_, new)| !unique(*new)));
         // Champions at hand are the easiest ones.
-        let new = found.changes[0].1;
-        game.hand.copy(new);
-        let again = ask(&game, 9);
-        assert!(again.changes.iter().any(|(_, one)| *one == new));
+        for (_, new) in &found.changes {
+            game.hand.copy(*new);
+        }
+        assert_eq!(ask(&game, 9).changes.len(), found.changes.len());
         // Two free places: nobody has to go for them.
         let more = ask(&game, 11);
         assert_eq!(more.changes[0].0, None);

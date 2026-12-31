@@ -18,8 +18,9 @@ use windows::{
             ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
         },
         UI::WindowsAndMessaging::{
-            FindWindowExW, FindWindowW, GetClientRect, GetForegroundWindow, GetWindowTextW,
-            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+            FindWindowExW, FindWindowW, GWL_EXSTYLE, GetClientRect, GetForegroundWindow,
+            GetWindowLongPtrW, GetWindowTextW, SetWindowDisplayAffinity, SetWindowLongPtrW,
+            WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED,
         },
     },
     core::{HSTRING, PCWSTR, w},
@@ -264,14 +265,26 @@ fn place(area: &RECT, part: Part) -> RECT {
 
 /// Takes a window out of every picture of the screen, so that the program sees
 /// the game behind it. Works from Windows 10 2004 on. Tells whether it is out.
+///
+/// Windows 10 refuses this for a window that was painted with
+/// `UpdateLayeredWindow`, unless it is visible and becomes a layered window
+/// anew. That takes its picture away, so the caller has to paint it again.
 pub fn keep_out(window: HWND, out: bool) -> bool {
     let affinity = if out {
         WDA_EXCLUDEFROMCAPTURE
     } else {
         WDA_NONE
     };
-    // SAFETY: a plain call for a window of this thread.
-    unsafe { SetWindowDisplayAffinity(window, affinity) }.is_ok() && out
+    // SAFETY: plain calls for a window of this thread.
+    let done = unsafe {
+        SetWindowDisplayAffinity(window, affinity).is_ok() || {
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as isize));
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+            SetWindowDisplayAffinity(window, affinity).is_ok()
+        }
+    };
+    done && out
 }
 
 /// How much smaller the numbers are taken from the screen, and how high they

@@ -1204,6 +1204,8 @@
   "Cost": "Kosten",
   "Copies": "Kopien",
   "under 1%": "unter 1%",
-  "{from} has them. It takes: {item}": "{from} trägt sie. Nötig: {item}"
+  "{from} has them. It takes: {item}": "{from} trägt sie. Nötig: {item}",
+  "Match history": "Matchverlauf",
+  "Traits": "Attribute"
  }
 }
