@@ -166,7 +166,13 @@ impl Marks {
             self.offer.hide();
         } else if !self.offer.visible || grades != self.grades {
             let screen = Screen::new(size(area));
-            let canvas = tag_row(&screen, &grades, &OFFER_CARDS, [GRADES_AT, GRADE_HEIGHT], grade);
+            let canvas = tag_row(
+                &screen,
+                &grades,
+                &OFFER_CARDS,
+                [GRADES_AT, GRADE_HEIGHT],
+                grade,
+            );
             self.offer
                 .put(above, &canvas, area, w!("TFT Live augments"));
             self.grades = grades;

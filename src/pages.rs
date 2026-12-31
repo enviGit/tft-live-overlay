@@ -789,7 +789,9 @@ impl Pages<'_> {
             self.switch(tr("Visible in screenshots"), Switch::Shots),
         ]);
         let note = if self.is_seen {
-            tr("Windows does not keep the panel out of screenshots on this computer. The program cannot read what lies under it.")
+            tr(
+                "Windows does not keep the panel out of screenshots on this computer. The program cannot read what lies under it.",
+            )
         } else {
             tr("While screenshots show the panel, the program cannot read what lies under it.")
         };

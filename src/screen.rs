@@ -1416,9 +1416,8 @@ mod tests {
         assert_eq!(at(&light(200).without(&from, Some(&far)), 1228, 0), 200);
         // Light between the cards and dim light on them do not matter.
         let names = light(200).names_only(OFFER_NAMES);
-        let middle = |card: usize| {
-            ((OFFER_CARDS[card] - OFFER_NAMES.x) / OFFER_NAMES.w * 1229.0) as usize
-        };
+        let middle =
+            |card: usize| ((OFFER_CARDS[card] - OFFER_NAMES.x) / OFFER_NAMES.w * 1229.0) as usize;
         assert!((0..3).all(|card| at(&names, middle(card), 40) == 255));
         assert_eq!(at(&names, usize::midpoint(middle(0), middle(1)), 40), 0);
         assert_eq!(at(&light(100).names_only(OFFER_NAMES), middle(1), 40), 0);

@@ -1058,8 +1058,9 @@ mod tests {
         game.hold(&[&kit[0]]);
         let gives = game.facts().items(Some(&comp)).gives;
         assert!(gives.iter().all(|one| one.champion != Some(carry)));
-        let other = comp.board.iter().find(|spot| spot.champion != carry);
-        let other = other.unwrap().champion;
+        let mut others = 0..game.names.champions.len();
+        let fits = |at: &usize| *at != carry && game.facts().fit_of(*at, &kit[0]) > 0;
+        let other = others.find(fits).unwrap();
         game.field(other, 2, &[]);
         let gives = game.facts().items(Some(&comp)).gives;
         assert_eq!(gives[0].champion, Some(other));
