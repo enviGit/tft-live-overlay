@@ -923,7 +923,9 @@ impl<'a> Facts<'a> {
             let fits = self.names.champions[spot.champion].cost <= limit;
             (fits && (1..=2).contains(&missing)).then_some((spot.champion, stars, missing))
         });
-        let key = self.key(comp, limit).map(|(at, _, missing)| (at, 2, missing));
+        let key = self
+            .key(comp, limit)
+            .map(|(at, _, missing)| (at, 2, missing));
         let key = key.filter(|(.., missing)| *missing <= 2).into_iter();
         let best = key
             .chain(close)
@@ -1491,7 +1493,10 @@ mod tests {
         game.hold(&[tiny]);
         let ask = |game: &Game| {
             let gives = game.facts().items(Some(&fast)).gives;
-            gives.into_iter().next().map(|one| (one.champion, one.cause))
+            gives
+                .into_iter()
+                .next()
+                .map(|one| (one.champion, one.cause))
         };
         game.field(one, 1, &[]);
         assert_eq!(ask(&game), None);
