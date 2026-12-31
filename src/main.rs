@@ -5,6 +5,7 @@
 #![recursion_limit = "256"]
 
 mod advice;
+mod anvils;
 mod augments;
 mod bench;
 mod board;

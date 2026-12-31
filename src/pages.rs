@@ -984,7 +984,7 @@ impl Pages<'_> {
         body.heading(tr("Show in the game"));
         body.card(&[
             self.switch(tr("Plan on the board"), Switch::Plan),
-            self.switch(tr("Augment grades"), Switch::Augments),
+            self.switch(tr("Augment and item grades"), Switch::Augments),
         ]);
         body.heading(tr("At your own risk"));
         body.card(&[
@@ -1221,7 +1221,7 @@ impl Pages<'_> {
             let row = Row::new(engine.names.item(&one.item))
                 .sub(sub)
                 .lead(Lead::Item(one.item.clone()));
-            match engine.guide.emblem_tier(&one.item) {
+            match engine.guide.item_tier(&one.item) {
                 Some(tier) => row.trail(Trail::Tier(tier.to_owned())),
                 None => row,
             }

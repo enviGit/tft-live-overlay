@@ -62,7 +62,7 @@ pub enum News {
     Comps(Vec<Comp>),
     /// Scores by id.
     Augments(Scores),
-    Emblems(Tiers),
+    Items(Tiers),
     Icons(Icons),
     Update(Update),
     /// How it goes with one of the lists, by its place in `LISTS`.
@@ -74,7 +74,7 @@ pub enum News {
 }
 
 /// Files of the lists from TFTAcademy.
-const LISTS: [&str; 3] = ["comps.json", "augments.json", "emblems.json"];
+const LISTS: [&str; 3] = ["comps.json", "augments.json", "items.json"];
 
 /// When something was asked for on the web.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -160,11 +160,12 @@ impl Web {
             .collect()
     }
 
-    /// The same for the grades of emblems.
-    pub fn emblems(&self, set: u64, forced: bool) -> Tiers {
+    /// The same for the grades of finished items: those that everybody can
+    /// build, emblems, artifacts and radiant ones.
+    pub fn items(&self, set: u64, forced: bool) -> Tiers {
         let kept = self.list(2, set, ITEMS, forced, move |answer| {
-            let tiers = emblem_tiers(answer, set);
-            (!tiers.is_empty()).then(|| (json!(tiers), News::Emblems(tiers)))
+            let tiers = item_tiers(answer, set);
+            (!tiers.is_empty()).then(|| (json!(tiers), News::Items(tiers)))
         });
         let kept = kept.as_object().into_iter().flatten();
         kept.filter_map(|(id, tier)| Some((id.clone(), tier.as_str()?.to_owned())))
@@ -290,13 +291,21 @@ impl Web {
     }
 }
 
-/// The newest list of emblems for a set. There are others for other items.
-fn emblem_tiers(answer: &Value, set: u64) -> Tiers {
+/// The newest list of each kind of item for a set.
+fn item_tiers(answer: &Value, set: u64) -> Tiers {
     let lists = answer["items_tierlists"].as_array().into_iter().flatten();
-    let emblems = lists.filter(|list| list["set"] == set && list["type"] == "emblems");
-    let newest = emblems.max_by_key(|list| list["updated"].as_str());
-    let tiers = newest.and_then(|list| list["tier"].as_object());
-    let ids = tiers.into_iter().flatten().flat_map(|(tier, ids)| {
+    let mut newest: BTreeMap<&str, &Value> = BTreeMap::new();
+    for list in lists.filter(|list| list["set"] == set) {
+        let Some(kind) = list["type"].as_str() else {
+            continue;
+        };
+        let known = newest.entry(kind).or_insert(list);
+        if known["updated"].as_str() < list["updated"].as_str() {
+            *known = list;
+        }
+    }
+    let tiers = newest.values().filter_map(|list| list["tier"].as_object());
+    let ids = tiers.flatten().flat_map(|(tier, ids)| {
         let ids = ids.as_array().into_iter().flatten();
         ids.filter_map(|id| Some((id.as_str()?.to_owned(), tier.clone())))
     });
@@ -392,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_emblem_list_counts() {
+    fn the_newest_list_of_each_kind_counts() {
         let answer = json!({ "items_tierlists": [
             { "set": 19, "type": "emblems", "updated": "2026-12-01", "tier": { "S": ["DA_Jazz19_Emblem"] } },
             { "set": 19, "type": "emblems", "updated": "2026-12-30", "tier": {
@@ -401,12 +410,13 @@ mod tests {
             { "set": 19, "type": "ornns", "updated": "2026-12-31", "tier": { "S": ["DA_Artifact"] } },
             { "set": 18, "type": "emblems", "updated": "2026-12-31", "tier": { "S": ["Old"] } }
         ] });
-        let tiers = emblem_tiers(&answer, 19);
+        let tiers = item_tiers(&answer, 19);
         assert_eq!(
             (&*tiers["DA_KDA19_Emblem"], &*tiers["DA_Jazz19_Emblem"]),
             ("S", "C")
         );
-        assert_eq!(tiers.len(), 2);
-        assert!(emblem_tiers(&json!({}), 19).is_empty());
+        assert_eq!(tiers["DA_Artifact"], "S");
+        assert_eq!(tiers.len(), 3);
+        assert!(item_tiers(&json!({}), 19).is_empty());
     }
 }

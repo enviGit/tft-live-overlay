@@ -419,6 +419,12 @@ struct Draft<'a> {
     room: Room,
 }
 
+/// An item that a component finishes: its place among those to come, who gets
+/// it, and its id.
+pub type PartUse = (usize, usize, String);
+/// Champions that wait for a component, with the place of the item.
+pub type Waiting = Vec<(usize, usize)>;
+
 impl Items {
     /// Whom the advice names for something on the bench.
     pub fn meant(&self, id: &str, names: &Names) -> Option<usize> {
@@ -441,7 +447,7 @@ impl Items {
 
 impl<'a> Facts<'a> {
     /// The board of the last fight without those that were sold since.
-    fn here(&self) -> impl Iterator<Item = &'a Unit> {
+    pub fn here(&self) -> impl Iterator<Item = &'a Unit> {
         let (units, names, hand) = (self.units, self.names, self.hand);
         let mut units = units.iter();
         std::iter::from_fn(move || {
@@ -826,6 +832,32 @@ impl<'a> Facts<'a> {
         next.min_by_key(|id| Reverse(worth(id))).cloned()
     }
 
+    /// What a component would be for: the place of the item among those to come,
+    /// its champion and the item, if it can be finished with one at hand, and
+    /// everybody who waits for the component, with the place of the item.
+    pub fn uses_of_part(&self, comp: Option<&Comp>, part: &str) -> (Option<PartUse>, Waiting) {
+        let Draft { stock, missing, .. } = self.draft(comp);
+        let recipes = &self.names.recipes;
+        let mut left = stock;
+        let mut now = None;
+        let mut waiting = Vec::new();
+        for (place, (recipe, champion)) in missing.iter().enumerate() {
+            let [first, second] = *recipe;
+            let other = match part {
+                _ if part == first => second,
+                _ if part == second => first,
+                _ => continue,
+            };
+            waiting.push((*champion, place));
+            let has = left.take_half(other, *champion) || take(&mut left.held, other);
+            if has && now.is_none() {
+                let item = recipes.iter().find(|(_, one)| one == recipe);
+                now = item.map(|(id, _)| (place, *champion, id.clone()));
+            }
+        }
+        (now, waiting)
+    }
+
     /// Good items that the components at hand make for a champion that still
     /// lacks one.
     fn instead(&self, comp: Option<&Comp>, draft: &Draft) -> Option<Build> {
@@ -1045,7 +1077,7 @@ impl<'a> Facts<'a> {
         good.flatten().filter(|part| recipe.contains(part)).count()
     }
 
-    fn suits(&self, champion: usize, id: &str) -> bool {
+    pub fn suits(&self, champion: usize, id: &str) -> bool {
         let champion = &self.names.champions[champion];
         champion.good.iter().any(|good| good == id) && !self.has_trait_of(champion, id)
     }
@@ -1296,7 +1328,7 @@ impl<'a> Facts<'a> {
             .names
             .emblems()
             .filter_map(|id| {
-                let general = match self.guide.emblem_tier(id) {
+                let general = match self.guide.item_tier(id) {
                     Some("S") => 6,
                     Some("A") => 4,
                     Some("B") => 2,

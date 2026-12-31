@@ -369,7 +369,7 @@ impl Names {
         found.map(|(item, _)| &**item)
     }
 
-    /// Everything that is worth recognising on the bench.
+    /// Everything that is worth recognising on the bench or at an anvil.
     pub fn wearable(&self) -> impl Iterator<Item = &String> {
         self.items.keys().filter(|id| self.kind(id).is_some())
     }

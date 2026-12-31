@@ -17,6 +17,7 @@ use windows::Win32::{
 
 use crate::{
     advice::{Buy, Facts, Hand, LATE, Proof, Unlock, Why},
+    anvils::{self, Anvils, Choice},
     augments::{Augments, Cards},
     bench::Bench,
     board::{Move, Swap},
@@ -26,7 +27,7 @@ use crate::{
     guide::{Comp, Guide, Late, Spot},
     items::{self, Held, Items, Source},
     lang::{self, fill, tr},
-    marks::{Drawing, Marks, Placed, State, Tag},
+    marks::{Drawing, Marks, Offered, Placed, State, Tag},
     names::{Effect, Kind, Names},
     pages::is_id,
     paint::add_icons,
@@ -82,6 +83,8 @@ pub struct Live {
     pub offer: Option<Cards>,
     /// All that were on offer in this match.
     pub offered: BTreeSet<usize>,
+    /// The items of an anvil or a chest to choose from right now.
+    pub anvil: Option<Vec<anvils::Card>>,
     /// Items on the bench, once they were read.
     pub items: Option<Held>,
     pub own: Option<Own>,
@@ -101,6 +104,9 @@ pub struct View {
     pub taken: Vec<Taken>,
     /// Slot of the best augment on offer.
     pub best: Option<usize>,
+    /// What the items of an anvil are good for, and the place of the best one.
+    pub choices: Vec<Choice>,
+    pub best_item: Option<usize>,
     pub items: Items,
     /// Who takes healing, armor and magic resist from the enemy.
     pub against: Vec<(Effect, Source)>,
@@ -247,6 +253,7 @@ pub struct Engine {
     pub marks: Marks,
     pub augments: Augments,
     pub encounters: Encounters,
+    anvils: Anvils,
     /// XP for each level in this match.
     pub needed: Vec<u32>,
     /// How often a level was cheaper than usual.
@@ -308,10 +315,11 @@ impl Engine {
         let (names, web) = (Names::embedded(), Web::new());
         let mut guide = Guide::embedded(&names);
         guide.set_academy(web.comps(guide.set, false));
-        guide.set_emblem_tiers(web.emblems(guide.set, false));
+        guide.set_item_tiers(web.items(guide.set, false));
         let mut augments = Augments::embedded();
         augments.set_scores(&web.augments(guide.set, false));
         let fate = Fate::embedded(&names);
+        let anvils = Anvils::embedded(&names);
         let mut engine = Self {
             live: Live::default(),
             view: View::default(),
@@ -322,6 +330,7 @@ impl Engine {
             marks: Marks::default(),
             augments,
             encounters: Encounters::embedded(),
+            anvils,
             cheap: 0,
             hidden: false,
             unfolded: false,
@@ -393,7 +402,7 @@ impl Engine {
         let set = self.guide.set;
         self.web.comps(set, forced);
         self.web.augments(set, forced);
-        self.web.emblems(set, forced);
+        self.web.items(set, forced);
         self.web.patch();
     }
 
@@ -502,8 +511,8 @@ impl Engine {
         self.guide = Guide::embedded(&self.names);
         self.guide
             .set_academy(self.web.comps(self.guide.set, false));
-        let tiers = self.web.emblems(self.guide.set, false);
-        self.guide.set_emblem_tiers(tiers);
+        let tiers = self.web.items(self.guide.set, false);
+        self.guide.set_item_tiers(tiers);
         self.encounters = Encounters::embedded();
         self.augments = Augments::embedded();
         let scores = self.web.augments(self.guide.set, false);
@@ -521,7 +530,7 @@ impl Engine {
             any = true;
             match news {
                 News::Augments(scores) => self.augments.set_scores(&scores),
-                News::Emblems(tiers) => self.guide.set_emblem_tiers(tiers),
+                News::Items(tiers) => self.guide.set_item_tiers(tiers),
                 News::Update(update) => self.update = Some(update),
                 News::List(which, look) => self.looks_at_lists[which] = look,
                 News::Version(look) => self.version = look,
@@ -661,6 +670,11 @@ impl Engine {
         if let Some(cards) = live.offer.as_ref().filter(|_| self.settings.advice) {
             view.best = self.augments.best(cards, comp, &self.names);
         }
+        if let Some(cards) = &live.anvil {
+            let advice = self.settings.advice;
+            view.choices = self.facts().choices_of(comp, cards, advice);
+            view.best_item = anvils::best(&view.choices).filter(|_| advice);
+        }
         if live.playing && self.settings.rivals && !units.is_empty() {
             view.rivals = rivals::compare(units, &self.others, comp, &self.names);
             view.chance = rivals::overall(&view.rivals);
@@ -688,7 +702,9 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let buy = self.view.buy.iter().filter(|_| clear).map(|buy| Tag {
+        // An anvil takes the place of the shop.
+        let shop = clear && live.anvil.is_none();
+        let buy = self.view.buy.iter().filter(|_| shop).map(|buy| Tag {
             slot: buy.slot,
             text: self.reason(buy.why),
             strong: buy.affordable && buy.why < Why::Copy,
@@ -712,10 +728,30 @@ impl Engine {
             units,
             tags,
             grades: grades.collect(),
+            items: if clear { self.on_offer() } else { Vec::new() },
             shift: live.shift,
         };
         self.marks.out = !self.settings.shots;
         self.marks.show(own_window, area, drawing);
+    }
+
+    /// What to draw on the cards of an anvil.
+    fn on_offer(&self) -> Vec<Offered> {
+        let cards = self.live.anvil.iter().flatten();
+        let all = cards.zip(&self.view.choices).enumerate();
+        let all = all.map(|(at, (card, choice))| {
+            let champions = choice.champions.iter();
+            Offered {
+                middle: card.middle,
+                tier: choice.tier.clone(),
+                makes: choice.makes.clone(),
+                champions: champions
+                    .map(|at| self.names.champions[*at].id.clone())
+                    .collect(),
+                strong: self.view.best_item == Some(at),
+            }
+        });
+        all.filter(Offered::says_something).collect()
     }
 
     /// Whether the board and the shop can be drawn on. When the screen gives no
@@ -951,6 +987,7 @@ impl Engine {
         let extras = Extras {
             encounters: search.then_some(&self.encounters),
             offer: (self.settings.augments && !fighting).then_some(&self.augments),
+            anvils: self.settings.augments.then_some(&self.anvils),
             bench: self.settings.advice.then_some(&mut self.bench),
             tockers: self.live.queue == Some(TOCKERS),
         };
@@ -1046,6 +1083,7 @@ impl Engine {
                 self.live.offered.extend(offer.iter().flatten().flatten());
                 self.live.offer = offer;
             }
+            Seen::Anvil(cards) => self.live.anvil = cards,
             Seen::Items(items) => {
                 let known = self.live.items.clone();
                 let new_board = self.board_since.is_some_and(|at| now - at < BOARD_IS_NEW);
@@ -1149,6 +1187,12 @@ impl Engine {
                     card.map(|at| (self.augments.name(at), self.augments.grade(at)))
                 })),
                 "best": self.view.best,
+                "anvil": live.anvil.iter().flatten().zip(&self.view.choices).map(|(card, one)| {
+                    let names = one.champions.iter();
+                    let names = names.map(|at| &self.names.champions[*at].name);
+                    json!([card.id, one.tier, names.collect::<Vec<_>>(), one.makes, card.middle])
+                }).collect::<Vec<_>>(),
+                "best_item": self.view.best_item,
                 "items": live.items,
                 "build": self.view.items.builds.iter().map(|one| {
                     let name = &self.names.champions[one.champion].name;

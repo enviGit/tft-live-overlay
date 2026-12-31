@@ -27,6 +27,7 @@ use windows::{
 };
 
 use crate::{
+    anvils::{self, Anvils},
     augments::{Augments, Cards},
     bench::Bench,
     digits,
@@ -77,6 +78,9 @@ const OFFER: Part = part(0.18, 0.25, 0.64, 0.50);
 /// Middles of the cards, and how far their text goes to each side.
 pub const OFFER_CARDS: [f32; 3] = [0.2757, 0.5, 0.7236];
 const OFFER_TEXT: f32 = 0.066;
+/// The names on the cards of an anvil or a chest, which take the place of the
+/// shop together with the bar above it. Nothing else is written on the cards.
+const ANVIL: Part = part(0.20, 0.898, 0.61, 0.039);
 /// Text is this bright in every colour, unlike the moving cards behind it.
 const LIGHT: u8 = 120;
 /// The box under the round that tells in round 1-1 what is special in this
@@ -181,6 +185,8 @@ pub enum Seen {
     Sale(Option<u32>),
     /// None when the choice is over.
     Offer(Option<Cards>),
+    /// The same for the items of an anvil or a chest.
+    Anvil(Option<Vec<anvils::Card>>),
     /// Whether the interface is in sight, with no menu in front of the board.
     Clear(bool),
     /// How far the interface is moved sideways, as a part of the width.
@@ -460,12 +466,14 @@ struct Watches {
     offer: Watch,
     items: Watch,
     encounter: Watch,
+    anvil: Watch,
 }
 
 /// What to look for besides the round, the level, the gold and the shop.
 pub struct Extras<'a> {
     /// Only while there may be a choice of augments.
     pub offer: Option<&'a Augments>,
+    pub anvils: Option<&'a Anvils>,
     pub bench: Option<&'a mut Bench>,
     /// Only while the match begins.
     pub encounters: Option<&'a Encounters>,
@@ -501,6 +509,8 @@ pub struct Eyes {
     raw_gold: Option<u32>,
     /// Where the names of the augments are. Everything else on the cards moves.
     names_of_offer: Option<Part>,
+    /// An anvil or a chest is open.
+    choosing: bool,
     looks: u32,
     /// Text recognitions so far, for tests.
     pub texts: u32,
@@ -528,6 +538,7 @@ impl Eyes {
             quick_gold: Strip::default(),
             raw_gold: None,
             names_of_offer: None,
+            choosing: false,
             looks: 0,
             texts: 0,
         })
@@ -541,6 +552,7 @@ impl Eyes {
         self.told = 0.0;
         self.dragging = false;
         self.names_of_offer = None;
+        self.choosing = false;
         (self.glance, self.kept) = (Glance::default(), None);
         self.raw_gold = None;
     }
@@ -559,6 +571,9 @@ impl Eyes {
         names: &Names,
     ) -> Result<Vec<Seen>, String> {
         let mut seen = Vec::new();
+        if self.choosing {
+            return Ok(seen);
+        }
         let Some(area) = area(game).filter(|_| in_front(game)) else {
             return Ok(seen);
         };
@@ -666,8 +681,16 @@ impl Eyes {
             seen.push(Seen::Shift(shift));
         }
 
+        // An anvil hides the level, the gold and the shop.
+        match extras.anvils.filter(|_| self.clear != Some(false)) {
+            Some(anvils) if signs.gold.is_none() && free(BAR) && free(ANVIL) => {
+                self.see_anvil(&area, anvils, &mut seen)?;
+            }
+            _ => self.close_anvil(&mut seen),
+        }
+
         // Behind a menu everything keeps the value it had.
-        if self.clear != Some(false) {
+        if self.clear != Some(false) && !self.choosing {
             if let Some(bar) = &bar {
                 let level = bar.part(inside(LEVEL.moved(shift), BAR));
                 self.see_level(&level, &names.xp, &mut seen)?;
@@ -682,6 +705,8 @@ impl Eyes {
             if free(SHOP) {
                 self.see_shop(&area, shift, names, &mut seen)?;
             }
+        }
+        if self.clear != Some(false) {
             if let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
                 && self.looks.is_multiple_of(ITEMS_EVERY)
                 && free(ITEMS)
@@ -752,7 +777,7 @@ impl Eyes {
             if (shift - self.shift.unwrap_or(usual)).abs() > LEAST_SHIFT {
                 self.shift = Some(shift);
             }
-        } else if self.clear != Some(true) {
+        } else if self.clear != Some(true) || self.choosing {
             self.gold.misses = 0;
         } else if self.gold.misses >= PATIENCE && self.gold.known.take().is_some() {
             // It is there, but it cannot be read: better none than an old one.
@@ -925,6 +950,44 @@ impl Eyes {
             *card = found.map_or(Card::Unread, Card::Champion);
         }
         Ok(shop)
+    }
+
+    /// Looks for items to choose from where the shop is usually.
+    fn see_anvil(
+        &mut self,
+        area: &RECT,
+        anvils: &Anvils,
+        seen: &mut Vec<Seen>,
+    ) -> Result<(), String> {
+        let place = place(area, ANVIL);
+        let look = capture(&place, 1.0, u32::MAX)?.look(8);
+        if !self.watches.anvil.is_due(look, Instant::now()) {
+            return Ok(());
+        }
+        let image = capture(&place, 2.0, self.ocr.max_side)?;
+        let mut cards = anvils.find(&self.read(&image.clear_text(WHOLE, 1, PADDING))?);
+        // From parts of the text to parts of the picture without its edge, and
+        // then to parts of the screen.
+        let whole = (image.width + 2 * PADDING) as f32;
+        for card in &mut cards {
+            let middle = (card.middle * whole - PADDING as f32) / image.width as f32;
+            card.middle = ANVIL.x + middle * ANVIL.w;
+        }
+        self.watches.anvil.done(cards.len() > 1);
+        if cards.len() > 1 {
+            self.choosing = true;
+            seen.push(Seen::Anvil(Some(cards)));
+        } else if self.watches.anvil.is_lost() {
+            self.close_anvil(seen);
+        }
+        Ok(())
+    }
+
+    fn close_anvil(&mut self, seen: &mut Vec<Seen>) {
+        if std::mem::take(&mut self.choosing) {
+            self.watches.anvil = Watch::default();
+            seen.push(Seen::Anvil(None));
+        }
     }
 
     /// The panel at `own` is wiped out of the picture, or its texts would be

@@ -156,8 +156,8 @@ $twin.early = @(@{ id = "DA_Olaf19"; items = @() }, @{ id = "DA_Sett19"; items =
 @{ shape = 5; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
 $grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
 @{ shape = 5; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
-$emblems = Join-Path $data "emblems.json"
-@{ shape = 5; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A" } } | ConvertTo-Json | Set-Content $emblems
+$kinds = Join-Path $data "items.json"
+@{ shape = 5; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A"; DA_Artifact_TitanicHydra = "S"; DA_Artifact_Fishbones = "B"; DA_Artifact_Mittens = "A"; DA_Artifact_GoldCollector = "S" } } | ConvertTo-Json | Set-Content $kinds
 # Tips and rivals are off until somebody switches them on.
 @{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19"); advice = $true; rivals = $true } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
 function Test-Drawing([string]$Title) {
@@ -471,6 +471,40 @@ try {
     Show-InPictures $true; Save-Panel "items"; Show-InPictures $false
     foreach ($box in $boxes) { $box.Visible = $false }
     Expect "an empty bench" { param($s) @($s.items.PSObject.Properties).Count -eq 0 }
+
+    # An anvil opens in place of the shop, the level and the gold.
+    $before = Get-State; $cardTexts = $shop | ForEach-Object { $_.Text }; $xpTexts = $level.Text, $xp.Text
+    function Set-Anvil([string[]]$Names) {
+        $script:offers = foreach ($at in 0..3) {
+            $label = Add-Text $Names[$at] 0.3 0.901
+            $label.Left = [int](@(0.314, 0.4405, 0.567, 0.694)[$at] * $area.Width - $label.Width / 2); $label
+        }
+    }
+    foreach ($label in @($level, $xp) + $shop) { $label.Text = "" }
+    $goldBox.Visible = $priceBox.Visible = $freeBox.Visible = $false
+    Set-Anvil @("Titanic Hydra", "Fishbones", "Mittens", "Gold Collector")
+    Expect "grades of the artifacts" { param($s) ($s.anvil | ForEach-Object { $_[1] }) -join "," -eq "S,B,A,S" }
+    Expect "the best artifact goes to the carry" { param($s) $s.best_item -eq 0 -and $s.anvil[0][2][0] -eq "Kai'Sa" }
+    Expect "they are drawn, the shop is not" { (Test-Drawing "TFT Live items") -and -not (Test-Drawing "TFT Live shop") }
+    Expect "gold and level stay known" { param($s) $s.gold -eq $before.gold -and $s.level -eq $before.level }
+    Show-InPictures $true; Save-Screen "anvil"; Show-InPictures $false
+    foreach ($label in $offers) { $form.Controls.Remove($label) }
+    # With a sword on the bench, one component finishes an item at once.
+    $box = New-Object System.Windows.Forms.PictureBox
+    $box.Image = $picture; $box.Size = $picture.Size; $box.Location = New-Object System.Drawing.Point 8, 240
+    $form.Controls.Add($box)
+    Set-Anvil @("Sparring Gloves", "Negatron Cloak", "Tear Of The Goddess", "B.F. Sword")
+    Expect "components to choose from" { param($s) $s.items.$sword -eq 1 -and @($s.anvil).Count -eq 4 -and $s.anvil[1][0] -eq "DA_Component_NegatronCloak" }
+    "Anvil: $((Get-State).anvil | ConvertTo-Json -Compress -Depth 5), best $((Get-State).best_item)"
+    Expect "the one that finishes an item" { param($s) $null -ne $s.best_item -and $s.anvil[$s.best_item][3] }
+    Show-InPictures $true; Save-Screen "anvil-parts"; Show-InPictures $false
+    foreach ($label in $offers) { $form.Controls.Remove($label) }
+    $box.Visible = $false
+    foreach ($at in 0..4) { $shop[$at].Text = $cardTexts[$at] }
+    $level.Text, $xp.Text = $xpTexts
+    $goldBox.Visible = $priceBox.Visible = $freeBox.Visible = $true
+    Expect "the shop is back" { param($s) @($s.anvil).Count -eq 0 -and -not (Test-Drawing "TFT Live items") -and ($s.shop -join ",") -eq ($before.shop -join ",") -and @($s.items.PSObject.Properties).Count -eq 0 }
+    Expect "nobody was bought or sold meanwhile" { param($s) ($s.copies | ConvertTo-Json -Compress) -eq ($before.copies | ConvertTo-Json -Compress) }
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
     Wait-Pumping 3000

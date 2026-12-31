@@ -192,6 +192,17 @@ pub enum Op {
     },
 }
 
+impl Op {
+    pub fn moved(mut self, x: f32, y: f32) -> Self {
+        let (Self::Box { at, .. }
+        | Self::Frame { at, .. }
+        | Self::Text { at, .. }
+        | Self::Picture { at, .. }) = &mut self;
+        *at = at.moved(x, y);
+        self
+    }
+}
+
 /// Drawings that are moved, faded and cut together.
 pub struct Layer<'a> {
     pub ops: &'a [Op],

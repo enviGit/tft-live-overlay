@@ -277,8 +277,8 @@ pub struct Guide {
     pub comps: Vec<Comp>,
     /// For each comp the best one that it is a variant of, or itself.
     leads: Vec<usize>,
-    /// How good each emblem is in general, by id.
-    emblem_tiers: BTreeMap<String, String>,
+    /// How good each finished item is in general, by id.
+    item_tiers: BTreeMap<String, String>,
     /// Copies of each champion that all players share, by cost.
     copies: Vec<u32>,
     /// How often a card has each price, by the player's level.
@@ -314,7 +314,7 @@ impl Guide {
             version: data["version"].as_str().unwrap_or_default().to_owned(),
             leads: find_leads(&comps),
             comps,
-            emblem_tiers: BTreeMap::new(),
+            item_tiers: BTreeMap::new(),
             copies: copies
                 .filter_map(|count| Some(count.as_u64()? as u32))
                 .collect(),
@@ -372,12 +372,12 @@ impl Guide {
         self.leads = find_leads(&self.comps);
     }
 
-    pub fn set_emblem_tiers(&mut self, tiers: BTreeMap<String, String>) {
-        self.emblem_tiers = tiers;
+    pub fn set_item_tiers(&mut self, tiers: BTreeMap<String, String>) {
+        self.item_tiers = tiers;
     }
 
-    pub fn emblem_tier(&self, id: &str) -> Option<&str> {
-        self.emblem_tiers.get(id).map(String::as_str)
+    pub fn item_tier(&self, id: &str) -> Option<&str> {
+        self.item_tiers.get(id).map(String::as_str)
     }
 
     /// The best of the variants that a comp belongs to.

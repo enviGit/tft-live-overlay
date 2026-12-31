@@ -1,5 +1,5 @@
 //! Drawings on top of the game: where the champions of the plan go, which cards
-//! of the shop are worth buying, and the grades of the augments on offer. Each
+//! of the shop are worth buying, and the grades of augments and items on offer. Each
 //! picture is painted only when what it shows has changed, into a window that
 //! lets every click through. The hexes come from `tft-lite-overlay`, measured
 //! on recorded games.
@@ -45,6 +45,9 @@ const TAG_HEIGHT: f32 = 0.022;
 /// Middles of the three augment cards, and the free place under them.
 const GRADES_AT: f32 = 0.769;
 const GRADE_HEIGHT: f32 = 0.034;
+/// The free place under the names of the items that an anvil offers.
+const ITEMS_AT: f32 = 0.955;
+const ITEM_HEIGHT: f32 = 0.029;
 
 type Color = [u8; 3];
 const DARK: Color = [16, 16, 20];
@@ -82,12 +85,33 @@ pub struct Tag {
     pub strong: bool,
 }
 
+/// What an item of an anvil is good for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offered {
+    /// Of its card, as a part of the width.
+    pub middle: f32,
+    pub tier: Option<String>,
+    /// The item that a component finishes.
+    pub makes: Option<String>,
+    /// Who would wear it.
+    pub champions: Vec<String>,
+    /// The best choice.
+    pub strong: bool,
+}
+
+impl Offered {
+    pub fn says_something(&self) -> bool {
+        self.strong || self.tier.is_some() || self.makes.is_some() || !self.champions.is_empty()
+    }
+}
+
 /// What to draw. Empty lists show nothing.
 #[derive(Default)]
 pub struct Drawing {
     pub units: Vec<Placed>,
     pub tags: Vec<Tag>,
     pub grades: Vec<Tag>,
+    pub items: Vec<Offered>,
     /// How far the shop is from its usual place, as a part of the width.
     pub shift: f32,
 }
@@ -100,6 +124,7 @@ pub struct Marks {
     board: Layer,
     shop: Layer,
     offer: Layer,
+    anvil: Layer,
     /// Keeps the drawings out of screenshots.
     pub out: bool,
     /// The champions as they were painted last, for this size of the screen.
@@ -107,6 +132,7 @@ pub struct Marks {
     units: Vec<Placed>,
     tags: Vec<Tag>,
     grades: Vec<Tag>,
+    items: Vec<Offered>,
     shift: f32,
     area: RECT,
     /// For tests.
@@ -129,6 +155,7 @@ impl Marks {
         self.units.clear();
         self.tags.clear();
         self.grades.clear();
+        self.items.clear();
     }
 
     /// Shows this over the game. `above` is the window that stays in front.
@@ -137,6 +164,7 @@ impl Marks {
             units,
             tags,
             grades,
+            items,
             shift,
         } = drawing;
         let out = self.out;
@@ -178,12 +206,22 @@ impl Marks {
             self.grades = grades;
             self.painted += 1;
         }
+        if items.is_empty() {
+            self.anvil.hide();
+        } else if self.anvil.is_old(out) || items != self.items {
+            let canvas = item_row(&Screen::new(size(area)), &items);
+            let title = w!("TFT Live items");
+            self.anvil.put(above, &canvas, area, title, out);
+            self.items = items;
+            self.painted += 1;
+        }
     }
 
     pub fn hide(&mut self) {
         self.board.hide();
         self.shop.hide();
         self.offer.hide();
+        self.anvil.hide();
     }
 
     /// Paints the champions that changed and puts all of them together.
@@ -521,6 +559,87 @@ fn grade(tag: &Tag, [x, y]: [f32; 2], height: f32) -> Vec<Op> {
     ops
 }
 
+/// A capsule under the name of each item of an anvil.
+fn item_row(screen: &Screen, items: &[Offered]) -> Canvas {
+    let height = ITEM_HEIGHT * screen.height;
+    let all = items.iter().map(|item| {
+        let [x, y] = screen.at(item.middle, ITEMS_AT);
+        (x, y, offered(item, height))
+    });
+    let all: Vec<(f32, f32, (f32, Vec<Op>))> = all.collect();
+    let mut around = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for (x, y, (width, _)) in &all {
+        around = [
+            around[0].min(x - width / 2.0 - 1.0),
+            around[1].min(y - height / 2.0 - 1.0),
+            around[2].max(x + width / 2.0 + 2.0),
+            around[3].max(y + height / 2.0 + 2.0),
+        ];
+    }
+    let [left, top] = [around[0].floor(), around[1].floor()];
+    let ops = all.into_iter().flat_map(|(x, y, (width, ops))| {
+        let (x, y) = (x - width / 2.0 - left, y - height / 2.0 - top);
+        ops.into_iter().map(move |op| op.moved(x, y))
+    });
+    let ops: Vec<Op> = ops.collect();
+    Canvas::drawn([left, top, around[2] - left, around[3] - top], &ops)
+}
+
+/// How good an item is, what it finishes and who would wear it. Starts at the
+/// upper left corner and tells the width.
+fn offered(item: &Offered, height: f32) -> (f32, Vec<Op>) {
+    let (gap, size) = (height * 0.12, height * 0.56);
+    let side = height - 2.0 * gap;
+    let mut ops = Vec::new();
+    let mut x = gap;
+    let color = item.tier.as_deref().map_or(ui::YELLOW, ui::tier_color);
+    if let Some(tier) = &item.tier {
+        let at = Rect::new(x, gap, side * 1.45, side);
+        let radius = side / 2.0;
+        ops.push(Op::Box { at, radius, color });
+        ops.push(words(at, tier, size, ui::PANEL));
+        x += at.w + gap;
+    }
+    // Next to the words there is less room.
+    let shown = if item.strong { 2 } else { 3 };
+    let made = item.makes.iter().map(|id| (id, side * 0.22));
+    let champions = item.champions.iter().map(|id| (id, side / 2.0));
+    for (id, radius) in made.chain(champions).take(shown) {
+        ops.push(Op::Picture {
+            at: Rect::new(x, gap, side, side),
+            radius,
+            id: id.clone(),
+            alpha: 1.0,
+        });
+        x += side + gap;
+    }
+    if item.strong {
+        let best = tr("Best pick");
+        let small = Font::Bold((size * 0.78).round() as u16);
+        let [wide, _] = ui::measure(best, small, None);
+        let at = Rect::new(x, 0.0, wide + height * 0.6, height);
+        ops.push(words(at, best, size * 0.78, ui::WHITE));
+        x += at.w;
+    }
+    let at = Rect::new(0.0, 0.0, x, height);
+    let radius = height / 2.0;
+    let back = Op::Box {
+        at,
+        radius,
+        color: ui::PANEL.fade(0.92),
+    };
+    ops.insert(0, back);
+    if item.strong {
+        ops.push(Op::Frame {
+            at,
+            radius,
+            color,
+            line: (height * 0.06).max(1.0),
+        });
+    }
+    (x, ops)
+}
+
 /// Premultiplied BGRA, the form that Windows blends over the screen. Shapes
 /// are given in pixels of the monitor.
 struct Canvas {
@@ -834,6 +953,39 @@ mod tests {
                 assert!(y >= 0 && y <= canvas.height as i32);
             }
         }
+    }
+
+    #[test]
+    fn grades_of_items_stay_on_their_cards() {
+        let screen = Screen::new(FULL_HD);
+        let item = |middle: f32, strong: bool| Offered {
+            middle,
+            tier: Some("S".into()),
+            makes: None,
+            champions: vec!["DA_19_Ahri".into(); 3],
+            strong,
+        };
+        // The cards of a recorded match.
+        let middles = [0.314, 0.4405, 0.567, 0.694];
+        let height = ITEM_HEIGHT * 1080.0;
+        for language in ["en", "de", "es", "fr", "it", "pl", "pt"] {
+            crate::lang::choose(language);
+            for strong in [false, true] {
+                let (width, _) = offered(&item(0.5, strong), height);
+                assert!(width < 0.11 * 1920.0, "{language}: {width}");
+            }
+        }
+        crate::lang::choose("en");
+        let items = middles.map(|middle| item(middle, middle == 0.314));
+        let canvas = item_row(&screen, &items);
+        assert!(canvas.is_premultiplied());
+        for middle in middles {
+            let pixel = canvas.pixel(middle * 1920.0, ITEMS_AT * 1080.0);
+            assert!(pixel[3] > 200, "{pixel:?}");
+        }
+        // Free between two cards, and within the screen.
+        assert_eq!(canvas.pixel(0.377 * 1920.0, ITEMS_AT * 1080.0), [0; 4]);
+        assert!(canvas.top as usize + canvas.height < 1060);
     }
 
     #[test]
