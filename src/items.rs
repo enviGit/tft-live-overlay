@@ -1015,6 +1015,17 @@ impl<'a> Facts<'a> {
         {
             return Some(found);
         }
+        // The smallest one has no better use than a pair that fights right now.
+        if limit == 1 {
+            let early = || comp.into_iter().flat_map(|comp| &comp.early);
+            let pairs = (0..champions.len()).filter(|at| missing(*at, 2) == Some(1));
+            let best = pairs.max_by_key(|at| {
+                let same = |unit: &&Unit| self.names.by_id(&unit.id) == Some(*at);
+                let worn = self.units.iter().filter(same).map(|unit| unit.items.len());
+                (worn.max(), early().any(|kit| kit.champion == *at))
+            });
+            return best.map(|at| (at, 2, 1));
+        }
         let holders = self.units.iter().filter(|unit| !unit.items.is_empty());
         let holders = holders.filter_map(|unit| {
             let at = self.names.by_id(&unit.id)?;
@@ -1464,6 +1475,32 @@ mod tests {
         game.items.clear();
         let used = game.facts().copied(Some(&reroll), 3);
         assert_eq!(used, Some((second, 3, 2)));
+    }
+
+    /// From a real match: a tiny duplicator and two copies of Elise in a comp
+    /// that goes to level 8, and no advice.
+    #[test]
+    fn the_smallest_duplicator_finishes_a_pair() {
+        let mut game = Game::new();
+        let tiny = "TFT_Consumable_ChampionDuplicator_I";
+        let fast = game.comp("fast");
+        let cheap: Vec<usize> = (0..game.names.champions.len())
+            .filter(|at| game.names.champions[*at].cost == 1)
+            .collect();
+        let (one, two) = (cheap[0], cheap[1]);
+        game.hold(&[tiny]);
+        let ask = |game: &Game| {
+            let gives = game.facts().items(Some(&fast)).gives;
+            gives.into_iter().next().map(|one| (one.champion, one.cause))
+        };
+        game.field(one, 1, &[]);
+        assert_eq!(ask(&game), None);
+        game.hand.copy(one);
+        assert_eq!(ask(&game), Some((Some(one), Cause::Copies(2))));
+        // Whoever holds items goes first.
+        game.field(two, 1, &["DA_Deathblade"]);
+        game.hand.copy(two);
+        assert_eq!(ask(&game), Some((Some(two), Cause::Copies(2))));
     }
 
     /// Annie with two stars brings Tibbers, Yone or Alune bring Aphelios.
