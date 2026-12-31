@@ -120,6 +120,8 @@ try {
     Expect "own HP and board from the file" { param($s) $s.hp -eq 3 -and $s.units -eq 2 }
     $gold.Text = "54"; Expect "gold 54" { param($s) $s.gold -eq 54 }
     $gold.Text = "7"; Expect "gold 7" { param($s) $s.gold -eq 7 }
+    $gold.Text = "101"; Expect "gold 101" { param($s) $s.gold -eq 101 }
+    $gold.Text = "11"; Expect "gold 11" { param($s) $s.gold -eq 11 }
     $round.Text = "1-3"; Expect "round 1-3" { param($s) $s.round -eq "1-3" }
     $level.Text = "Lvl. 5"; $xp.Text = "6/20"; Expect "level 5" { param($s) $s.level -eq 5 }
     $shop[0].Text = "Ahri"; Expect "a new card" { param($s) $s.shop[0] -eq "Ahri" }

@@ -608,6 +608,40 @@ fn read_gold(ocr: &Ocr, image: &Image) -> Result<Option<u32>, String> {
     Ok(None)
 }
 
+/// A connected dark shape in a picture.
+struct Shape {
+    left: usize,
+    right: usize,
+    top: usize,
+    bottom: usize,
+    pixels: Vec<usize>,
+}
+
+impl Shape {
+    fn width(&self) -> usize {
+        self.right - self.left + 1
+    }
+
+    fn height(&self) -> usize {
+        self.bottom - self.top + 1
+    }
+
+    /// The coin in front of the gold. Two digits that touch are wider.
+    fn is_round(&self) -> bool {
+        (85..=120).contains(&(self.width() * 100 / self.height()))
+    }
+
+    /// Whether this is the digit to the left of `next`. A 1 has a lot of empty
+    /// space around it, so the size and the line count more than the distance.
+    fn is_before(&self, next: &Self) -> bool {
+        let percent = |part: usize| part * 100 / next.height();
+        percent(self.top.abs_diff(next.top)) <= 15
+            && percent(self.bottom.abs_diff(next.bottom)) <= 15
+            && percent(next.left.saturating_sub(self.right)) <= 50
+            && !self.is_round()
+    }
+}
+
 /// OCR does not see a single digit, but it does see three of them. The coin in
 /// front and the border around are left out. `image` is dark on white.
 fn repeat_number(image: &Image) -> Option<Image> {
@@ -615,16 +649,15 @@ fn repeat_number(image: &Image) -> Option<Image> {
     let (width, height) = (image.width as usize, image.height as usize);
     let dark = |at: usize| image.pixels[at * 4] < 145;
     let mut seen = vec![false; width * height];
-    // Connected shapes: left and right end, and their pixels.
-    let mut shapes: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+    let mut shapes: Vec<Shape> = Vec::new();
     for start in 0..width * height {
         if seen[start] || !dark(start) {
             continue;
         }
         seen[start] = true;
-        let mut shape = vec![start];
+        let mut pixels = vec![start];
         let mut next = 0;
-        while let Some(at) = shape.get(next).copied() {
+        while let Some(at) = pixels.get(next).copied() {
             next += 1;
             let (x, y) = (at % width, at / width);
             let around = [
@@ -636,40 +669,45 @@ fn repeat_number(image: &Image) -> Option<Image> {
             for other in around.into_iter().flatten() {
                 if !seen[other] && dark(other) {
                     seen[other] = true;
-                    shape.push(other);
+                    pixels.push(other);
                 }
             }
         }
-        let span = |of: fn(usize, usize) -> usize| {
-            let all = shape.iter().map(|at| of(*at, width));
-            (all.clone().min().unwrap_or(0), all.max().unwrap_or(0))
+        let columns = pixels.iter().map(|at| at % width);
+        let rows = pixels.iter().map(|at| at / width);
+        let shape = Shape {
+            left: columns.clone().min().unwrap_or(0),
+            right: columns.max().unwrap_or(0),
+            top: rows.clone().min().unwrap_or(0),
+            bottom: rows.max().unwrap_or(0),
+            pixels,
         };
-        let ((left, right), (top, bottom)) = (span(|at, w| at % w), span(|at, w| at / w));
-        let inside = left > 0 && top > 0 && right + 1 < width && bottom + 1 < height;
-        if inside && (bottom - top) * 10 >= height * 3 {
-            shapes.push((left, right, shape));
+        let inside = shape.left > 0
+            && shape.top > 0
+            && shape.right + 1 < width
+            && shape.bottom + 1 < height;
+        if inside && shape.height() * 10 >= height * 3 {
+            shapes.push(shape);
         }
     }
-    // Digits stand close together, the coin a little further to the left.
-    shapes.sort();
-    let mut digits: Vec<(usize, usize, Vec<usize>)> = Vec::new();
-    for shape in shapes {
-        if digits
-            .last()
-            .is_some_and(|last| shape.0 > last.1 + height / 10)
-        {
-            digits.clear();
+    // From the last digit to the left.
+    shapes.sort_by_key(|shape| shape.left);
+    let mut digits: Vec<Shape> = Vec::new();
+    while let Some(shape) = shapes.pop() {
+        match digits.last() {
+            None if shape.is_round() => {}
+            Some(next) if !shape.is_before(next) => break,
+            _ => digits.push(shape),
         }
-        digits.push(shape);
     }
-    let left = digits.first()?.0;
-    let right = digits.iter().map(|digit| digit.1).max()?;
+    let left = digits.last()?.left;
+    let right = digits.iter().map(|digit| digit.right).max()?;
 
     let padding = PADDING as usize;
     let step = right - left + 1 + 10;
     let (full_w, full_h) = (TIMES * step + 2 * padding, height + 2 * padding);
     let mut pixels = vec![255; full_w * full_h * 4];
-    for at in digits.iter().flat_map(|digit| &digit.2) {
+    for at in digits.iter().flat_map(|digit| &digit.pixels) {
         for time in 0..TIMES {
             let x = at % width - left + time * step + padding;
             let to = ((at / width + padding) * full_w + x) * 4;
@@ -720,7 +758,9 @@ fn read_shop(ocr: &Ocr, large: &Image, small: &Image, names: &Names) -> Result<S
                 break;
             };
             let words = ocr.read(&row)?.into_iter().flatten();
-            found = words.filter_map(|word| short_name(&word.text, names)).next();
+            found = words
+                .filter_map(|word| short_name(&word.text, names))
+                .next();
             if found.is_some() {
                 break;
             }
@@ -735,7 +775,9 @@ fn short_name(text: &str, names: &Names) -> Option<usize> {
     names.closest(text).or_else(|| {
         let letters: Vec<char> = text.chars().collect();
         let length = letters.len() / 4;
-        let same = letters.chunks_exact(length.max(1)).all(|part| part == &letters[..length]);
+        let same = letters
+            .chunks_exact(length.max(1))
+            .all(|part| part == &letters[..length]);
         let whole = length >= 2 && letters.len() % 4 == 0 && same;
         names.closest(&whole.then(|| letters[..length].iter().collect::<String>())?)
     })
@@ -906,6 +948,34 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_digit_is_kept_and_the_coin_is_not() {
+        let number = |blocks: &[(usize, usize, usize, usize)]| {
+            let (width, height) = (90, 40);
+            let mut pixels = vec![255u8; width * height * 4];
+            for &(x, y, w, h) in blocks {
+                for row in y..y + h {
+                    pixels[(row * width + x) * 4..(row * width + x + w) * 4].fill(0);
+                }
+            }
+            let image = Image {
+                width: width as u32,
+                height: height as u32,
+                pixels,
+            };
+            repeat_number(&image).map(|row| (row.width - 2 * PADDING) / 3 - 10)
+        };
+        let border = (0, 0, 90, 2);
+        let coin = (10, 11, 19, 18);
+        // A 1 with 7 empty pixels before the 2.
+        assert_eq!(number(&[border, coin, (40, 10, 4, 20), (51, 10, 11, 20)]), Some(22));
+        // The coin stays out, however close it is.
+        assert_eq!(number(&[border, (30, 11, 19, 18), (51, 10, 11, 20)]), Some(11));
+        // Two digits that touch each other.
+        assert_eq!(number(&[border, coin, (40, 10, 27, 20)]), Some(27));
+        assert_eq!(number(&[border, coin]), None);
+    }
+
+    #[test]
     fn short_names_are_repeated_close_to_each_other() {
         // One dark block of 6 x 9 pixels.
         let mut pixels = vec![255u8; 50 * 20 * 4];
@@ -918,7 +988,10 @@ mod tests {
             pixels,
         };
         let row = image.repeated(3).unwrap();
-        assert_eq!((row.width, row.height), (4 * 9 + 2 * PADDING, 9 + 2 * PADDING));
+        assert_eq!(
+            (row.width, row.height),
+            (4 * 9 + 2 * PADDING, 9 + 2 * PADDING)
+        );
         let dark = row.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] == 0);
         assert_eq!(dark.count(), 4 * 6 * 9);
         let empty = Image {
