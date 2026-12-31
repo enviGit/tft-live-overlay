@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::lang::{is_polish, local, tr};
+
 /// Made by `tools/make_data.py`.
 const EMBEDDED: &str = include_str!("../data/game.json");
 /// How alike a misread name has to be.
@@ -93,20 +95,20 @@ impl Names {
             .iter()
             .filter_map(|entry| {
                 let name = entry["name"].as_str()?;
-                let local = entry["pl"].as_str();
+                let polish = entry["pl"].as_str();
                 Some(Champion {
                     id: entry["id"].as_str()?.to_owned(),
-                    name: local.unwrap_or(name).to_owned(),
+                    name: polish.filter(|_| is_polish()).unwrap_or(name).to_owned(),
                     cost: entry["cost"].as_u64()? as u8,
                     traits: texts(&entry["traits"]),
                     unlock: entry.get("unlock").map(|unlock| Unlock {
-                        text: unlock["text"].as_str().unwrap_or_default().to_owned(),
+                        text: local(&unlock["text"]).as_str().unwrap_or_default().to_owned(),
                         level: unlock["level"].as_u64().map(|level| level as u8),
                         needs: Needs::parse(&unlock["needs"]),
                     }),
                     planner: entry["planner"].as_u64().map(|number| number as u16),
                     good: texts(&entry["good"]),
-                    spellings: [Some(name), local]
+                    spellings: [Some(name), polish]
                         .into_iter()
                         .flatten()
                         .map(normalize)
@@ -124,7 +126,7 @@ impl Names {
         let traits = traits.map(|(id, data)| {
             let steps = data["steps"].as_array().into_iter().flatten();
             let one = Trait {
-                name: data["pl"].as_str().unwrap_or(id).to_owned(),
+                name: tr(id, data["pl"].as_str().unwrap_or(id)).to_owned(),
                 steps: steps
                     .filter_map(|step| Some(step.as_u64()? as usize))
                     .collect(),
@@ -135,7 +137,7 @@ impl Names {
             champions,
             traits: traits.collect(),
             items: items
-                .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
+                .filter_map(|(id, name)| Some((id.clone(), local(name).as_str()?.to_owned())))
                 .collect(),
             recipes: recipes.filter_map(recipe).collect(),
             xp: list("xp")
@@ -202,10 +204,10 @@ pub fn embedded() -> Value {
     serde_json::from_str(EMBEDDED).unwrap_or_default()
 }
 
-/// A list of texts.
+/// A list of texts, in the language of the program.
 pub fn texts(data: &Value) -> Vec<String> {
     let list = data.as_array().into_iter().flatten();
-    list.filter_map(|text| Some(text.as_str()?.to_owned()))
+    list.filter_map(|text| Some(local(text).as_str()?.to_owned()))
         .collect()
 }
 
@@ -248,7 +250,12 @@ mod tests {
         assert_eq!(names.xp.len(), 9);
         assert!(names.champions.iter().all(|c| !c.name.is_empty()));
         assert!(names.champions.iter().all(|c| (1..=7).contains(&c.cost)));
-        assert_eq!(names.trait_name("Beach Pop"), "Plażowy Pop");
+        assert_eq!(names.trait_name("Beach Pop"), "Beach Pop");
+        assert_eq!(names.item("DA_RedBuff"), "Red Buff");
+        crate::lang::use_polish(true);
+        let polish = Names::embedded();
+        assert_eq!(polish.trait_name("Beach Pop"), "Plażowy Pop");
+        assert_eq!(polish.item("DA_RedBuff"), "Czerwone Wzmocnienie");
         let known = |name: &String| names.traits.contains_key(name);
         assert!(names.champions.iter().all(|c| c.traits.iter().all(known)));
     }

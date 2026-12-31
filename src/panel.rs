@@ -1,0 +1,558 @@
+//! What the panel looks like at a moment: the open screen, how far it is
+//! scrolled, what lies under the mouse and what is still moving. Knows nothing
+//! about windows, so all of it can be tested.
+
+use std::time::{Duration, Instant};
+
+use crate::{
+    live::Engine,
+    motion::{Key, Motions},
+    pages::Pages,
+    paint::{Layer, Op, Rect},
+    settings::Settings,
+    ui::{Action, PANEL, PILL, Scene, Screen, Tab, WHITE, WIDTH, Zone},
+};
+
+const PAGE_TIME: Duration = Duration::from_millis(240);
+const LIGHT_TIME: Duration = Duration::from_millis(140);
+const KNOB_TIME: Duration = Duration::from_millis(180);
+const SCROLL_TIME: Duration = Duration::from_millis(180);
+/// How far a screen glides while another one takes its place.
+const GLIDE: f32 = 30.0;
+const RADIUS: f32 = 18.0;
+/// The panel never gets higher than this, even on a large monitor.
+const HIGHEST: f32 = 760.0;
+/// Room above and below on a small monitor.
+const AROUND: f32 = 8.0;
+
+/// Drawings of one moment that are moved, faded and cut together.
+#[derive(Debug, PartialEq)]
+pub struct Sheet {
+    ops: Vec<Op>,
+    clip: Option<Rect>,
+    shift: [f32; 2],
+    alpha: f32,
+}
+
+impl Sheet {
+    pub fn layer(&self) -> Layer<'_> {
+        Layer {
+            ops: &self.ops,
+            clip: self.clip,
+            shift: self.shift,
+            alpha: self.alpha,
+        }
+    }
+}
+
+/// Everything there is to paint.
+#[derive(Debug, PartialEq)]
+pub struct Frame {
+    pub size: [f32; 2],
+    pub sheets: Vec<Sheet>,
+}
+
+/// The screen that is on its way out.
+struct Leaving {
+    scene: Scene,
+    scroll: f32,
+    /// 1 when it leaves to the left, -1 to the right, 0 when it only fades.
+    way: f32,
+}
+
+pub struct Panel {
+    pub screen: Screen,
+    /// Where the back button leads.
+    path: Vec<Screen>,
+    tab: Option<Tab>,
+    scene: Scene,
+    leaving: Option<Leaving>,
+    scroll: f32,
+    motions: Motions,
+    hover: Option<Action>,
+    pressed: Option<Action>,
+    /// Another program may already use the key that hides everything.
+    pub has_key: bool,
+    /// Height of the monitor in the units of the panel.
+    pub room: f32,
+}
+
+impl Panel {
+    pub fn new(has_key: bool) -> Self {
+        Self {
+            screen: Screen::Main,
+            path: Vec::new(),
+            tab: None,
+            scene: Scene::default(),
+            leaving: None,
+            scroll: 0.0,
+            motions: Motions::default(),
+            hover: None,
+            pressed: None,
+            has_key,
+            room: 1080.0,
+        }
+    }
+
+    /// Builds the open screen from what is known now.
+    pub fn build(&mut self, engine: &Engine, now: Instant) {
+        let knob = |which, on| {
+            let rest = f32::from(u8::from(on));
+            self.motions.value(Key::Knob(which), rest, now)
+        };
+        let pages = Pages {
+            engine,
+            screen: self.screen,
+            tab: self.tab,
+            has_key: self.has_key,
+            knob: &knob,
+        };
+        self.scene = pages.build();
+        self.scroll = self.scroll.clamp(0.0, self.longest_scroll());
+    }
+
+    fn height_of(&self, scene: &Scene) -> f32 {
+        let most = (self.room - 2.0 * AROUND).min(HIGHEST);
+        (scene.head.height + scene.body.height).min(most.max(PILL))
+    }
+
+    /// Size once everything has come to rest.
+    pub fn size(&self) -> [f32; 2] {
+        [self.scene.width, self.height_of(&self.scene)]
+    }
+
+    fn longest_scroll(&self) -> f32 {
+        let whole = self.scene.head.height + self.scene.body.height;
+        (whole - self.height_of(&self.scene)).max(0.0)
+    }
+
+    pub fn can_scroll(&self) -> bool {
+        self.longest_scroll() > 0.0
+    }
+
+    fn scrolled(&self, now: Instant) -> f32 {
+        self.motions.value(Key::Scroll, self.scroll, now)
+    }
+
+    /// Scrolls by this much, down when it is positive.
+    pub fn scroll_by(&mut self, by: f32, settings: &Settings, smooth: bool, now: Instant) {
+        let from = self.scrolled(now);
+        let base = if smooth { self.scroll } else { from };
+        self.scroll = (base + by).clamp(0.0, self.longest_scroll());
+        let time = if smooth && settings.animations {
+            SCROLL_TIME
+        } else {
+            Duration::ZERO
+        };
+        self.motions.stop(Key::Scroll);
+        self.motions
+            .start(Key::Scroll, from, self.scroll, time, now);
+    }
+
+    // ------------------------------------------------------------- the mouse
+
+    /// The zone at a point of the panel.
+    fn zone(&self, [x, y]: [f32; 2], now: Instant) -> Option<Zone> {
+        let find = |zones: &[Zone], y: f32| {
+            // Those on top come last.
+            zones.iter().rev().find(|zone| zone.at.contains(x, y)).copied()
+        };
+        let head = self.scene.head.height;
+        if y < head {
+            return find(&self.scene.head.zones, y);
+        }
+        find(&self.scene.body.zones, y - head + self.scrolled(now))
+    }
+
+    pub fn action_at(&self, point: [f32; 2], now: Instant) -> Option<Action> {
+        self.zone(point, now).map(|zone| zone.action)
+    }
+
+    /// Lights up what is under the mouse. None when the mouse went away.
+    pub fn point(&mut self, point: Option<[f32; 2]>, settings: &Settings, now: Instant) {
+        let hover = point.and_then(|point| self.action_at(point, now));
+        if hover == self.hover {
+            return;
+        }
+        let time = if settings.animations {
+            LIGHT_TIME
+        } else {
+            Duration::ZERO
+        };
+        if let Some(old) = self.hover {
+            self.motions.start(Key::Hover(old), 1.0, 0.0, time, now);
+        }
+        if let Some(new) = hover {
+            self.motions.start(Key::Hover(new), 0.0, 1.0, time, now);
+        }
+        self.hover = hover;
+    }
+
+    pub fn press(&mut self, action: Option<Action>) {
+        self.pressed = action;
+    }
+
+    // ------------------------------------------------------------- the screens
+
+    /// Remembers the present screen, so that it can glide away. `way` is 1 on
+    /// the way deeper into the menus, -1 on the way back.
+    fn leave(&mut self, way: f32, settings: &Settings, now: Instant) {
+        let scroll = self.scrolled(now);
+        self.motions.stop(Key::Page);
+        self.motions.stop(Key::Scroll);
+        self.leaving = None;
+        if settings.transitions {
+            self.leaving = Some(Leaving {
+                scene: std::mem::take(&mut self.scene),
+                scroll,
+                way,
+            });
+            self.motions.start(Key::Page, 0.0, 1.0, PAGE_TIME, now);
+        }
+        self.scroll = 0.0;
+    }
+
+    pub fn open(&mut self, screen: Screen, settings: &Settings, now: Instant) {
+        self.leave(1.0, settings, now);
+        self.path.push(self.screen);
+        self.screen = screen;
+        self.tab = None;
+    }
+
+    pub fn back(&mut self, settings: &Settings, now: Instant) {
+        self.leave(-1.0, settings, now);
+        self.screen = self.path.pop().unwrap_or(Screen::Main);
+        self.tab = None;
+    }
+
+    pub fn home(&mut self, settings: &Settings, now: Instant) {
+        if self.screen != Screen::Main {
+            self.path.clear();
+            self.back(settings, now);
+        }
+    }
+
+    /// Between the whole panel and the bar.
+    pub fn fold(&mut self, settings: &Settings, now: Instant) {
+        self.leave(0.0, settings, now);
+    }
+
+    pub fn choose_tab(&mut self, tab: Tab) {
+        self.motions.stop(Key::Scroll);
+        (self.tab, self.scroll) = (Some(tab), 0.0);
+    }
+
+    pub fn turn(&mut self, which: crate::settings::Switch, on: bool, settings: &Settings, now: Instant) {
+        if settings.animations {
+            let to = f32::from(u8::from(on));
+            self.motions
+                .start(Key::Knob(which), 1.0 - to, to, KNOB_TIME, now);
+        }
+    }
+
+    /// Forgets what has arrived. Tells whether anything still moves.
+    pub fn moving(&mut self, now: Instant) -> bool {
+        let moving = self.motions.moving(now);
+        if self.motions.value(Key::Page, 1.0, now) >= 1.0 {
+            self.leaving = None;
+        }
+        moving
+    }
+
+    // --------------------------------------------------------------- drawings
+
+    pub fn frame(&self, settings: &Settings, now: Instant) -> Frame {
+        let part = self.motions.value(Key::Page, 1.0, now);
+        let [mut width, mut height] = self.size();
+        let leaving = self.leaving.as_ref().filter(|_| part < 1.0);
+        if let Some(old) = leaving {
+            width = old.scene.width + (width - old.scene.width) * part;
+            let before = self.height_of(&old.scene);
+            height = before + (height - before) * part;
+        }
+        let whole = Rect::new(0.0, 0.0, width, height);
+        let radius = RADIUS.min(height / 2.0);
+        let back = if settings.transparency { 0.86 } else { 1.0 };
+        let mut sheets = vec![Sheet {
+            ops: vec![
+                Op::Box {
+                    at: whole,
+                    radius,
+                    color: PANEL.fade(back),
+                },
+                Op::Frame {
+                    at: whole,
+                    radius,
+                    color: WHITE.fade(0.13),
+                    line: 1.0,
+                },
+            ],
+            clip: None,
+            shift: [0.0; 2],
+            alpha: 1.0,
+        }];
+        let mut way = 0.0;
+        if let Some(old) = leaving {
+            way = old.way;
+            let alpha = (1.0 - 1.8 * part).max(0.0);
+            let shift = -way * GLIDE * part;
+            put(&mut sheets, &old.scene, old.scroll, [width, height], shift, alpha);
+        }
+        let scroll = self.scrolled(now);
+        let shift = way * GLIDE * (1.0 - part);
+        self.lights(&mut sheets, scroll, [width, height], [shift, part], now);
+        put(&mut sheets, &self.scene, scroll, [width, height], shift, part);
+        self.bar(&mut sheets, scroll, height, part);
+        Frame {
+            size: [width, height],
+            sheets,
+        }
+    }
+
+    /// The light under the mouse, below everything that it lights up.
+    fn lights(
+        &self,
+        sheets: &mut Vec<Sheet>,
+        scroll: f32,
+        [width, height]: [f32; 2],
+        [shift, alpha]: [f32; 2],
+        now: Instant,
+    ) {
+        let head = self.scene.head.height;
+        let lit = |zones: &[Zone]| -> Vec<Op> {
+            let lights = zones.iter().filter_map(|zone| {
+                let rest = f32::from(u8::from(self.hover == Some(zone.action)));
+                let light = self.motions.value(Key::Hover(zone.action), rest, now);
+                let press = if self.pressed == Some(zone.action) && rest > 0.0 {
+                    0.09
+                } else {
+                    0.0
+                };
+                (light > 0.0).then(|| Op::Box {
+                    at: zone.light,
+                    radius: zone.radius,
+                    color: WHITE.fade(0.08 * light + press),
+                })
+            });
+            lights.collect()
+        };
+        for (zones, clip, y) in [
+            (&self.scene.head.zones, None, 0.0),
+            (
+                &self.scene.body.zones,
+                Some(Rect::new(0.0, head, width, (height - head).max(0.0))),
+                head - scroll,
+            ),
+        ] {
+            let ops = lit(zones);
+            if !ops.is_empty() {
+                sheets.push(Sheet {
+                    ops,
+                    clip,
+                    shift: [shift, y],
+                    alpha,
+                });
+            }
+        }
+    }
+
+    /// Tells how much more there is.
+    fn bar(&self, sheets: &mut Vec<Sheet>, scroll: f32, height: f32, alpha: f32) {
+        let (head, longest) = (self.scene.head.height, self.longest_scroll());
+        if longest <= 0.0 {
+            return;
+        }
+        let track = height - head - 14.0;
+        let seen = height - head;
+        let long = (track * seen / (seen + longest)).max(28.0);
+        let y = head + 3.0 + (track - long) * scroll / longest;
+        let mut ops = vec![Op::Box {
+            at: Rect::new(WIDTH - 6.5, y, 3.0, long),
+            radius: 1.5,
+            color: WHITE.fade(0.30),
+        }];
+        if scroll > 0.5 {
+            ops.push(Op::Box {
+                at: Rect::new(1.0, head - 1.0, WIDTH - 2.0, 1.0),
+                radius: 0.0,
+                color: WHITE.fade(0.10),
+            });
+        }
+        sheets.push(Sheet {
+            ops,
+            clip: None,
+            shift: [0.0; 2],
+            alpha,
+        });
+    }
+
+    /// Every place to click with its middle, for tests.
+    pub fn places(&self) -> Vec<(Action, [f32; 2])> {
+        let middle = |zone: &Zone, y: f32| {
+            let at = zone.at;
+            (zone.action, [at.x + at.w / 2.0, at.y + at.h / 2.0 + y])
+        };
+        let head = self.scene.head.zones.iter().map(|zone| middle(zone, 0.0));
+        let y = self.scene.head.height - self.scroll;
+        let body = self.scene.body.zones.iter().map(|zone| middle(zone, y));
+        head.chain(body).collect()
+    }
+}
+
+/// One screen: the head stays, the body scrolls under it.
+fn put(
+    sheets: &mut Vec<Sheet>,
+    scene: &Scene,
+    scroll: f32,
+    [width, height]: [f32; 2],
+    shift: f32,
+    alpha: f32,
+) {
+    if alpha <= 0.0 {
+        return;
+    }
+    let head = scene.head.height;
+    let whole = Rect::new(0.0, 0.0, width, height);
+    let below = Rect::new(0.0, head, width, (height - head).max(0.0));
+    for (part, clip, y) in [
+        (&scene.body, below, head - scroll),
+        (&scene.head, whole, 0.0),
+    ] {
+        if !part.ops.is_empty() {
+            sheets.push(Sheet {
+                ops: part.ops.clone(),
+                clip: Some(clip),
+                shift: [shift, y],
+                alpha,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        settings::Switch,
+        ui::{Part, Row},
+    };
+
+    fn scene(rows: usize) -> Scene {
+        let mut scene = Scene {
+            width: WIDTH,
+            ..Scene::default()
+        };
+        scene.head.bar("Test");
+        let rows: Vec<Row> = (0..rows)
+            .map(|at| Row::new("Row").action(Action::Ask(at)))
+            .collect();
+        scene.body.card(&rows);
+        scene
+    }
+
+    fn panel(rows: usize) -> Panel {
+        let mut panel = Panel::new(true);
+        panel.scene = scene(rows);
+        panel
+    }
+
+    const SETTINGS: fn() -> Settings = Settings::default;
+
+    #[test]
+    fn a_long_screen_scrolls_and_clicks_follow() {
+        let now = Instant::now();
+        let mut panel = panel(40);
+        panel.room = 500.0;
+        assert_eq!(panel.size(), [WIDTH, 484.0]);
+        let point = [100.0, 60.0];
+        assert_eq!(panel.action_at(point, now), Some(Action::Ask(0)));
+        // The bar of the head is not covered by what scrolls below it.
+        panel.scroll_by(38.0 * 3.0, &SETTINGS(), false, now);
+        assert_eq!(panel.action_at(point, now), Some(Action::Ask(3)));
+        assert_eq!(panel.action_at([26.0, 26.0], now), Some(Action::Back));
+        panel.scroll_by(1e6, &SETTINGS(), false, now);
+        let last = panel.action_at([100.0, 465.0], now);
+        assert_eq!(last, Some(Action::Ask(39)));
+        // A short one stays where it is.
+        panel.scene = scene(2);
+        panel.scroll = 0.0;
+        panel.scroll_by(50.0, &SETTINGS(), true, now);
+        assert_eq!((panel.scroll, panel.can_scroll()), (0.0, false));
+    }
+
+    #[test]
+    fn a_smooth_scroll_arrives() {
+        let now = Instant::now();
+        let mut panel = panel(40);
+        panel.scroll_by(120.0, &SETTINGS(), true, now);
+        assert_eq!(panel.scrolled(now), 0.0);
+        let half = panel.scrolled(now + SCROLL_TIME / 2);
+        assert!(half > 0.0 && half < 120.0);
+        // Another turn of the wheel counts from the goal, without a jump.
+        panel.scroll_by(120.0, &SETTINGS(), true, now + SCROLL_TIME / 2);
+        assert_eq!(panel.scrolled(now + SCROLL_TIME / 2), half);
+        assert_eq!(panel.scrolled(now + SCROLL_TIME * 2), 240.0);
+    }
+
+    #[test]
+    fn screens_change_at_once_or_glide() {
+        let now = Instant::now();
+        let mut settings = SETTINGS();
+        let mut panel = panel(3);
+        panel.open(Screen::Settings, &settings, now);
+        panel.scene = scene(10);
+        let [_, start] = panel.frame(&settings, now).size;
+        let [_, middle] = panel.frame(&settings, now + PAGE_TIME / 3).size;
+        let end = panel.frame(&settings, now + PAGE_TIME);
+        assert!(start < middle && middle < end.size[1]);
+        assert_eq!(end.size, panel.size());
+        // Both of them, and at the end only the new one.
+        let sheets = panel.frame(&settings, now + PAGE_TIME / 4).sheets.len();
+        assert_eq!((sheets, end.sheets.len()), (5, 3));
+        assert!(!panel.moving(now + PAGE_TIME) && panel.leaving.is_none());
+
+        settings.transitions = false;
+        panel.back(&settings, now);
+        assert!(panel.screen == Screen::Main && panel.leaving.is_none());
+        assert!(!panel.moving(now));
+    }
+
+    #[test]
+    fn lights_and_knobs_can_be_switched_off() {
+        let now = Instant::now();
+        let mut settings = SETTINGS();
+        let mut panel = panel(3);
+        panel.point(Some([100.0, 60.0]), &settings, now);
+        panel.turn(Switch::Plan, true, &settings, now);
+        assert!(panel.moving(now));
+        let lit = panel.frame(&settings, now + LIGHT_TIME);
+        assert_eq!(lit.sheets.len(), 4);
+
+        settings.animations = false;
+        let mut still = self::panel(3);
+        still.point(Some([100.0, 60.0]), &settings, now);
+        still.turn(Switch::Plan, true, &settings, now);
+        assert!(!still.moving(now));
+        // The light is there all the same.
+        assert_eq!(still.frame(&settings, now), lit);
+        still.point(None, &settings, now);
+        assert_eq!(still.frame(&settings, now).sheets.len(), 3);
+    }
+
+    #[test]
+    fn the_bar_has_round_ends() {
+        let mut panel = Panel::new(true);
+        let head = Part {
+            height: PILL,
+            ..Part::default()
+        };
+        panel.scene = Scene {
+            width: 150.0,
+            head,
+            body: Part::default(),
+        };
+        let frame = panel.frame(&SETTINGS(), Instant::now());
+        assert_eq!(frame.size, [150.0, PILL]);
+        assert_eq!(frame.sheets.len(), 1);
+    }
+}

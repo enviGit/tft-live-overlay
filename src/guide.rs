@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::{
+    lang::local,
     names::{Names, embedded, texts},
     screen::Round,
 };
@@ -185,7 +186,7 @@ impl Guide {
                 .filter_map(|share| Some(share.as_f64()? as f32))
                 .collect()
         };
-        let sheets = data["sheets"].as_array().into_iter().flatten();
+        let sheets = local(&data["sheets"]).as_array().into_iter().flatten();
         let hints = data["plans"].as_object().into_iter().flatten();
         Self {
             set: data["set"].as_u64().unwrap_or_default(),
@@ -326,7 +327,7 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
             };
             let tips = guide["tips"].as_array().into_iter().flatten();
             let tips = tips.filter_map(|tip| {
-                let stage = tip["stage"].as_str()?.replace("Stage", "Etap");
+                let stage = tip["stage"].as_str()?;
                 Some(format!("{stage}: {}", tip["tip"].as_str()?.trim()))
             });
             let carry = guide["mainChampion"]["apiName"].as_str();
@@ -460,7 +461,7 @@ mod tests {
         assert_eq!(test.carousel, ["DA_Component_BFSword"]);
         assert_eq!(test.augments, ["DA_SoloPlate"]);
         assert_eq!(test.good_augments, ["DA_TradeSector"]);
-        assert_eq!(test.tips, ["Etap 2: Win"]);
+        assert_eq!(test.tips, ["Stage 2: Win"]);
         assert_eq!(comps[0].carry, None);
         let saved = save_comps(&comps, &names);
         assert_eq!(parse_comps(&saved, ACADEMY, &names), comps);

@@ -1,17 +1,15 @@
-//! The overlay's window, drawn with plain GDI. It is painted only when a value
-//! on it changes: no animations and no graphics engine in the background.
+//! The panel's window, and the icon beside the clock. Nothing is painted while
+//! nothing changes: a timer for movements runs only as long as something moves.
 
-use std::cell::RefCell;
+use std::{cell::RefCell, time::Instant};
 
+use serde_json::{Value, json};
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
-            CreateCompatibleDC, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DeleteDC,
-            DeleteObject, EndPaint, FillRect, GetTextExtentPoint32W, HDC, HFONT, InvalidateRect,
-            MONITOR_DEFAULTTONULL, MonitorFromPoint, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY,
-            ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
+            AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
+            MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint,
         },
         System::{
             LibraryLoader::GetModuleHandleW,
@@ -23,20 +21,28 @@ use windows::{
                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetProcessDpiAwarenessContext,
             },
-            Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey, VK_F8},
+            Input::KeyboardAndMouse::{
+                MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetCapture, TME_LEAVE,
+                TRACKMOUSEEVENT, TrackMouseEvent, VK_F8,
+            },
+            Shell::{
+                NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+                Shell_NotifyIconW,
+            },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetForegroundWindow,
-                GetMessageW, GetWindowRect, HMENU, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
-                LWA_ALPHA, LoadCursorW, MB_ICONERROR, MF_CHECKED, MF_GRAYED, MF_POPUP,
-                MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
-                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-                SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer,
+                DestroyWindow, DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW,
+                GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
+                KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MA_NOACTIVATE, MB_ICONERROR,
+                MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
+                RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_SHOWNOACTIVATE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetTimer,
                 SetWindowPos, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu,
-                TranslateMessage, WM_DESTROY, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_HOTKEY,
-                WM_LBUTTONUP, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL, WM_PAINT, WM_RBUTTONUP,
-                WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-                WS_EX_TOPMOST, WS_POPUP,
+                TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED,
+                WM_DESTROY, WM_DPICHANGED, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP,
+                WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONUP, WM_TIMER,
+                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                WS_POPUP,
             },
         },
     },
@@ -44,73 +50,253 @@ use windows::{
 };
 
 use crate::{
-    coach::Money,
-    guide::{ACADEMY, OWN},
-    live::{Engine, PLAYING_MS, Page, WAITING_MS, mode, phase_name},
+    lang::tr,
+    live::{Engine, PLAYING_MS, WAITING_MS},
+    paint::{self, Layer, Surface},
+    panel::{Frame, Panel},
     screen::{game_window, keep_out},
+    ui::{Action, Screen},
 };
 
-const TITLE: PCWSTR = w!("TFT Live Overlay");
-const TIMER: usize = 1;
-
-// Sizes at 100% scaling.
-const WIDTH: i32 = 330;
-const LINE: i32 = 21;
-const MARGIN: i32 = 10;
-/// Width of each of the two buttons in the upper right corner.
-const BUTTON: i32 = 26;
-/// Letters that fit in a line, for text that may take several.
-const LETTERS: usize = 40;
-/// Longer texts continue in another column.
-const COLUMN: usize = 34;
+const TITLE: PCWSTR = w!("TFT Live");
+/// Looks at the game.
+const LOOK: usize = 1;
+/// Moves what is moving.
+const MOVE: usize = 2;
+const MOVE_MS: u32 = 15;
 /// The key that hides everything and brings it back.
 const HIDE_KEY: i32 = 1;
+/// What the icon beside the clock sends.
+const TRAY: u32 = WM_APP + 1;
+/// Lives in a module of Windows that nothing else here needs.
+const WM_MOUSELEAVE: u32 = 675;
+/// The mouse may tremble this many pixels during a click.
+const TREMBLE: i32 = 4;
+/// One step of the wheel in the units of the panel.
+const WHEEL: f32 = 64.0;
 
-const BACK: COLORREF = rgb(0x12, 0x16, 0x1f);
-const BRIGHT: COLORREF = rgb(0xf0, 0xf2, 0xf5);
-const NORMAL: COLORREF = rgb(0xc3, 0xc9, 0xd4);
-const DIM: COLORREF = rgb(0x84, 0x8d, 0x9c);
-const GOLDEN: COLORREF = rgb(0xf2, 0xc1, 0x4e);
-const GREEN: COLORREF = rgb(0x7f, 0xd1, 0x8b);
-const RED: COLORREF = rgb(0xf0, 0x8a, 0x7c);
+/// The button is down.
+struct Grip {
+    /// Of the mouse on the screen, and of the window at that moment.
+    mouse: [i32; 2],
+    window: [i32; 2],
+    action: Option<Action>,
+    drag: Drag,
+}
 
-const fn rgb(r: u32, g: u32, b: u32) -> COLORREF {
-    COLORREF(r | (g << 8) | (b << 16))
+#[derive(Clone, Copy, PartialEq)]
+enum Drag {
+    /// Still a click.
+    No,
+    Window,
+    /// Where the mouse was last.
+    Scroll(i32),
 }
 
 struct App {
     engine: Engine,
-    lines: Vec<(String, COLORREF)>,
-    font: HFONT,
-    dpi: i32,
+    panel: Panel,
+    dpi: u32,
     timer_ms: u32,
-    /// Another program may already use the key.
-    has_key: bool,
     /// The program sees the game behind this window.
     out: bool,
     /// The menu lies on this window as long as it is open.
     in_menu: bool,
+    /// The upper left corner, as the player wants it.
+    place: [i32; 2],
+    /// Where the window is, which can be further up to fit on the monitor.
+    shown: [i32; 2],
+    grip: Option<Grip>,
+    surface: Option<Surface>,
+    painted: Option<(Frame, [i32; 2], f32)>,
+    moving: bool,
+    icon: HICON,
+}
+
+/// What is left to do once the app is not borrowed any more.
+enum Then {
+    Nothing,
+    Refresh,
+    Quit,
 }
 
 impl App {
-    fn scaled(&self, size: i32) -> i32 {
-        size * self.dpi / 96
+    /// Pixels for each unit of the panel.
+    fn scale(&self) -> f32 {
+        self.dpi as f32 / 96.0 * self.engine.settings.scale()
     }
 
-    fn columns(&self) -> usize {
-        self.lines.len().div_ceil(COLUMN).max(1)
+    /// A point of the window in the units of the panel.
+    fn point(&self, lparam: LPARAM) -> [f32; 2] {
+        let scale = self.scale();
+        both(lparam).map(|side| side as f32 / scale)
     }
 
-    /// Lines in each column.
-    fn rows(&self) -> usize {
-        self.lines.len().div_ceil(self.columns())
+    /// Paints the window anew if it looks different, and says whether anything
+    /// still moves.
+    fn paint(&mut self, window: HWND, now: Instant) -> bool {
+        let (scale, monitor) = (self.scale(), monitor(self.place));
+        self.panel.room = (monitor.bottom - monitor.top) as f32 / scale;
+        let turning = self.panel.moving(now);
+        self.panel.build(&self.engine, now);
+        let frame = self.panel.frame(&self.engine.settings, now);
+        let size = frame.size.map(|side| (side * scale).ceil() as i32);
+        self.shown = fit(self.place, size, &monitor);
+        let new = (frame, self.shown, scale);
+        if self.painted.as_ref() != Some(&new) && self.put(window, &new.0, size, scale).is_some() {
+            self.painted = Some(new);
+        }
+        turning
     }
 
-    fn size(&self) -> (i32, i32) {
-        let width = self.scaled(WIDTH) * self.columns() as i32;
-        let height = self.scaled(2 * MARGIN + LINE * self.rows() as i32);
-        (width, height)
+    fn put(&mut self, window: HWND, frame: &Frame, size: [i32; 2], scale: f32) -> Option<()> {
+        // It only grows, so that a movement does not need a new one each time.
+        let large = |surface: &Surface| surface.size[0] >= size[0] && surface.size[1] >= size[1];
+        if !self.surface.as_ref().is_some_and(large) {
+            let old = self.surface.take().map_or([0; 2], |surface| surface.size);
+            self.surface = Surface::new([old[0].max(size[0]), old[1].max(size[1])]);
+        }
+        let surface = self.surface.as_ref()?;
+        let layers: Vec<Layer> = frame.sheets.iter().map(|sheet| sheet.layer()).collect();
+        paint::paint(surface, size, scale, &layers).ok()?;
+        let [x, y] = self.shown;
+        let (place, source, size) = (
+            POINT { x, y },
+            POINT::default(),
+            Surface::raw_size(size),
+        );
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        // SAFETY: every pointer outlives the call; Windows copies the picture.
+        unsafe {
+            UpdateLayeredWindow(
+                window,
+                None,
+                Some(&place),
+                Some(&size),
+                Some(surface.dc),
+                Some(&source),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            )
+        }
+        .ok()
     }
+
+    /// Does what a click asks for.
+    fn act(&mut self, window: HWND, action: Action, now: Instant) -> Then {
+        let Self { engine, panel, .. } = self;
+        match action {
+            Action::Open(screen) => panel.open(screen, &engine.settings, now),
+            Action::Back => panel.back(&engine.settings, now),
+            Action::Fold => {
+                panel.fold(&engine.settings, now);
+                engine.change(|settings| settings.small ^= true);
+            }
+            Action::EveryRival => engine.change(|settings| settings.every_rival ^= true),
+            Action::Toggle(which) => {
+                engine.change(|settings| *settings.switch(which) ^= true);
+                let on = *engine.settings.switch(which);
+                panel.turn(which, on, &engine.settings, now);
+            }
+            Action::Size(size) => engine.change(|settings| settings.size = size),
+            Action::Polish(polish) => engine.change(|settings| settings.polish = polish),
+            Action::Tab(tab) => panel.choose_tab(tab),
+            Action::Comp(at) => {
+                let comp = at.and_then(|at| engine.guide.comps.get(at));
+                let key = comp.map(|comp| comp.key());
+                engine.change(|settings| settings.comp = key);
+                if at.is_some() {
+                    // The game's own planner wants to know it as well.
+                    engine.copy_comp(window);
+                }
+                panel.home(&engine.settings, now);
+            }
+            Action::Ask(at) => {
+                let id = engine.names.champions.get(at).map(|one| one.id.clone());
+                let Some(id) = id else { return Then::Nothing };
+                engine.change(|settings| {
+                    let known = settings.asked.len();
+                    settings.asked.retain(|asked| *asked != id);
+                    if settings.asked.len() == known {
+                        settings.asked.push(id);
+                    }
+                });
+            }
+            Action::CopyComp => engine.copy_comp(window),
+            Action::Quit => return Then::Quit,
+        }
+        Then::Refresh
+    }
+
+    /// The panel in numbers, for tests: every place to click on the screen.
+    fn trace(&self) -> Value {
+        let scale = self.scale();
+        let [left, top] = self.shown;
+        let zones = self.panel.places().into_iter().map(|(action, [x, y])| {
+            let at = |side: f32, start: i32| start + (side * scale) as i32;
+            json!([format!("{action:?}"), at(x, left), at(y, top)])
+        });
+        json!({
+            "screen": format!("{:?}", self.panel.screen),
+            "size": self.panel.size().map(|side| (side * scale).ceil()),
+            "place": self.shown,
+            "scrolls": self.panel.can_scroll(),
+            "zones": zones.collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// The two numbers that a message carries.
+fn both(lparam: LPARAM) -> [i32; 2] {
+    let half = |bits: isize| i32::from(bits as i16);
+    [half(lparam.0), half(lparam.0 >> 16)]
+}
+
+/// The monitor at this place, or the nearest one.
+fn monitor([x, y]: [i32; 2]) -> RECT {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` outlives the call and knows its size.
+    let known = unsafe {
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info).as_bool()
+    };
+    if known {
+        info.rcMonitor
+    } else {
+        RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        }
+    }
+}
+
+/// Moves a window only as far as it takes to have all of it on the monitor.
+fn fit([x, y]: [i32; 2], [width, height]: [i32; 2], monitor: &RECT) -> [i32; 2] {
+    let last = |end: i32, size: i32, start: i32| (end - size).max(start);
+    [
+        x.clamp(monitor.left, last(monitor.right, width, monitor.left)),
+        y.clamp(monitor.top, last(monitor.bottom, height, monitor.top)),
+    ]
+}
+
+/// Beside the board, left of the other players.
+fn first_place(monitor: &RECT, width: f32) -> [i32; 2] {
+    let part = |start: i32, end: i32, part: f32| start + ((end - start) as f32 * part) as i32;
+    [
+        part(monitor.left, monitor.right, 0.915) - width as i32,
+        part(monitor.top, monitor.bottom, 0.10),
+    ]
 }
 
 thread_local! {
@@ -120,6 +306,18 @@ thread_local! {
 /// Runs `action` on the app, unless Windows calls in the middle of another one.
 fn with_app<T>(action: impl FnOnce(&mut App) -> T) -> Option<T> {
     APP.with(|app| app.try_borrow_mut().ok()?.as_mut().map(action))
+}
+
+/// The program's icon in the size that Windows wants beside the clock.
+fn small_icon(instance: HINSTANCE) -> HICON {
+    // Its number in the file, as Windows writes such names.
+    let name = PCWSTR(std::ptr::without_provenance(1));
+    // SAFETY: a number instead of a name is allowed. The icon stays loaded.
+    let icon = unsafe {
+        let (width, height) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+        LoadImageW(Some(instance), name, IMAGE_ICON, width, height, LR_DEFAULTCOLOR)
+    };
+    icon.map(|icon| HICON(icon.0)).unwrap_or_default()
 }
 
 pub fn run() -> Result<()> {
@@ -132,70 +330,65 @@ pub fn run() -> Result<()> {
     }
     // SAFETY: the class and all strings are static, and the window procedure
     // lives as long as the program.
-    let window = unsafe {
+    let (window, icon) = unsafe {
         let instance = HINSTANCE(GetModuleHandleW(PCWSTR::null())?.0);
+        let icon = small_icon(instance);
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
             hInstance: instance,
+            hIcon: icon,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             lpszClassName: w!("TftLiveOverlay"),
             ..Default::default()
         };
         RegisterClassW(&class);
-        CreateWindowExW(
+        let window = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
             class.lpszClassName,
             TITLE,
             WS_POPUP,
-            330,
-            60,
-            WIDTH,
-            LINE * 3,
+            0,
+            0,
+            1,
+            1,
             None,
             None,
             Some(instance),
             None,
-        )?
+        )?;
+        (window, icon)
     };
     // SAFETY: the window belongs to this thread.
     unsafe {
-        let dpi = GetDpiForWindow(window).max(96) as i32;
-        let font = CreateFontW(
-            -15 * dpi / 96,
-            0,
-            0,
-            0,
-            400,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
-            w!("Segoe UI"),
-        );
-        let app = App {
-            engine: Engine::new(),
-            lines: Vec::new(),
-            font,
-            dpi,
+        let has_key = RegisterHotKey(Some(window), HIDE_KEY, MOD_NOREPEAT, VK_F8.0.into()).is_ok();
+        let engine = Engine::new();
+        // The monitor may be gone.
+        let place = engine.settings.place.filter(|&[x, y]| {
+            !MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL).is_invalid()
+        });
+        let mut app = App {
+            engine,
+            panel: Panel::new(has_key),
+            dpi: GetDpiForWindow(window).max(96),
             timer_ms: 0,
-            has_key: RegisterHotKey(Some(window), HIDE_KEY, MOD_NOREPEAT, VK_F8.0.into()).is_ok(),
             out: false,
             in_menu: false,
+            place: [0; 2],
+            shown: [0; 2],
+            grip: None,
+            surface: None,
+            painted: None,
+            moving: false,
+            icon,
         };
-        if let Some([x, y]) = app.engine.settings.place {
-            // The monitor may be gone.
-            if !MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL).is_invalid() {
-                SetWindowPos(window, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)?;
-            }
-        }
-        APP.with(|place| *place.borrow_mut() = Some(app));
-        SetLayeredWindowAttributes(window, COLORREF(0), 235, LWA_ALPHA)?;
+        app.place = place.unwrap_or_else(|| {
+            first_place(&monitor([0; 2]), crate::ui::WIDTH * app.scale())
+        });
+        APP.with(|known| *known.borrow_mut() = Some(app));
         tick(window);
+        refresh(window);
         let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+        tray(window, true);
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&message);
@@ -210,6 +403,26 @@ pub fn complain(problem: &str) {
     unsafe { MessageBoxW(None, &HSTRING::from(problem), TITLE, MB_ICONERROR) };
 }
 
+/// Shows the icon beside the clock, or takes it away.
+fn tray(window: HWND, show: bool) {
+    let mut data = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: window,
+        uID: 1,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uCallbackMessage: TRAY,
+        hIcon: with_app(|app| app.icon).unwrap_or_default(),
+        ..Default::default()
+    };
+    for (to, from) in data.szTip.iter_mut().zip("TFT Live".encode_utf16()) {
+        *to = from;
+    }
+    let what = if show { NIM_ADD } else { NIM_DELETE };
+    // SAFETY: `data` outlives the call. Without a taskbar it does nothing.
+    let _ = unsafe { Shell_NotifyIconW(what, &data) };
+}
+
+/// Looks at the game once.
 fn tick(window: HWND) {
     let mut place = RECT::default();
     // SAFETY: `place` outlives the call.
@@ -217,7 +430,6 @@ fn tick(window: HWND) {
     let update = with_app(|app| {
         let covers = !app.out && !app.engine.hidden;
         let changed = app.engine.tick(covers.then_some(&place));
-        let first = app.timer_ms == 0;
         let wanted = if app.engine.live.playing {
             PLAYING_MS
         } else {
@@ -225,537 +437,69 @@ fn tick(window: HWND) {
         };
         let timer = (app.timer_ms != wanted).then_some(wanted);
         app.timer_ms = wanted;
-        (timer, changed || first)
+        (timer, changed)
     });
     let Some((timer, changed)) = update else {
         return;
     };
     if let Some(milliseconds) = timer {
         // SAFETY: the window belongs to this thread.
-        unsafe { SetTimer(Some(window), TIMER, milliseconds, None) };
+        unsafe { SetTimer(Some(window), LOOK, milliseconds, None) };
     }
     if changed {
         refresh(window);
     }
 }
 
-/// Brings the text and the drawings up to date.
+/// Brings the panel and the drawings on the game up to date.
 fn refresh(window: HWND) {
-    let size = with_app(|app| {
-        app.lines = lines(&app.engine);
+    let in_menu = with_app(|app| {
         let out = !app.engine.settings.shots;
         if app.out != out {
             app.out = keep_out(window, out);
         }
         app.engine.draw(window);
-        app.engine.write_trace();
-        (app.size(), app.in_menu)
+        app.in_menu
     });
-    let Some(((width, height), in_menu)) = size else {
-        return;
-    };
-    // SAFETY: the window belongs to this thread. The app is not borrowed any
-    // more, because these calls may come back to the window procedure.
+    let Some(in_menu) = in_menu else { return };
+    animate(window);
+    if !in_menu {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // SAFETY: the window belongs to this thread. The app is not borrowed,
+        // because the call may come back to the window procedure.
+        let _ = unsafe { SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
+    }
+    write_trace();
+}
+
+fn write_trace() {
+    with_app(|app| {
+        if app.engine.is_traced() {
+            app.engine.write_trace(&app.trace());
+        }
+    });
+}
+
+/// Paints the moment, and keeps going for as long as something moves.
+fn animate(window: HWND) {
+    let timer = with_app(|app| {
+        // Nobody sees it.
+        let moving = !app.engine.hidden && app.paint(window, Instant::now());
+        let change = moving != app.moving;
+        app.moving = moving;
+        change.then_some(moving)
+    });
+    // SAFETY: the window belongs to this thread.
     unsafe {
-        let flags = SWP_NOMOVE | SWP_NOACTIVATE;
-        let (top, flags) = if in_menu {
-            (None, flags | SWP_NOZORDER)
-        } else {
-            (Some(HWND_TOPMOST), flags)
-        };
-        let _ = SetWindowPos(window, top, 0, 0, width, height, flags);
-        let _ = InvalidateRect(Some(window), None, false);
-    }
-}
-
-type Lines = Vec<(String, COLORREF)>;
-
-/// The plan, what to buy and how to unlock the missing champions.
-fn advice(engine: &Engine, lines: &mut Lines) {
-    let view = &engine.view;
-    lines.push(match engine.comp() {
-        Some(comp) => (format!("Plan: {}", comp.name), NORMAL),
-        None => ("Wybierz kompozycję: przycisk \u{2261}".to_owned(), GOLDEN),
-    });
-    if engine.was_copied() {
-        let text = "Skopiowane: wklej w Team Plannerze";
-        lines.push((text.to_owned(), GREEN));
-    }
-    if let Some((name, reward)) = &view.hand {
-        wrap(lines, &format!("Układ w sklepie: {name}"), GOLDEN);
-        wrap(
-            lines,
-            &format!("Zostaw go do walki. Nagroda: {reward}"),
-            NORMAL,
-        );
-    }
-    let buys = engine.buys(", ");
-    if !buys.is_empty() {
-        wrap(lines, &format!("Kup: {buys}"), GREEN);
-    }
-    if let Some((level, price)) = view.level {
-        let now = match engine.live.gold {
-            Some(gold) if gold < price => format!(", brakuje {}", price - gold),
-            _ => String::new(),
-        };
-        let text = format!("Poziom {level} wg planu: {price} zł{now}");
-        lines.push((text, GREEN));
-    }
-    match &view.money {
-        // New cards would take the hand away.
-        Some(Money::Roll { .. }) if view.hand.is_some() => {}
-        Some(Money::Roll {
-            champion,
-            stars,
-            chance,
-            spend,
-            keep,
-            level,
-        }) => {
-            let name = &engine.names.champions[*champion].name;
-            let stars = "\u{2605}".repeat((*stars).into());
-            let keep = match keep {
-                0 => String::new(),
-                keep => format!(", zostaw {keep}"),
-            };
-            let text = format!("Rolluj za {spend} zł{keep}: {name} {stars} ok. {chance}%");
-            wrap(lines, &text, GREEN);
-            if let Some((price, chance)) = level {
-                let text = format!("Lepiej: poziom za {price} zł, potem roll: {chance}%");
-                wrap(lines, &text, GREEN);
+        match timer.flatten() {
+            Some(true) => {
+                SetTimer(Some(window), MOVE, MOVE_MS, None);
             }
-        }
-        Some(Money::Save(missing)) => {
-            let text = format!("Oszczędzaj: {missing} zł do pełnych odsetek");
-            lines.push((text, NORMAL));
-        }
-        None => {}
-    }
-    for one in &view.items.builds {
-        let what = if one.ready { "Załóż" } else { "Zbuduj" };
-        let item = engine.names.item(&one.item);
-        let name = &engine.names.champions[one.champion].name;
-        wrap(lines, &format!("{what} {item} ({name})"), BRIGHT);
-    }
-    if !view.items.next.is_empty() {
-        let next = view.items.next.iter().map(|id| engine.names.item(id));
-        let next: Vec<String> = next.collect();
-        wrap(lines, &format!("Szukaj: {}", next.join(", ")), NORMAL);
-    }
-    let fit = |fit: &crate::coach::Fit| {
-        let name = &engine.guide.comps[fit.comp].name;
-        format!("{name} ({} z {})", fit.have, fit.of)
-    };
-    if engine.comp().is_none() && !view.fits.is_empty() {
-        let fits: Vec<String> = view.fits.iter().take(3).map(fit).collect();
-        wrap(lines, &format!("Pasuje: {}", fits.join(", ")), GREEN);
-    }
-    if let Some(other) = &view.plan_b {
-        wrap(lines, &format!("Plan B: {}", fit(other)), NORMAL);
-    }
-    for one in &view.unlocks {
-        let name = &engine.names.champions[one.champion].name;
-        let level = one.level.map(|level| format!("poziom {level}"));
-        let now = (!one.now.is_empty()).then(|| one.now.clone());
-        let parts: Vec<String> = level.into_iter().chain(now).collect();
-        let colon = if parts.is_empty() { "" } else { ": " };
-        let text = format!("Odblokuj {name}{colon}{}", parts.join(", "));
-        wrap(lines, &text, BRIGHT);
-        wrap(lines, &one.rule, DIM);
-    }
-}
-
-fn rivals(engine: &Engine, lines: &mut Lines) {
-    let view = &engine.view;
-    if let Some((mean, worst, best)) = view.chance {
-        let text = format!("Szansa na wygraną: ok. {mean}% ({worst}-{best}%)");
-        lines.push((text, BRIGHT));
-    }
-    for one in &view.rivals {
-        let shared = match one.shared {
-            0 => String::new(),
-            count => format!(", wspólne: {count}"),
-        };
-        let color = if one.chance < 50 { RED } else { NORMAL };
-        // The name last: it is the part that may be cut.
-        let text = format!("{}%, HP {}{shared}: {}", one.chance, one.hp, one.name);
-        lines.push((text, color));
-    }
-    let taken = view.taken.iter().take(3).map(|one| {
-        let name = &engine.names.champions[one.champion].name;
-        format!("{name} {}/{}", one.copies, one.of)
-    });
-    let taken: Vec<String> = taken.collect();
-    if !taken.is_empty() {
-        wrap(lines, &format!("Zajęte: {}", taken.join(", ")), DIM);
-    }
-}
-
-/// What was read, as it is.
-fn readings(engine: &Engine, lines: &mut Lines) {
-    let shop = engine.shop_names();
-    if !shop.is_empty() {
-        wrap(lines, &format!("Sklep: {}", shop.join(", ")), DIM);
-    }
-    let Some(own) = &engine.live.own else { return };
-    lines.push(("Plansza z ostatniej walki:".to_owned(), DIM));
-    for unit in &own.units {
-        let items = unit.items.iter().map(|item| engine.names.item(item));
-        let items: Vec<String> = items.collect();
-        let stars = "\u{2605}".repeat(unit.stars.into());
-        let name = engine.names.champion(&unit.id);
-        lines.push((format!("{name} {stars}  {}", items.join(", ")), DIM));
-    }
-}
-
-/// Splits a long text between words.
-fn wrap(lines: &mut Lines, text: &str, color: COLORREF) {
-    let mut line = String::new();
-    for word in text.split(' ') {
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > LETTERS {
-            lines.push((std::mem::take(&mut line), color));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line += word;
-    }
-    lines.push((line, color));
-}
-
-/// The text of the window.
-fn lines(engine: &Engine) -> Lines {
-    if let Some((title, texts)) = engine.page() {
-        let mut lines = vec![(title, BRIGHT)];
-        for text in texts {
-            match text.strip_prefix("# ") {
-                Some(heading) => wrap(&mut lines, heading, GOLDEN),
-                None => wrap(&mut lines, &text, NORMAL),
+            Some(false) => {
+                let _ = KillTimer(Some(window), MOVE);
             }
+            None => {}
         }
-        return lines;
-    }
-    let live = &engine.live;
-    let mut lines = Vec::new();
-    let mode = live.queue.map(mode).unwrap_or_default();
-    lines.push(match (live.open, live.playing) {
-        (false, _) => ("Czekam na TFT".to_owned(), DIM),
-        (true, false) => ("TFT włączone, poza meczem".to_owned(), DIM),
-        (true, true) if mode.is_empty() => ("Mecz trwa".to_owned(), DIM),
-        (true, true) => (mode, DIM),
-    });
-    if live.playing {
-        let known = |value: Option<String>| value.unwrap_or_else(|| "?".into());
-        let mut round = format!("Runda {}", known(live.round.map(|round| round.to_string())));
-        if let Some(phase) = live.phase {
-            round += &format!(" - {}", phase_name(phase));
-        }
-        lines.push((round, BRIGHT));
-        let level = known(live.level.map(|level| level.to_string()));
-        let need = live
-            .level
-            .and_then(|level| engine.names.xp.get(usize::from(level) - 1));
-        let xp = match (live.xp, need) {
-            (Some(have), Some(need)) => format!(" ({have}/{need})"),
-            _ => String::new(),
-        };
-        let gold = known(live.gold.map(|gold| gold.to_string()));
-        let hp = known(live.own.as_ref().map(|own| own.hp.to_string()));
-        lines.push((
-            format!("Złoto {gold}   Poziom {level}{xp}   HP {hp}"),
-            GOLDEN,
-        ));
-        advice(engine, &mut lines);
-        rivals(engine, &mut lines);
-        if engine.settings.readings {
-            readings(engine, &mut lines);
-        }
-    }
-    if let Some(problem) = &engine.problem {
-        lines.push((problem.clone(), GOLDEN));
-    }
-    if !engine.cost.is_empty() {
-        lines.push((engine.cost.clone(), DIM));
-    }
-    lines
-}
-
-/// Draws one line, cut with "..." when it is too long.
-unsafe fn draw(target: HDC, text: &str, x: i32, y: i32, room: i32) {
-    let mut letters: Vec<u16> = text.encode_utf16().collect();
-    let mut size = SIZE::default();
-    let mut cut = false;
-    loop {
-        let _ = unsafe { GetTextExtentPoint32W(target, &letters, &mut size) };
-        if size.cx <= room || letters.len() < 5 {
-            break;
-        }
-        letters.truncate(letters.len() - if cut { 4 } else { 1 });
-        letters.extend("...".encode_utf16());
-        cut = true;
-    }
-    let _ = unsafe { TextOutW(target, x, y, &letters) };
-}
-
-unsafe fn paint(window: HWND, app: &App) {
-    let mut info = PAINTSTRUCT::default();
-    let mut area = RECT::default();
-    // SAFETY: called for WM_PAINT; every object is released again below.
-    unsafe {
-        let screen = BeginPaint(window, &mut info);
-        let _ = GetClientRect(window, &mut area);
-        // Drawn aside first, so that nothing flickers.
-        let target = CreateCompatibleDC(Some(screen));
-        let bitmap = CreateCompatibleBitmap(screen, area.right, area.bottom);
-        let old_bitmap = SelectObject(target, bitmap.into());
-        let old_font = SelectObject(target, app.font.into());
-        let back = CreateSolidBrush(BACK);
-        FillRect(target, &area, back);
-        SetBkMode(target, TRANSPARENT);
-        let margin = app.scaled(MARGIN);
-        let (rows, width) = (app.rows(), app.scaled(WIDTH));
-        for (at, (text, color)) in app.lines.iter().enumerate() {
-            SetTextColor(target, *color);
-            let (column, row) = (at / rows, at % rows);
-            let last = column + 1 == app.columns() && row == 0;
-            let close = if last { app.scaled(2 * BUTTON) } else { 0 };
-            let (x, y) = (width * column as i32, app.scaled(LINE) * row as i32);
-            let room = width - 2 * margin - close;
-            draw(target, text, x + margin, y + margin, room);
-        }
-        SetTextColor(target, DIM);
-        for (place, sign) in ["\u{00d7}", "\u{2261}"].into_iter().enumerate() {
-            let left = area.right - app.scaled(18 + BUTTON * place as i32);
-            draw(target, sign, left, app.scaled(5), app.scaled(18));
-        }
-        let _ = BitBlt(
-            screen,
-            0,
-            0,
-            area.right,
-            area.bottom,
-            Some(target),
-            0,
-            0,
-            SRCCOPY,
-        );
-        SelectObject(target, old_font);
-        SelectObject(target, old_bitmap);
-        let _ = DeleteObject(back.into());
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(target);
-        let _ = EndPaint(window, &info);
-    }
-}
-
-#[derive(PartialEq)]
-enum Button {
-    Close,
-    Menu,
-}
-
-/// The button at a point given in coordinates of the screen or of the window.
-fn button(window: HWND, lparam: LPARAM, on_screen: bool) -> Option<Button> {
-    let mut point = POINT {
-        x: i32::from(lparam.0 as i16),
-        y: i32::from((lparam.0 >> 16) as i16),
-    };
-    let mut area = RECT::default();
-    // SAFETY: both structs outlive the calls.
-    unsafe {
-        if on_screen {
-            let _ = ScreenToClient(window, &mut point);
-        }
-        let _ = GetClientRect(window, &mut area);
-    }
-    let size = with_app(|app| app.scaled(BUTTON)).unwrap_or(BUTTON);
-    if point.y > size {
-        return None;
-    }
-    match (area.right - point.x) / size {
-        0 => Some(Button::Close),
-        1 => Some(Button::Menu),
-        _ => None,
-    }
-}
-
-// ---------------------------------------------------------------------- menu
-
-// What the lines of the menu stand for. Comps and champions count from theirs.
-const NO_COMP: usize = 1;
-const PLAN: usize = 2;
-const ADVICE: usize = 3;
-const RIVALS: usize = 4;
-const READINGS: usize = 5;
-const AUGMENTS: usize = 6;
-const SHOTS: usize = 7;
-const HIDE: usize = 8;
-const COPY: usize = 9;
-const COMP_PAGE: usize = 10;
-const HISTORY: usize = 11;
-const SHEETS: usize = 100;
-const COMPS: usize = 1000;
-const CHAMPIONS: usize = 5000;
-
-/// A menu of Windows: nothing to draw, and it costs nothing while it is closed.
-struct Menu(HMENU);
-
-impl Menu {
-    fn new() -> Result<Self> {
-        // SAFETY: a plain call.
-        unsafe { CreatePopupMenu() }.map(Self)
-    }
-
-    fn line(&self, id: usize, text: &str, checked: bool) {
-        let flags = if checked {
-            MF_STRING | MF_CHECKED
-        } else {
-            MF_STRING
-        };
-        // An & would underline the next letter.
-        let text = HSTRING::from(text.replace('&', "&&"));
-        // SAFETY: Windows copies the text.
-        let _ = unsafe { AppendMenuW(self.0, flags, id, &text) };
-    }
-
-    fn title(&self, text: &str) {
-        // SAFETY: Windows copies the text.
-        let _ = unsafe { AppendMenuW(self.0, MF_STRING | MF_GRAYED, 0, &HSTRING::from(text)) };
-    }
-
-    fn separator(&self) {
-        // SAFETY: a plain call.
-        let _ = unsafe { AppendMenuW(self.0, MF_SEPARATOR, 0, PCWSTR::null()) };
-    }
-
-    /// The other menu goes away together with this one.
-    fn inside(&self, text: &str, other: Self) {
-        // SAFETY: Windows copies the text and owns the other menu from now on.
-        let _ = unsafe { AppendMenuW(self.0, MF_POPUP, other.0.0 as usize, &HSTRING::from(text)) };
-    }
-}
-
-fn build_menu(engine: &Engine, has_key: bool) -> Result<Menu> {
-    let (menu, comps, champions) = (Menu::new()?, Menu::new()?, Menu::new()?);
-    let pages = Menu::new()?;
-    let settings = &engine.settings;
-    comps.line(NO_COMP, "Bez kompozycji", settings.comp.is_none());
-    if !engine.view.fits.is_empty() {
-        comps.separator();
-        comps.title("Pasuje teraz");
-        for fit in &engine.view.fits {
-            let comp = &engine.guide.comps[fit.comp];
-            let text = format!("{}  {} ({} z {})", comp.tier, comp.name, fit.have, fit.of);
-            let checked = settings.comp.as_deref() == Some(&comp.key());
-            comps.line(COMPS + fit.comp, &text, checked);
-        }
-    }
-    for source in [OWN, ACADEMY] {
-        let list = engine.guide.comps.iter().enumerate();
-        let mut list = list.filter(|(_, comp)| comp.source == source).peekable();
-        if list.peek().is_some() {
-            comps.separator();
-            comps.title(source);
-        }
-        for (at, comp) in list {
-            let checked = settings.comp.as_deref() == Some(&comp.key());
-            comps.line(
-                COMPS + at,
-                &format!("{}  {}", comp.tier, comp.name),
-                checked,
-            );
-        }
-    }
-    let locked = engine.names.champions.iter().enumerate();
-    let mut locked: Vec<_> = locked.filter(|(_, one)| one.unlock.is_some()).collect();
-    locked.sort_by(|(_, a), (_, b)| (a.cost, &a.name).cmp(&(b.cost, &b.name)));
-    for (at, one) in locked {
-        // Akali comes in two versions.
-        let traits: Vec<&str> = one
-            .traits
-            .iter()
-            .map(|t| engine.names.trait_name(t))
-            .collect();
-        let text = format!("{} zł  {} ({})", one.cost, one.name, traits.join(", "));
-        champions.line(CHAMPIONS + at, &text, settings.asked.contains(&one.id));
-    }
-    menu.inside("Kompozycja", comps);
-    menu.inside("Jak odblokować", champions);
-    let open = |page| engine.page == Some(page);
-    if engine.comp().is_some() {
-        pages.line(COMP_PAGE, "Poradnik kompozycji", open(Page::Comp));
-    }
-    pages.line(HISTORY, "Historia meczu", open(Page::History));
-    pages.separator();
-    for (at, sheet) in engine.guide.sheets.iter().enumerate() {
-        pages.line(SHEETS + at, &sheet.title, open(Page::Sheet(at)));
-    }
-    menu.inside("Ściąga", pages);
-    if engine.comp().is_some() {
-        menu.line(COPY, "Skopiuj kod do Team Plannera", false);
-    }
-    menu.separator();
-    menu.line(PLAN, "Plan na planszy", settings.plan);
-    menu.line(ADVICE, "Podpowiedzi", settings.advice);
-    menu.line(AUGMENTS, "Oceny augmentów", settings.augments);
-    menu.line(RIVALS, "Rywale i szansa", settings.rivals);
-    menu.line(READINGS, "Odczyty (do testów)", settings.readings);
-    menu.separator();
-    if has_key {
-        menu.line(HIDE, "Ukryj wszystko (F8 pokazuje i ukrywa)", false);
-    } else {
-        menu.title("F8 jest zajęte przez inny program");
-    }
-    menu.line(
-        SHOTS,
-        "Widoczne na zrzutach (nie czyta wtedy pod sobą)",
-        settings.shots,
-    );
-    Ok(menu)
-}
-
-fn choose(window: HWND, engine: &mut Engine, line: usize) {
-    let page = match line {
-        COMP_PAGE => Some(Page::Comp),
-        HISTORY => Some(Page::History),
-        SHEETS..COMPS => Some(Page::Sheet(line - SHEETS)),
-        _ => None,
-    };
-    if page.is_some() {
-        // The same line once more closes the page.
-        engine.page = page.filter(|page| engine.page != Some(*page));
-        return;
-    }
-    let before = engine.settings.comp.clone();
-    let comp = line
-        .checked_sub(COMPS)
-        .and_then(|at| engine.guide.comps.get(at));
-    let comp = comp.map(|comp| comp.key());
-    let champion = line.checked_sub(CHAMPIONS);
-    let champion = champion.and_then(|at| Some(engine.names.champions.get(at)?.id.clone()));
-    engine.change(|settings| match line {
-        NO_COMP => settings.comp = None,
-        PLAN => settings.plan ^= true,
-        ADVICE => settings.advice ^= true,
-        RIVALS => settings.rivals ^= true,
-        READINGS => settings.readings ^= true,
-        AUGMENTS => settings.augments ^= true,
-        SHOTS => settings.shots ^= true,
-        COPY => {}
-        CHAMPIONS.. => {
-            let Some(id) = champion else { return };
-            let known = settings.asked.len();
-            settings.asked.retain(|asked| *asked != id);
-            if settings.asked.len() == known {
-                settings.asked.push(id);
-            }
-        }
-        _ => settings.comp = comp.or(settings.comp.take()),
-    });
-    // The game's own planner wants to know a new comp as well.
-    let new = engine.settings.comp != before && engine.comp().is_some();
-    if line == COPY || new {
-        engine.copy_comp(window);
     }
 }
 
@@ -766,53 +510,188 @@ fn hide_or_show(window: HWND) {
         app.engine.hidden
     });
     let Some(hidden) = hidden else { return };
+    refresh(window);
     let show = if hidden { SW_HIDE } else { SW_SHOWNOACTIVATE };
     // SAFETY: the window belongs to this thread and the app is not borrowed.
     let _ = unsafe { ShowWindow(window, show) };
-    refresh(window);
 }
 
-/// Closes the open page, or the program when there is none.
-fn close(window: HWND) {
-    let page = with_app(|app| app.engine.page.take());
-    if page.flatten().is_some() {
-        refresh(window);
-    } else {
-        // SAFETY: the window belongs to this thread.
-        let _ = unsafe { DestroyWindow(window) };
+// ----------------------------------------------------------------- the mouse
+
+fn mouse() -> [i32; 2] {
+    let mut point = POINT::default();
+    // SAFETY: `point` outlives the call.
+    let _ = unsafe { GetCursorPos(&mut point) };
+    [point.x, point.y]
+}
+
+fn button_down(window: HWND, lparam: LPARAM) {
+    with_app(|app| {
+        let action = app.panel.action_at(app.point(lparam), Instant::now());
+        app.panel.press(action);
+        app.grip = Some(Grip {
+            mouse: mouse(),
+            window: app.shown,
+            action,
+            drag: Drag::No,
+        });
+    });
+    // SAFETY: the window belongs to this thread and the app is not borrowed.
+    unsafe { SetCapture(window) };
+    animate(window);
+}
+
+fn mouse_moved(window: HWND, lparam: LPARAM) {
+    let now = Instant::now();
+    with_app(|app| {
+        let point = app.point(lparam);
+        let scale = app.scale();
+        let Some(grip) = &mut app.grip else {
+            app.panel.point(Some(point), &app.engine.settings, now);
+            return;
+        };
+        let at = mouse();
+        let far = [at[0] - grip.mouse[0], at[1] - grip.mouse[1]];
+        if grip.drag == Drag::No && far.iter().any(|side| side.abs() > TREMBLE) {
+            // What scrolls is pulled like on a phone, the rest moves the panel.
+            let head = point[1] < 50.0;
+            grip.drag = if app.panel.can_scroll() && !head {
+                Drag::Scroll(grip.mouse[1])
+            } else {
+                Drag::Window
+            };
+            app.panel.press(None);
+        }
+        match &mut grip.drag {
+            Drag::No => {}
+            Drag::Window => app.place = [grip.window[0] + far[0], grip.window[1] + far[1]],
+            Drag::Scroll(last) => {
+                let by = (*last - at[1]) as f32 / scale;
+                *last = at[1];
+                app.panel.scroll_by(by, &app.engine.settings, false, now);
+            }
+        }
+    });
+    let mut track = TRACKMOUSEEVENT {
+        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: window,
+        dwHoverTime: 0,
+    };
+    // SAFETY: `track` outlives the call.
+    let _ = unsafe { TrackMouseEvent(&mut track) };
+    animate(window);
+}
+
+fn button_up(window: HWND, lparam: LPARAM) {
+    let now = Instant::now();
+    let then = with_app(|app| {
+        app.panel.press(None);
+        let Some(grip) = app.grip.take() else {
+            return Then::Nothing;
+        };
+        let point = app.point(lparam);
+        match grip.drag {
+            Drag::No => {}
+            Drag::Window => {
+                app.place = app.shown;
+                let place = Some(app.place);
+                app.engine.change(|settings| settings.place = place);
+                return Then::Refresh;
+            }
+            Drag::Scroll(_) => return Then::Refresh,
+        }
+        let action = app.panel.action_at(point, now);
+        match action.filter(|action| Some(*action) == grip.action) {
+            Some(action) => app.act(window, action, now),
+            None => Then::Nothing,
+        }
+    });
+    // SAFETY: the app is not borrowed; without a capture it does nothing.
+    let _ = unsafe { ReleaseCapture() };
+    match then {
+        Some(Then::Quit) => quit(window),
+        Some(Then::Refresh) => {
+            refresh(window);
+            // Something else lies under the mouse now.
+            with_app(|app| {
+                let point = app.point(lparam);
+                app.panel.point(Some(point), &app.engine.settings, now);
+            });
+            animate(window);
+        }
+        _ => animate(window),
     }
 }
 
+fn quit(window: HWND) {
+    // SAFETY: the window belongs to this thread and the app is not borrowed.
+    let _ = unsafe { DestroyWindow(window) };
+}
+
+// ------------------------------------------------------------------ the menu
+
+/// A short menu of Windows for the icon beside the clock.
 fn open_menu(window: HWND) {
-    let menu = with_app(|app| {
-        let menu = build_menu(&app.engine, app.has_key);
-        app.in_menu = menu.is_ok();
-        menu
+    let texts = with_app(|app| {
+        app.in_menu = true;
+        let hide = if app.engine.hidden {
+            tr("Show", "Pokaż")
+        } else {
+            tr("Hide", "Ukryj")
+        };
+        let hide = if app.panel.has_key {
+            format!("{hide}\tF8")
+        } else {
+            hide.to_owned()
+        };
+        let settings = tr("Settings", "Ustawienia").to_owned();
+        [hide, settings, tr("Quit", "Zakończ").to_owned()]
     });
-    let Some(Ok(menu)) = menu else { return };
-    let mut point = POINT::default();
+    let Some(texts) = texts else { return };
+    let [x, y] = mouse();
     // SAFETY: the app is not borrowed, because the menu runs its own message
     // loop. The window has to be in front, or a click elsewhere would not close
     // the menu; the game gets its place back.
     let line = unsafe {
-        let _ = GetCursorPos(&mut point);
+        let Ok(menu) = CreatePopupMenu() else { return };
+        for (at, text) in texts.iter().enumerate() {
+            let _ = AppendMenuW(menu, MF_STRING, at + 1, &HSTRING::from(text));
+        }
         let _ = SetForegroundWindow(window);
         let flags = TPM_RETURNCMD | TPM_NONOTIFY;
-        let line = TrackPopupMenu(menu.0, flags, point.x, point.y, None, window, None);
+        let line = TrackPopupMenu(menu, flags, x, y, None, window, None);
         let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu.0);
+        let _ = DestroyMenu(menu);
         // Unless another window was clicked in the meantime.
         if let Some(game) = game_window().filter(|_| GetForegroundWindow() == window) {
             let _ = SetForegroundWindow(game);
         }
-        line.0 as usize
+        line.0
     };
-    with_app(|app| app.in_menu = false);
-    if line == HIDE {
-        hide_or_show(window);
-    } else if line > 0 {
-        with_app(|app| choose(window, &mut app.engine, line));
-        refresh(window);
+    let hidden = with_app(|app| {
+        app.in_menu = false;
+        app.engine.hidden
+    });
+    match line {
+        1 => hide_or_show(window),
+        2 => {
+            if hidden == Some(true) {
+                hide_or_show(window);
+            }
+            with_app(|app| {
+                let now = Instant::now();
+                if app.engine.settings.small {
+                    app.engine.change(|settings| settings.small = false);
+                }
+                if app.panel.screen != Screen::Settings {
+                    app.panel.open(Screen::Settings, &app.engine.settings, now);
+                }
+            });
+            refresh(window);
+        }
+        3 => quit(window),
+        _ => {}
     }
 }
 
@@ -823,60 +702,100 @@ unsafe extern "system" fn procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
-        WM_TIMER => tick(window),
-        WM_PAINT => {
-            // SAFETY: Windows asks this window to paint itself.
-            if with_app(|app| unsafe { paint(window, app) }).is_none() {
-                return unsafe { DefWindowProcW(window, message, wparam, lparam) };
-            }
+        WM_TIMER if wparam.0 == LOOK => tick(window),
+        WM_TIMER => animate(window),
+        WM_LBUTTONDOWN => button_down(window, lparam),
+        WM_MOUSEMOVE => mouse_moved(window, lparam),
+        WM_LBUTTONUP => button_up(window, lparam),
+        WM_CAPTURECHANGED => {
+            with_app(|app| {
+                app.grip = None;
+                app.panel.press(None);
+            });
         }
-        WM_ERASEBKGND => return LRESULT(1),
-        // The whole window can be dragged, apart from the buttons.
-        WM_NCHITTEST => {
-            let hit = match button(window, lparam, true) {
-                Some(_) => HTCLIENT,
-                None => HTCAPTION,
-            };
-            return LRESULT(hit as isize);
+        WM_MOUSELEAVE => {
+            with_app(|app| {
+                if app.grip.is_none() {
+                    let now = Instant::now();
+                    app.panel.point(None, &app.engine.settings, now);
+                }
+            });
+            animate(window);
         }
-        WM_LBUTTONUP => match button(window, lparam, false) {
-            Some(Button::Close) => close(window),
-            Some(Button::Menu) => open_menu(window),
-            None => {}
+        WM_MOUSEWHEEL => {
+            let steps = f32::from((wparam.0 >> 16) as i16) / 120.0;
+            with_app(|app| {
+                let now = Instant::now();
+                let by = -steps * WHEEL;
+                app.panel.scroll_by(by, &app.engine.settings, true, now);
+            });
+            animate(window);
+            write_trace();
+        }
+        // The game keeps the keyboard.
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_RBUTTONUP => open_menu(window),
+        TRAY => match lparam.0 as u32 & 0xFFFF {
+            WM_LBUTTONUP => hide_or_show(window),
+            WM_RBUTTONUP => open_menu(window),
+            _ => {}
         },
-        WM_NCRBUTTONUP | WM_RBUTTONUP => open_menu(window),
         WM_HOTKEY => hide_or_show(window),
-        WM_EXITSIZEMOVE => {
-            let mut area = RECT::default();
-            // SAFETY: `area` outlives the call.
-            let _ = unsafe { GetWindowRect(window, &mut area) };
-            let place = Some([area.left, area.top]);
-            with_app(|app| app.engine.change(|settings| settings.place = place));
+        WM_DPICHANGED => {
+            with_app(|app| app.dpi = (wparam.0 as u32 & 0xFFFF).max(96));
+            animate(window);
         }
         WM_DESTROY => {
+            tray(window, false);
             with_app(|app| app.engine.save_report());
             // SAFETY: only ends the message loop.
             unsafe { PostQuitMessage(0) };
         }
+        _ if message == taskbar_message() => tray(window, true),
         // SAFETY: everything else is handled by Windows.
         _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
     LRESULT(0)
 }
 
+/// Windows sends it when the taskbar was started again, without any icons.
+fn taskbar_message() -> u32 {
+    thread_local! {
+        // SAFETY: the string is static.
+        static MESSAGE: u32 = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    }
+    MESSAGE.with(|message| *message)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const MONITOR: RECT = RECT {
+        left: -1920,
+        top: 0,
+        right: 0,
+        bottom: 1080,
+    };
+
     #[test]
-    fn long_text_is_split_between_words() {
-        let mut lines = Lines::new();
-        wrap(&mut lines, "krótki", DIM);
-        let long = "4 rerolle przed karuzelą w etapie 2, a potem jeszcze trochę czekania";
-        wrap(&mut lines, long, DIM);
-        let texts: Vec<&str> = lines.iter().map(|(text, _)| &**text).collect();
-        assert_eq!(texts[0], "krótki");
-        assert_eq!(texts[1..].join(" "), long);
-        assert!(texts.len() == 3 && texts.iter().all(|text| text.chars().count() <= LETTERS));
+    fn a_window_moves_only_when_it_does_not_fit() {
+        assert_eq!(fit([-900, 100], [320, 400], &MONITOR), [-900, 100]);
+        assert_eq!(fit([-200, 900], [320, 400], &MONITOR), [-320, 680]);
+        assert_eq!(fit([-2000, -5], [320, 400], &MONITOR), [-1920, 0]);
+        // Larger than the monitor: at least its head is there.
+        assert_eq!(fit([-900, 300], [320, 2000], &MONITOR), [-900, 0]);
+    }
+
+    #[test]
+    fn the_first_place_is_between_the_board_and_the_players() {
+        let [x, y] = first_place(&MONITOR, 320.0);
+        assert_eq!((x + 1920 + 320, y), (1756, 108));
+    }
+
+    #[test]
+    fn numbers_of_a_message_can_be_negative() {
+        let lparam = LPARAM((-7_i16 as u16 as isize) | (300 << 16));
+        assert_eq!(both(lparam), [-7, 300]);
     }
 }

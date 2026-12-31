@@ -1,0 +1,779 @@
+//! Building blocks of the panel: cards with rows, one accent colour, and
+//! colour otherwise only where it means something.
+
+use crate::{
+    paint::{self, Align, APP_ICON, Color, Font, Op, Rect, rgb},
+    settings::Switch,
+};
+
+pub const WIDTH: f32 = 320.0;
+const EDGE: f32 = 12.0;
+const CARD_WIDTH: f32 = WIDTH - 2.0 * EDGE;
+const CARD_RADIUS: f32 = 13.0;
+/// Inside of a card, left and right.
+const PAD: f32 = 12.0;
+const GAP: f32 = 10.0;
+/// Pictures at the start of a row.
+const LEAD: f32 = 30.0;
+pub const PILL: f32 = 40.0;
+
+pub const PANEL: Color = rgb(0x1C_1C1E);
+pub const WHITE: Color = rgb(0xFF_FFFF);
+pub const SECOND: Color = rgb(0xEB_EBF5).fade(0.62);
+pub const THIRD: Color = rgb(0xEB_EBF5).fade(0.40);
+pub const BLUE: Color = rgb(0x0A_84FF);
+pub const GREEN: Color = rgb(0x30_D158);
+pub const RED: Color = rgb(0xFF_453A);
+pub const ORANGE: Color = rgb(0xFF_9F0A);
+pub const YELLOW: Color = rgb(0xFF_D60A);
+pub const PURPLE: Color = rgb(0xBF_5AF2);
+pub const GREY: Color = rgb(0x98_989D);
+const DARK: Color = rgb(0x1C_1C1E);
+const FILL: Color = rgb(0x78_7880);
+const CARD: Color = WHITE.fade(0.075);
+const LINE: Color = WHITE.fade(0.085);
+
+/// Signs of the system's icon font, the same in Windows 10 and 11.
+pub mod sign {
+    pub const BACK: char = '\u{e72b}';
+    pub const BOOK: char = '\u{e736}';
+    pub const CHECK: char = '\u{e73e}';
+    pub const CLOCK: char = '\u{e81c}';
+    pub const CLOSE: char = '\u{e711}';
+    pub const COPY: char = '\u{e8c8}';
+    pub const DOWN: char = '\u{e70d}';
+    pub const GEAR: char = '\u{e713}';
+    pub const LEVEL: char = '\u{e74a}';
+    pub const NEXT: char = '\u{e76c}';
+    pub const ROLL: char = '\u{e72c}';
+    pub const SAVE: char = '\u{e8c7}';
+    pub const STAR: char = '\u{e734}';
+    pub const UNLOCK: char = '\u{e785}';
+    pub const UP: char = '\u{e70e}';
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Screen {
+    Main,
+    Settings,
+    Comps,
+    /// The guide of the chosen comp.
+    Guide,
+    Unlocks,
+    Sheets,
+    /// Place in the sheets of the guide.
+    Sheet(usize),
+    History,
+}
+
+/// Lists of comps to choose from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tab {
+    Fits,
+    Own,
+    Academy,
+}
+
+/// What a click does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    Open(Screen),
+    Back,
+    /// Folds the panel into a bar, or unfolds it.
+    Fold,
+    EveryRival,
+    Toggle(Switch),
+    Size(usize),
+    /// The language of the program: Polish or English.
+    Polish(bool),
+    Tab(Tab),
+    Comp(Option<usize>),
+    /// Asks for help with a locked champion, or not any more.
+    Ask(usize),
+    CopyComp,
+    Quit,
+}
+
+/// A place that can be clicked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zone {
+    pub at: Rect,
+    pub action: Action,
+    /// Of the light that shows up under the mouse.
+    pub light: Rect,
+    pub radius: f32,
+}
+
+pub fn cost_color(cost: u8) -> Color {
+    match cost {
+        1 => GREY,
+        2 => GREEN,
+        3 => BLUE,
+        4 => PURPLE,
+        5 | 6 => YELLOW,
+        _ => rgb(0xFF_A8E2),
+    }
+}
+
+/// For the letter of a comp or the grade of an augment.
+pub fn tier_color(tier: &str) -> Color {
+    match tier.chars().next() {
+        Some('S') => rgb(0xFF_6961),
+        Some('A') => ORANGE,
+        Some('B') => YELLOW,
+        Some('C') => GREEN,
+        _ => GREY,
+    }
+}
+
+pub fn chance_color(chance: u8) -> Color {
+    match chance {
+        0..40 => rgb(0xFF_6961),
+        40..60 => WHITE,
+        _ => GREEN,
+    }
+}
+
+/// Room of a text, split into lines when a width is given.
+pub fn measure(text: &str, font: Font, width: Option<f32>) -> [f32; 2] {
+    paint::with(|painter| painter.size_of(text, font, width)).unwrap_or([60.0, 16.0])
+}
+
+// ---------------------------------------------------------------------- rows
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Lead {
+    None,
+    Champion { id: String, cost: u8 },
+    Item(String),
+    Sign(char, Color),
+    Tier(String),
+}
+
+/// What stands at the end of a row.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Trail {
+    Text(String),
+    Value(String, Color),
+    Large(String, Color),
+    /// A small sign, such as an arrow.
+    Sign(char),
+    Check,
+    /// How far the knob is to the right.
+    Switch(f32),
+    Tier(String),
+    Items(Vec<String>),
+    Choice(Vec<(&'static str, bool, Action)>),
+}
+
+const BETWEEN: f32 = 8.0;
+const ITEM: f32 = 22.0;
+
+impl Trail {
+    fn width(&self) -> f32 {
+        match self {
+            Self::Text(text) => measure(text, Font::Body, None)[0].min(130.0),
+            Self::Value(text, _) => measure(text, Font::Strong, None)[0],
+            Self::Large(text, _) => measure(text, Font::Value, None)[0],
+            Self::Sign(_) => 12.0,
+            Self::Check => 14.0,
+            Self::Switch(_) => 40.0,
+            Self::Tier(_) => 22.0,
+            Self::Items(items) => items.len() as f32 * (ITEM + 3.0) - 3.0,
+            Self::Choice(all) => {
+                let widths = all.iter().map(|(text, ..)| choice_width(text));
+                widths.sum::<f32>() + 4.0
+            }
+        }
+    }
+}
+
+fn choice_width(text: &str) -> f32 {
+    measure(text, Font::SmallStrong, None)[0] + 18.0
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    lead: Lead,
+    title: String,
+    color: Color,
+    strong: bool,
+    sub: String,
+    trail: Vec<Trail>,
+    action: Option<Action>,
+    /// Long texts take several lines instead of being cut.
+    wrap: bool,
+}
+
+impl Row {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            lead: Lead::None,
+            title: title.into(),
+            color: WHITE,
+            strong: false,
+            sub: String::new(),
+            trail: Vec::new(),
+            action: None,
+            wrap: false,
+        }
+    }
+
+    pub fn lead(mut self, lead: Lead) -> Self {
+        self.lead = lead;
+        self
+    }
+
+    pub fn sub(mut self, sub: impl Into<String>) -> Self {
+        self.sub = sub.into();
+        self.strong = !self.sub.is_empty();
+        self
+    }
+
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+
+    pub fn trail(mut self, trail: Trail) -> Self {
+        self.trail.push(trail);
+        self
+    }
+
+    pub fn action(mut self, action: Action) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    /// Leads to another screen.
+    pub fn opens(self, screen: Screen) -> Self {
+        self.action(Action::Open(screen))
+            .trail(Trail::Sign(sign::NEXT))
+    }
+
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
+        self
+    }
+}
+
+// --------------------------------------------------------------------- parts
+
+/// Drawings from top to bottom, with the places to click.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Part {
+    pub ops: Vec<Op>,
+    pub zones: Vec<Zone>,
+    pub height: f32,
+}
+
+/// The whole panel. The body scrolls under the head.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scene {
+    pub width: f32,
+    pub head: Part,
+    pub body: Part,
+}
+
+/// A card that is still growing.
+pub struct Card {
+    op: usize,
+    top: f32,
+    empty: bool,
+}
+
+impl Part {
+    pub fn fill(&mut self, at: Rect, radius: f32, color: Color) {
+        self.ops.push(Op::Box { at, radius, color });
+    }
+
+    pub fn text(&mut self, at: Rect, text: &str, font: Font, color: Color, align: Align) {
+        self.words(at, text, font, color, align, false);
+    }
+
+    fn words(
+        &mut self,
+        at: Rect,
+        text: &str,
+        font: Font,
+        color: Color,
+        align: Align,
+        wrap: bool,
+    ) {
+        self.ops.push(Op::Text {
+            at,
+            text: text.to_owned(),
+            font,
+            color,
+            align,
+            wrap,
+        });
+    }
+
+    fn sign(&mut self, at: Rect, sign: char, size: u16, color: Color) {
+        let text = sign.to_string();
+        self.text(at, &text, Font::Symbol(size), color, Align::Center);
+    }
+
+    pub fn item(&mut self, at: Rect, id: &str) {
+        self.ops.push(Op::Picture {
+            at,
+            radius: at.w * 0.24,
+            id: id.to_owned(),
+            alpha: 1.0,
+        });
+    }
+
+    /// A round portrait in the colour of its price.
+    pub fn champion(&mut self, at: Rect, id: &str, cost: u8, alpha: f32) {
+        self.ops.push(Op::Picture {
+            at: at.inset(1.0),
+            radius: at.w / 2.0,
+            id: id.to_owned(),
+            alpha,
+        });
+        self.ops.push(Op::Frame {
+            at,
+            radius: at.w / 2.0,
+            color: cost_color(cost).fade(alpha),
+            line: 1.6,
+        });
+    }
+
+    /// The small green sign on the edge of a portrait.
+    pub fn badge(&mut self, portrait: Rect) {
+        let (x, y) = (portrait.x + portrait.w, portrait.y + portrait.h);
+        let at = Rect::new(x - 10.0, y - 10.0, 13.0, 13.0);
+        self.fill(at, 6.5, GREEN);
+        self.sign(at, sign::CHECK, 8, rgb(0x06_250F));
+    }
+
+    pub fn tier(&mut self, at: Rect, tier: &str) {
+        self.fill(at, 6.0, tier_color(tier));
+        self.text(at, tier, Font::Bold(13), DARK, Align::Center);
+    }
+
+    pub fn button(&mut self, x: f32, y: f32, sign: char, action: Action) {
+        let at = Rect::new(x, y, 28.0, 28.0);
+        self.fill(at, 14.0, FILL.fade(0.28));
+        self.sign(at, sign, 12, WHITE.fade(0.86));
+        self.zones.push(Zone {
+            at: at.inset(-2.0),
+            action,
+            light: at,
+            radius: 14.0,
+        });
+    }
+
+    /// The head of the first screen, with buttons from right to left.
+    pub fn title(&mut self, app: bool, title: &str, sub: &str, buttons: &[(char, Action)]) {
+        let mut right = WIDTH - EDGE;
+        for (sign, action) in buttons {
+            right -= 28.0;
+            self.button(right, 16.0, *sign, *action);
+            right -= 7.0;
+        }
+        let mut left = EDGE + 4.0;
+        if app {
+            let at = Rect::new(EDGE + 2.0, 13.0, 34.0, 34.0);
+            self.ops.push(Op::Picture {
+                at,
+                radius: 0.0,
+                id: APP_ICON.into(),
+                alpha: 1.0,
+            });
+            left = at.x + at.w + 10.0;
+        }
+        let font = if app { Font::Title } else { Font::Huge };
+        let room = right - left;
+        let title_at = Rect::new(left, 10.0, room, 24.0);
+        self.text(title_at, title, font, WHITE, Align::Left);
+        let sub_at = Rect::new(left, 34.0, room, 16.0);
+        self.text(sub_at, sub, Font::Small, SECOND, Align::Left);
+        self.height = 60.0;
+    }
+
+    /// The head of the other screens.
+    pub fn bar(&mut self, title: &str) {
+        self.button(EDGE, 12.0, sign::BACK, Action::Back);
+        let side = EDGE + 28.0 + 8.0;
+        let at = Rect::new(side, 12.0, WIDTH - 2.0 * side, 28.0);
+        self.text(at, title, Font::Title, WHITE, Align::Center);
+        self.height = 50.0;
+    }
+
+    pub fn heading(&mut self, text: &str) {
+        let at = Rect::new(EDGE + PAD, self.height + 2.0, CARD_WIDTH - 2.0 * PAD, 16.0);
+        self.text(at, text, Font::SmallStrong, SECOND, Align::Left);
+        self.height += 23.0;
+    }
+
+    /// Small words under a card.
+    pub fn note(&mut self, text: &str, color: Color) {
+        self.small(text, color, Align::Left);
+    }
+
+    pub fn small(&mut self, text: &str, color: Color, align: Align) {
+        let width = CARD_WIDTH - 2.0 * PAD;
+        let [_, height] = measure(text, Font::Small, Some(width));
+        let at = Rect::new(EDGE + PAD, self.height - 4.0, width, height);
+        self.words(at, text, Font::Small, color, align, true);
+        self.height += height + GAP - 2.0;
+    }
+
+    pub fn card(&mut self, rows: &[Row]) {
+        if rows.is_empty() {
+            return;
+        }
+        let mut card = self.open_card();
+        for row in rows {
+            self.row(&mut card, row);
+        }
+        self.close_card(card);
+    }
+
+    pub fn open_card(&mut self) -> Card {
+        let op = self.ops.len();
+        self.fill(Rect::default(), CARD_RADIUS, CARD);
+        Card {
+            op,
+            top: self.height,
+            empty: true,
+        }
+    }
+
+    pub fn close_card(&mut self, card: Card) {
+        let height = self.height - card.top;
+        self.ops[card.op] = Op::Box {
+            at: Rect::new(EDGE, card.top, CARD_WIDTH, height),
+            radius: CARD_RADIUS,
+            color: CARD,
+        };
+        self.height += GAP;
+    }
+
+    pub fn row(&mut self, card: &mut Card, row: &Row) {
+        let top = self.height;
+        let (left, right) = (EDGE, EDGE + CARD_WIDTH);
+        let mut start = left + PAD;
+        if row.lead != Lead::None {
+            start += LEAD + 10.0 - 2.0;
+        }
+        let trail: f32 = row.trail.iter().map(|one| one.width() + BETWEEN).sum();
+        let room = right - PAD - trail - start;
+        let font = if row.strong { Font::Strong } else { Font::Body };
+        let lines = |text: &str, font: Font| {
+            if text.is_empty() {
+                return 0.0;
+            }
+            measure(text, font, row.wrap.then_some(room))[1]
+        };
+        let (title, sub) = (lines(&row.title, font), lines(&row.sub, Font::Small));
+        let least = if row.sub.is_empty() && row.lead == Lead::None {
+            38.0
+        } else {
+            46.0
+        };
+        let height = (title + sub + 14.0).max(least);
+        if !card.empty {
+            let line = Rect::new(start, top, right - start, 1.0);
+            self.fill(line, 0.0, LINE);
+        }
+        card.empty = false;
+
+        let middle = top + height / 2.0;
+        // Beside many lines the picture stays with the first ones.
+        let lead_middle = if height > 70.0 { top + 26.0 } else { middle };
+        let at = Rect::new(left + PAD - 2.0, lead_middle - LEAD / 2.0, LEAD, LEAD);
+        match &row.lead {
+            Lead::None => {}
+            Lead::Champion { id, cost } => self.champion(at, id, *cost, 1.0),
+            Lead::Item(id) => self.item(at, id),
+            Lead::Sign(sign, color) => {
+                self.fill(at, 8.0, *color);
+                self.sign(at, *sign, 15, WHITE);
+            }
+            Lead::Tier(tier) => self.tier(at.inset(4.0), tier),
+        }
+        let y = middle - (title + sub) / 2.0;
+        let at = Rect::new(start, y, room, title);
+        self.words(at, &row.title, font, row.color, Align::Left, row.wrap);
+        if sub > 0.0 {
+            let at = Rect::new(start, y + title, room, sub);
+            self.words(at, &row.sub, Font::Small, SECOND, Align::Left, row.wrap);
+        }
+        // The light goes below the parts that have their own.
+        if let Some(action) = row.action {
+            let at = Rect::new(left, top, CARD_WIDTH, height);
+            self.zones.push(Zone {
+                at,
+                action,
+                light: at.inset(3.0),
+                radius: CARD_RADIUS - 3.0,
+            });
+        }
+        let mut end = right - PAD;
+        for one in row.trail.iter().rev() {
+            let width = one.width();
+            let at = Rect::new(end - width, top, width, height);
+            self.trail(one, at);
+            end -= width + BETWEEN;
+        }
+        self.height += height;
+    }
+
+    fn trail(&mut self, trail: &Trail, at: Rect) {
+        let middle = at.y + at.h / 2.0;
+        let square = |size: f32| Rect::new(at.x, middle - size / 2.0, size, size);
+        match trail {
+            Trail::Text(text) => self.text(at, text, Font::Body, SECOND, Align::Right),
+            Trail::Value(text, color) => self.text(at, text, Font::Strong, *color, Align::Right),
+            Trail::Large(text, color) => self.text(at, text, Font::Value, *color, Align::Right),
+            Trail::Sign(sign) => self.sign(at, *sign, 10, THIRD),
+            Trail::Check => self.sign(at, sign::CHECK, 14, BLUE),
+            Trail::Switch(on) => {
+                let at = Rect::new(at.x, middle - 12.0, 40.0, 24.0);
+                self.fill(at, 12.0, FILL.fade(0.36).toward(GREEN, *on));
+                let knob = Rect::new(at.x + 2.0 + 16.0 * on, at.y + 2.0, 20.0, 20.0);
+                self.fill(knob, 10.0, WHITE);
+            }
+            Trail::Tier(tier) => self.tier(square(22.0), tier),
+            Trail::Items(items) => {
+                for (place, id) in items.iter().enumerate() {
+                    let x = place as f32 * (ITEM + 3.0);
+                    self.item(square(ITEM).moved(x, 0.0), id);
+                }
+            }
+            Trail::Choice(all) => {
+                let widths: Vec<f32> = all.iter().map(|(text, ..)| choice_width(text)).collect();
+                let at = Rect::new(at.x, middle - 13.0, at.w, 26.0);
+                self.choice(at, all, &widths);
+            }
+        }
+    }
+
+    fn choice(&mut self, at: Rect, all: &[(&'static str, bool, Action)], widths: &[f32]) {
+        self.fill(at, 8.0, FILL.fade(0.26));
+        let mut x = at.x + 2.0;
+        for ((text, chosen, action), width) in all.iter().zip(widths) {
+            let one = Rect::new(x, at.y + 2.0, *width, at.h - 4.0);
+            if *chosen {
+                self.fill(one, 6.0, WHITE.fade(0.24));
+            }
+            let color = if *chosen { WHITE } else { WHITE.fade(0.78) };
+            self.text(one, text, Font::SmallStrong, color, Align::Center);
+            self.zones.push(Zone {
+                at: one,
+                action: *action,
+                light: one,
+                radius: 6.0,
+            });
+            x += width;
+        }
+    }
+
+    /// A choice as wide as the cards.
+    pub fn tabs(&mut self, all: &[(&'static str, bool, Action)]) {
+        let at = Rect::new(EDGE, self.height, CARD_WIDTH, 32.0);
+        let width = (CARD_WIDTH - 4.0) / all.len() as f32;
+        self.choice(at, all, &vec![width; all.len()]);
+        self.height += 32.0 + GAP;
+    }
+
+    /// Three numbers side by side.
+    pub fn numbers(&mut self, all: [Number; 3]) {
+        let card = self.open_card();
+        let top = self.height;
+        let width = (CARD_WIDTH - 2.0 * PAD) / 3.0;
+        for (place, number) in all.into_iter().enumerate() {
+            let x = EDGE + PAD + width * place as f32;
+            let at = Rect::new(x, top + 8.0, width, 15.0);
+            self.text(at, number.name, Font::Small, SECOND, Align::Left);
+            let (text, color) = match &number.value {
+                Some(value) => (value.as_str(), number.color),
+                None => ("?", THIRD),
+            };
+            let [wide, _] = measure(text, Font::Value, None);
+            let at = Rect::new(x, top + 23.0, width, 26.0);
+            self.text(at, text, Font::Value, color, Align::Left);
+            let Some((have, need)) = number.of else {
+                continue;
+            };
+            let at = Rect::new(x + wide + 5.0, top + 27.0, width - wide - 5.0, 20.0);
+            let text = format!("{have}/{need}");
+            self.text(at, &text, Font::Small, SECOND, Align::Left);
+            let bar = Rect::new(x, top + 51.0, width - 22.0, 3.0);
+            self.fill(bar, 1.5, WHITE.fade(0.16));
+            let part = (have as f32 / need.max(1) as f32).min(1.0);
+            let done = Rect::new(bar.x, bar.y, (bar.w * part).max(3.0), bar.h);
+            self.fill(done, 1.5, BLUE);
+        }
+        self.height += 62.0;
+        self.close_card(card);
+    }
+
+    /// Portraits next to each other, as large as they fit into a card.
+    pub fn strip(&mut self, all: &[Face]) {
+        let width = CARD_WIDTH - 2.0 * PAD;
+        let count = all.len().max(1) as f32;
+        let size = ((width - (count - 1.0) * 4.0) / count).min(30.0);
+        // Spread over the whole card, but never far apart.
+        let step = ((width - size) / (count - 1.0).max(1.0)).min(size + 14.0);
+        for (place, face) in all.iter().enumerate() {
+            let x = EDGE + PAD + step * place as f32;
+            let at = Rect::new(x, self.height + 1.0, size, size);
+            let alpha = if face.missing { 0.36 } else { 1.0 };
+            self.champion(at, &face.id, face.cost, alpha);
+            if face.held {
+                self.badge(at);
+            }
+        }
+        self.height += size + 13.0;
+    }
+
+    /// The average with everything between the worst and the best.
+    pub fn range(&mut self, card: &mut Card, row: &Row, low: u8, mean: u8, high: u8) {
+        let trail: f32 = row.trail.iter().map(|one| one.width() + BETWEEN).sum();
+        let top = self.height;
+        self.row(card, row);
+        let height = 56.0;
+        self.height = top + height;
+        // The words move up to make room for the bar.
+        for op in self.ops.iter_mut().rev() {
+            if let Op::Text { at, text, .. } = op
+                && *text == row.title
+            {
+                at.y = top + 9.0;
+                break;
+            }
+        }
+        if let Some(zone) = self.zones.last_mut() {
+            zone.at.h = height;
+            zone.light.h = height - 6.0;
+        }
+        let bar = Rect::new(EDGE + PAD, top + 37.0, CARD_WIDTH - 2.0 * PAD - trail, 5.0);
+        self.fill(bar, 2.5, WHITE.fade(0.14));
+        let at = |percent: u8| bar.x + bar.w * f32::from(percent.min(100)) / 100.0;
+        let wide = (at(high) - at(low)).max(5.0);
+        let color = chance_color(mean).fade(0.55);
+        self.fill(Rect::new(at(low), bar.y, wide, bar.h), 2.5, color);
+        let middle = Rect::new(at(mean) - 2.0, bar.y - 2.5, 4.0, 10.0);
+        self.fill(middle, 2.0, WHITE);
+    }
+}
+
+pub struct Number {
+    pub name: &'static str,
+    pub value: Option<String>,
+    pub color: Color,
+    pub of: Option<(u32, u32)>,
+}
+
+/// A champion of the plan.
+pub struct Face {
+    pub id: String,
+    pub cost: u8,
+    pub held: bool,
+    pub missing: bool,
+}
+
+/// The narrow bar. Its parts follow each other from the left.
+#[derive(Default)]
+pub struct Pill {
+    part: Part,
+    x: f32,
+}
+
+impl Pill {
+    pub fn app(&mut self) {
+        self.x += 10.0;
+        self.part.ops.push(Op::Picture {
+            at: Rect::new(self.x, 9.0, 22.0, 22.0),
+            radius: 0.0,
+            id: APP_ICON.into(),
+            alpha: 1.0,
+        });
+        self.x += 22.0;
+    }
+
+    pub fn text(&mut self, text: &str, font: Font, color: Color) {
+        self.x += if self.x == 0.0 { 15.0 } else { 9.0 };
+        let [width, _] = measure(text, font, None);
+        let at = Rect::new(self.x, 0.0, width + 1.0, PILL - 1.0);
+        self.part.text(at, text, font, color, Align::Left);
+        self.x += width;
+    }
+
+    pub fn champion(&mut self, id: &str, cost: u8) {
+        self.x += 7.0;
+        self.part
+            .champion(Rect::new(self.x, 8.0, 24.0, 24.0), id, cost, 1.0);
+        self.x += 24.0;
+    }
+
+    pub fn finish(mut self) -> Scene {
+        self.part
+            .button(self.x + 10.0, 6.0, sign::DOWN, Action::Fold);
+        self.part.height = PILL;
+        Scene {
+            width: self.x + 10.0 + 28.0 + 6.0,
+            head: self.part,
+            body: Part::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_grow_with_their_text_and_can_be_clicked() {
+        let mut part = Part::default();
+        let long = "4 rerolle przed karuzelą w etapie 2, a potem jeszcze trochę czekania";
+        part.card(&[
+            Row::new("Plan").action(Action::Fold),
+            Row::new(long),
+            Row::new(long).wrap(),
+        ]);
+        let [zone] = part.zones[..] else {
+            panic!("one zone")
+        };
+        assert!(zone.at.contains(100.0, 10.0) && !zone.at.contains(100.0, 40.0));
+        // Two rows of one line, one with more, and the gap under the card.
+        assert!(part.height > 38.0 * 3.0 + GAP);
+        let Op::Box { at, .. } = part.ops[0] else {
+            panic!("the card")
+        };
+        assert_eq!((at.y, at.h), (0.0, part.height - GAP));
+    }
+
+    #[test]
+    fn a_choice_has_a_zone_for_each_word() {
+        let mut part = Part::default();
+        let all = [
+            ("Mały", false, Action::Size(0)),
+            ("Średni", true, Action::Size(1)),
+        ];
+        part.card(&[Row::new("Rozmiar").trail(Trail::Choice(all.to_vec()))]);
+        let actions: Vec<Action> = part.zones.iter().map(|zone| zone.action).collect();
+        assert_eq!(actions, [Action::Size(0), Action::Size(1)]);
+        let [first, second] = part.zones[..] else {
+            panic!("two zones")
+        };
+        assert!(first.at.x + first.at.w <= second.at.x + 0.01);
+        assert!(second.at.x + second.at.w <= EDGE + CARD_WIDTH - PAD);
+    }
+
+    #[test]
+    fn the_bar_is_as_wide_as_its_parts() {
+        let mut pill = Pill::default();
+        pill.text("3-2", Font::Title, WHITE);
+        let short = pill.finish().width;
+        let mut pill = Pill::default();
+        pill.text("3-2", Font::Title, WHITE);
+        pill.champion("DA_Jax19", 2);
+        let scene = pill.finish();
+        assert!(scene.width > short + 30.0 && scene.head.height == PILL);
+    }
+}

@@ -1,6 +1,7 @@
-//! Small parts of the game's window: round, level, gold and shop. Every part is
-//! compared with how it looked before, and text recognition, which is the
-//! expensive step, runs only after a change. Never touches the game process.
+//! Small parts of the game's window: round, level, gold and shop. A part is
+//! read only after it changed. Round and gold are read by the shape of their
+//! digits, everything else with the text recognition of Windows, which is the
+//! expensive step. Never touches the game process.
 
 use std::{
     collections::BTreeMap,
@@ -27,6 +28,7 @@ use windows::{
 use crate::{
     augments::{Augments, Cards},
     bench::Bench,
+    digits,
     names::Names,
     ocr::{Line, Ocr, Word},
 };
@@ -40,43 +42,72 @@ pub struct Part {
     h: f32,
 }
 
+impl Part {
+    fn moved(self, x: f32) -> Self {
+        Self {
+            x: self.x + x,
+            ..self
+        }
+    }
+}
+
 const fn part(x: f32, y: f32, w: f32, h: f32) -> Part {
     Part { x, y, w, h }
 }
 
-// Places and sizes come from recorded games, see `tft-lite-overlay`.
-const ROUND: Part = part(0.388, 0.0, 0.04, 0.036);
+// Places and sizes come from recorded games. The whole interface sits a little
+// to the left in Tocker's Trials and moves again after an augment, so the
+// places at the bottom are those of a ranked match, and `Eyes` adds the shift.
+/// The round stands on the left in Tocker's Trials, more so from stage 2 on.
+const ROUND: Part = part(0.335, 0.0, 0.135, 0.036);
+/// The bar above the shop with the level and the gold, however it is shifted.
+const BAR: Part = part(0.11, 0.812, 0.49, 0.036);
 const LEVEL: Part = part(0.14, 0.812, 0.10, 0.036);
-const GOLD: Part = part(0.478, 0.812, 0.05, 0.036);
-const SHOP: Part = part(0.24, 0.90, 0.54, 0.10);
-/// Only the names, enough to notice a change.
-const SHOP_NAMES: Part = part(0.24, 0.955, 0.54, 0.04);
-/// The cards of an augment choice.
+const GOLD: Part = part(0.43, 0.812, 0.17, 0.036);
+/// The row of names at the bottom of the shop.
+const SHOP: Part = part(0.24, 0.958, 0.54, 0.040);
+/// "Sell for 8g" takes the place of the shop while a champion is dragged.
+const SALE: Part = part(0.36, 0.905, 0.20, 0.042);
+/// The names on the cards of an augment choice, and all of the cards.
+const OFFER_NAMES: Part = part(0.18, 0.465, 0.64, 0.085);
 const OFFER: Part = part(0.18, 0.25, 0.64, 0.50);
-/// The row of items at the left edge.
-const ITEMS: Part = part(0.0, 0.15, 0.05, 0.65);
+/// The row of items at the left edge. The icons of the traits stand next to it.
+const ITEMS: Part = part(0.0, 0.15, 0.029, 0.65);
 const WHOLE: Part = part(0.0, 0.0, 1.0, 1.0);
-/// Tightly around the digits, as a part of `ROUND`.
-const ROUND_DIGITS: Part = part(0.1, 0.11, 0.8, 0.83);
+/// Middle of the coin and the gold in a ranked match.
+const GOLD_MIDDLE: f32 = 0.4958;
+/// A smaller move is an error of the measurement.
+const LEAST_SHIFT: f32 = 0.0015;
+/// Height of the digits on a screen with 1080 lines, which is as much as is
+/// ever taken from the screen for them.
+const LINES: f32 = 1080.0;
+const ROUND_DIGIT: f32 = 13.5;
+const GOLD_DIGIT: f32 = 16.0;
+/// Text darker than this has a menu in front: augments or the Team Planner.
+const BRIGHT_ROUND: u8 = 145;
+const BRIGHT_GOLD: u8 = 165;
+/// Looks without any number until the interface counts as covered.
+const BLIND: u32 = 2;
+/// Looks after which a number that is gone is forgotten.
+const PATIENCE: u32 = 6;
 /// Longest side on a 1080p screen; more pixels bring nothing.
-const ROUND_SIDE: u32 = 77;
-const LEVEL_SIDE: u32 = 192;
-const GOLD_SIDE: u32 = 96;
 const OFFER_SIDE: u32 = 2460;
 const ITEMS_SIDE: u32 = 750;
 /// Items are looked at only every third time.
 const ITEMS_EVERY: u32 = 3;
-/// The same for the search for augments.
-const SEARCH_EVERY: u32 = 2;
+/// All of the cards are searched after so many tries with the names alone.
+const WHOLE_EVERY: u32 = 3;
 /// Empty space around the text. OCR misses text at the very edge.
 const PADDING: u32 = 30;
 /// Cards of the shop: where the first one starts and how wide each of them is,
 /// as fractions of the window's width.
 pub const CARDS: usize = 5;
-pub const FIRST_CARD: f32 = 0.2455;
-pub const CARD_WIDTH: f32 = 0.1047;
+pub const FIRST_CARD: f32 = 0.2475;
+pub const CARD_WIDTH: f32 = 0.1055;
 /// Difference in brightness that only text on a card has.
 const WITH_TEXT: u8 = 80;
+/// The interface of Tocker's Trials compared with a ranked match.
+const TOCKERS_SHIFT: f32 = -0.0188;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Round {
@@ -87,35 +118,13 @@ pub struct Round {
 impl Round {
     /// "3-2" and "4+", the first round of stage 4, as levelling plans have them.
     pub fn of_step(text: &str) -> Option<Self> {
-        if let Some((stage, _)) = text.split_once('+')
-            && let Ok(stage) = stage.trim().parse()
-        {
-            return Some(Self { stage, round: 1 });
-        }
-        Self::find(text)
-    }
-
-    /// Finds "3-2" in text read from the screen.
-    fn find(text: &str) -> Option<Self> {
-        let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
-        let digit = |at: usize| chars.get(at).and_then(|c| c.to_digit(10));
-        (0..chars.len()).find_map(|at| {
-            // OCR may return any of the longer dashes.
-            let dash = matches!(
-                chars.get(at + 1)?,
-                '-' | '\u{2010}'..='\u{2015}' | '\u{2212}'
-            );
-            let stage = digit(at)?;
-            let alone = at == 0 || digit(at - 1).is_none();
-            let digits: Vec<u32> = (at + 2..).map_while(digit).collect();
-            let round = digits.iter().fold(0, |sum, next| (sum * 10 + next).min(99));
-            // Tocker's Trials goes up to 3-10.
-            (dash && alone && (1..=9).contains(&stage) && (1..=10).contains(&round)).then_some(
-                Self {
-                    stage: stage as u8,
-                    round: round as u8,
-                },
-            )
+        let (stage, rest) = text.split_once(['-', '+'])?;
+        let digits = rest.trim_start_matches(|c: char| !c.is_ascii_digit());
+        let digits = digits.split(|c: char| !c.is_ascii_digit()).next()?;
+        let first = text.contains('+') && !text.contains('-');
+        Some(Self {
+            stage: stage.trim().parse().ok()?,
+            round: if first { 1 } else { digits.parse().ok()? },
         })
     }
 }
@@ -134,8 +143,14 @@ pub enum Seen {
     Level(Option<(u8, Option<u32>)>),
     Gold(Option<u32>),
     Shop(Shop),
+    /// A champion is being dragged, and this is what a sale would bring.
+    Sale(Option<u32>),
     /// None when the choice is over.
     Offer(Option<Cards>),
+    /// Whether the interface is in sight, with no menu in front of the board.
+    Clear(bool),
+    /// How far the interface is moved sideways, as a part of the width.
+    Shift(f32),
     /// How many there are of each item on the bench.
     Items(BTreeMap<String, u8>),
 }
@@ -289,11 +304,67 @@ fn differ(a: &[u8], b: &[u8]) -> bool {
     a.len() != b.len() || a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 14)
 }
 
+/// A number that is believed once two looks in a row agree, because the game
+/// fades and counts in between.
+struct Steady<T> {
+    known: Option<T>,
+    next: Option<T>,
+    misses: u32,
+}
+
+impl<T> Default for Steady<T> {
+    fn default() -> Self {
+        Self {
+            known: None,
+            next: None,
+            misses: 0,
+        }
+    }
+}
+
+impl<T: Copy + PartialEq> Steady<T> {
+    /// Returns the value when it is a new one.
+    fn see(&mut self, new: Option<T>) -> Option<T> {
+        self.misses = if new.is_some() { 0 } else { self.misses + 1 };
+        let same = new.is_some() && new == self.next;
+        self.next = new.or(self.next);
+        if same && self.known != new {
+            self.known = new;
+            return new;
+        }
+        None
+    }
+}
+
+/// What was found in a strip, for as long as it looks the same.
+struct Strip<T> {
+    look: Vec<u8>,
+    found: Option<T>,
+}
+
+impl<T> Default for Strip<T> {
+    fn default() -> Self {
+        Self {
+            look: Vec::new(),
+            found: None,
+        }
+    }
+}
+
+impl<T: Copy> Strip<T> {
+    fn find(&mut self, image: &Image, read: impl FnOnce(&Image) -> Option<T>) -> Option<T> {
+        let look = image.look(4);
+        if differ(&self.look, &look) {
+            self.look = look;
+            self.found = read(image);
+        }
+        self.found
+    }
+}
+
 #[derive(Default)]
 struct Watches {
-    round: Watch,
     level: Watch,
-    gold: Watch,
     shop: Watch,
     offer: Watch,
     items: Watch,
@@ -304,19 +375,41 @@ pub struct Extras<'a> {
     /// Only while there may be a choice of augments.
     pub offer: Option<&'a Augments>,
     pub bench: Option<&'a mut Bench>,
+    /// The mode has the interface at the left.
+    pub tockers: bool,
+}
+
+/// Where the time goes, for the report.
+#[derive(Clone, Copy, Default)]
+pub struct Spent {
+    /// Pictures taken from the screen.
+    pub pictures: u32,
+    pub taking: Duration,
+    /// Text recognitions.
+    pub texts: u32,
+    pub reading: Duration,
+    pub digits: Duration,
+    pub bench: Duration,
 }
 
 pub struct Eyes {
     ocr: Ocr,
     watches: Watches,
-    /// A round that does not fit, until it is seen a second time.
-    odd_round: Option<Round>,
-    round: Option<Round>,
+    round_strip: Strip<digits::Stage>,
+    gold_strip: Strip<digits::Gold>,
+    round: Steady<Round>,
+    gold: Steady<u32>,
+    /// None until the interface was found in this match.
+    shift: Option<f32>,
+    /// A menu is in front, or nothing is.
+    clear: Option<bool>,
+    /// Looks in a row that found neither the round nor the gold.
+    blind: u32,
+    dragging: bool,
     /// Where the names of the augments are. Everything else on the cards moves.
     names_of_offer: Option<Part>,
     looks: u32,
-    /// Text recognitions so far, for the report.
-    pub reads: u32,
+    pub spent: Spent,
 }
 
 impl Eyes {
@@ -324,18 +417,47 @@ impl Eyes {
         Ok(Self {
             ocr: Ocr::new()?,
             watches: Watches::default(),
-            odd_round: None,
-            round: None,
+            round_strip: Strip::default(),
+            gold_strip: Strip::default(),
+            round: Steady::default(),
+            gold: Steady::default(),
+            shift: None,
+            clear: None,
+            blind: 0,
+            dragging: false,
             names_of_offer: None,
             looks: 0,
-            reads: 0,
+            spent: Spent::default(),
         })
     }
 
     pub fn forget(&mut self) {
         self.watches = Watches::default();
-        (self.round, self.odd_round) = (None, None);
+        (self.round, self.gold) = (Steady::default(), Steady::default());
+        (self.shift, self.clear, self.blind) = (None, None, 0);
+        self.dragging = false;
         self.names_of_offer = None;
+    }
+
+    /// Neither the round nor the gold was found in this match so far.
+    pub fn is_lost(&self) -> bool {
+        self.clear.is_none() && self.blind > 100
+    }
+
+    fn take(&mut self, from: &RECT, scale: f32, max_side: u32) -> Result<Image, String> {
+        let start = Instant::now();
+        let image = capture(from, scale, max_side);
+        self.spent.pictures += 1;
+        self.spent.taking += start.elapsed();
+        image
+    }
+
+    fn read(&mut self, image: &Image) -> Result<Vec<Line>, String> {
+        let start = Instant::now();
+        let lines = self.ocr.read(image);
+        self.spent.texts += 1;
+        self.spent.reading += start.elapsed();
+        lines
     }
 
     /// One look at the game. `own` is the overlay's window when it is in the
@@ -346,92 +468,311 @@ impl Eyes {
         own: Option<&RECT>,
         names: &Names,
         extras: Extras,
-        now: Instant,
     ) -> Result<Vec<Seen>, String> {
         if !in_front(game) {
             return Ok(Vec::new());
         }
         let area = area(game).ok_or("the game window is gone")?;
         let free = |part: Part| own.is_none_or(|own| !overlap(&place(&area, part), own));
-        let looks = |part: Part, cell: u32| -> Result<Vec<u8>, String> {
-            Ok(capture(&place(&area, part), 1, u32::MAX)?.look(cell))
-        };
         let mut seen = Vec::new();
-        let watches = &mut self.watches;
+        self.looks = self.looks.wrapping_add(1);
 
-        if free(ROUND) && watches.round.is_due(looks(ROUND, 4)?, now) {
-            self.reads += 1;
-            let image = capture(&place(&area, ROUND), 1, ROUND_SIDE)?;
-            let found = read_round(&self.ocr, &image)?;
-            let new = found.filter(|new| fits(self.round, &mut self.odd_round, *new));
-            watches.round.done(new.is_some());
-            if let Some(new) = new {
-                self.round = Some(new);
-                seen.push(Seen::Round(new));
+        // The two strips with numbers. Text on a larger screen has more pixels
+        // than are needed.
+        let lines = (area.bottom - area.top) as f32;
+        let fit = (LINES / lines).min(1.0);
+        let height = lines * fit / LINES;
+        let usual = if extras.tockers { TOCKERS_SHIFT } else { 0.0 };
+        let mut signs = Signs::default();
+        if free(ROUND) {
+            let image = self.take(&place(&area, ROUND), fit, u32::MAX)?;
+            signs.round = self.see_round(&image, height * ROUND_DIGIT, &mut seen);
+        }
+        let bar = if free(BAR) {
+            Some(self.take(&place(&area, BAR), fit, u32::MAX)?)
+        } else {
+            None
+        };
+        if let Some(bar) = &bar {
+            let strip = bar.part(inside(GOLD, BAR));
+            signs.gold = self.see_gold(&strip, height * GOLD_DIGIT, usual, &mut seen);
+        }
+        if free(ROUND) || free(BAR) {
+            self.see_menu(&signs, &mut seen);
+        }
+        let shift = self.shift.unwrap_or(usual);
+
+        // Behind a menu everything keeps the value it had.
+        if self.clear != Some(false) {
+            if let Some(bar) = &bar {
+                let level = bar.part(inside(LEVEL.moved(shift), BAR));
+                self.see_level(&level, &names.xp, &mut seen)?;
+            }
+            if free(SHOP) {
+                self.see_shop(&area, shift, names, &mut seen)?;
+            }
+            if let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
+                && self.looks.is_multiple_of(ITEMS_EVERY)
+                && free(ITEMS)
+            {
+                let image = self.take(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
+                if self.watches.items.is_due(image.look(8), Instant::now()) {
+                    self.watches.items.done(true);
+                    let start = Instant::now();
+                    seen.push(Seen::Items(bench.count(&image)));
+                    self.spent.bench += start.elapsed();
+                }
             }
         }
-        if free(LEVEL) && watches.level.is_due(looks(LEVEL, 4)?, now) {
-            self.reads += 1;
-            let image = capture(&place(&area, LEVEL), 1, LEVEL_SIDE)?;
-            let (level, xp) = read_level(&self.ocr, &image, &names.xp)?;
-            watches.level.done(level.is_some());
-            if level.is_some() || watches.level.is_lost() {
-                seen.push(Seen::Level(level.map(|level| (level, xp))));
+        match extras.offer {
+            Some(augments) if self.clear != Some(true) || self.names_of_offer.is_some() => {
+                if free(OFFER_NAMES) {
+                    self.see_offer(&area, augments, &mut seen)?;
+                }
             }
-        }
-        if free(GOLD) && watches.gold.is_due(looks(GOLD, 4)?, now) {
-            self.reads += 1;
-            let image = capture(&place(&area, GOLD), 1, GOLD_SIDE)?;
-            let gold = read_gold(&self.ocr, &image)?;
-            watches.gold.done(gold.is_some());
-            if gold.is_some() || watches.gold.is_lost() {
-                seen.push(Seen::Gold(gold));
-            }
-        }
-        if free(SHOP) && watches.shop.is_due(looks(SHOP_NAMES, 6)?, now) {
-            self.reads += 1;
-            let place = place(&area, SHOP);
-            let large = capture(&place, 2, self.ocr.max_side)?;
-            let small = capture(&place, 1, self.ocr.max_side)?;
-            let shop = read_shop(&self.ocr, &large, &small, names)?;
-            let whole = shop != Shop::default() && !shop.contains(&Card::Unread);
-            watches.shop.done(whole);
-            seen.push(Seen::Shop(shop));
-        }
-        if let Some(augments) = extras.offer {
-            let part = self.names_of_offer.unwrap_or(OFFER);
-            // Until the names are found, this is a large part of the screen.
-            let turn = self.names_of_offer.is_some() || self.looks.is_multiple_of(SEARCH_EVERY);
-            if turn && free(part) && watches.offer.is_due(looks(part, 8)?, now) {
-                self.reads += 1;
-                let image = capture(&place(&area, part), 2, OFFER_SIDE.min(self.ocr.max_side))?;
-                let found = augments.find(&self.ocr.read(&image)?);
-                let count = found.cards.iter().flatten().count();
-                watches.offer.done(count == found.cards.len());
-                if count > 1 {
-                    if self.names_of_offer.is_none() {
-                        self.names_of_offer = Some(around(OFFER, found.top, found.bottom));
-                    }
-                    seen.push(Seen::Offer(Some(found.cards)));
-                } else if watches.offer.is_lost() && self.names_of_offer.take().is_some() {
+            _ => {
+                self.watches.offer = Watch::default();
+                if self.names_of_offer.take().is_some() {
                     seen.push(Seen::Offer(None));
                 }
             }
-        } else if self.names_of_offer.take().is_some() {
-            watches.offer = Watch::default();
-        }
-        self.looks = self.looks.wrapping_add(1);
-        if let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
-            && self.looks.is_multiple_of(ITEMS_EVERY)
-            && free(ITEMS)
-            && watches.items.is_due(looks(ITEMS, 8)?, now)
-        {
-            let image = capture(&place(&area, ITEMS), 1, ITEMS_SIDE)?;
-            watches.items.done(true);
-            seen.push(Seen::Items(bench.count(&image)));
         }
         Ok(seen)
     }
+
+    /// Tells how bright the round is when it can be read.
+    fn see_round(&mut self, image: &Image, digit: f32, seen: &mut Vec<Seen>) -> Option<bool> {
+        let start = Instant::now();
+        let found = self
+            .round_strip
+            .find(image, |image| digits::stage(image, digit));
+        self.spent.digits += start.elapsed();
+        let round = found.map(|found| Round {
+            stage: found.stage,
+            round: found.round,
+        });
+        if let Some(round) = self.round.see(round) {
+            seen.push(Seen::Round(round));
+        }
+        found.map(|found| found.bright >= BRIGHT_ROUND)
+    }
+
+    fn see_gold(
+        &mut self,
+        image: &Image,
+        digit: f32,
+        usual: f32,
+        seen: &mut Vec<Seen>,
+    ) -> Option<bool> {
+        let start = Instant::now();
+        let found = self
+            .gold_strip
+            .find(image, |image| digits::gold(image, digit));
+        self.spent.digits += start.elapsed();
+        let bright = found.filter(|found| found.bright >= BRIGHT_GOLD);
+        if let Some(gold) = self.gold.see(bright.map(|found| found.value)) {
+            seen.push(Seen::Gold(Some(gold)));
+        }
+        if let Some(found) = bright {
+            let middle = GOLD.x + found.middle / image.width as f32 * GOLD.w;
+            let shift = middle - GOLD_MIDDLE;
+            if (shift - self.shift.unwrap_or(usual)).abs() > LEAST_SHIFT {
+                seen.push(Seen::Shift(shift));
+                self.shift = Some(shift);
+            }
+        } else if self.clear != Some(true) {
+            self.gold.misses = 0;
+        } else if self.gold.misses >= PATIENCE && self.gold.known.take().is_some() {
+            // It is there, but it cannot be read: better none than an old one.
+            seen.push(Seen::Gold(None));
+        }
+        found.map(|_| bright.is_some())
+    }
+
+    /// Decides from the numbers whether something lies in front of the game.
+    fn see_menu(&mut self, signs: &Signs, seen: &mut Vec<Seen>) {
+        let sign = signs.round.or(signs.gold);
+        self.blind = if sign.is_some() { 0 } else { self.blind + 1 };
+        let clear = match sign {
+            Some(clear) => Some(clear),
+            // Before the first number there is nothing to compare with.
+            None if self.blind >= BLIND && self.clear.is_some() => Some(false),
+            None => self.clear,
+        };
+        if clear != self.clear {
+            self.clear = clear;
+            seen.extend(clear.map(Seen::Clear));
+        }
+    }
+
+    fn see_level(
+        &mut self,
+        image: &Image,
+        needed: &[u32],
+        seen: &mut Vec<Seen>,
+    ) -> Result<(), String> {
+        if !self.watches.level.is_due(image.look(4), Instant::now()) {
+            return Ok(());
+        }
+        let mut best = (None, None);
+        for scale in [3, 2, 4] {
+            let lines = self.read(&image.clear_text(WHOLE, scale, PADDING))?;
+            let words: Vec<&str> = lines.iter().flatten().map(|word| &*word.text).collect();
+            let (level, xp) = level_and_xp(&words, needed);
+            best = (best.0.or(level), best.1.or(xp));
+            if best.0.is_some() && best.1.is_some() {
+                break;
+            }
+        }
+        let (level, xp) = best;
+        self.watches.level.done(level.is_some());
+        if level.is_some() || self.watches.level.is_lost() {
+            seen.push(Seen::Level(level.map(|level| (level, xp))));
+        }
+        Ok(())
+    }
+
+    fn see_shop(
+        &mut self,
+        area: &RECT,
+        shift: f32,
+        names: &Names,
+        seen: &mut Vec<Seen>,
+    ) -> Result<(), String> {
+        let row = place(area, SHOP.moved(shift));
+        let small = self.take(&row, 1.0, self.ocr.max_side)?;
+        if !self.watches.shop.is_due(small.look(6), Instant::now()) {
+            return Ok(());
+        }
+        let large = self.take(&row, 2.0, self.ocr.max_side)?;
+        let shop = self.read_shop(&large, &small, names)?;
+        let whole = shop != Shop::default() && !shop.contains(&Card::Unread);
+        self.watches.shop.done(whole);
+        if shop == Shop::default() {
+            let panel = self.take(&place(area, SALE.moved(shift)), 2.0, self.ocr.max_side)?;
+            let price = sale(&self.read(&panel)?);
+            if price.is_some() || self.dragging {
+                // The cards come back as soon as the champion is let go.
+                self.dragging = price.is_some();
+                self.watches.shop.misses = 1;
+                seen.extend(price.map(|price| Seen::Sale(Some(price))));
+                return Ok(());
+            }
+        }
+        if self.dragging {
+            self.dragging = false;
+            seen.push(Seen::Sale(None));
+        }
+        seen.push(Seen::Shop(shop));
+        Ok(())
+    }
+
+    /// Reads all five cards. The second picture is the same row in its real size.
+    fn read_shop(&mut self, large: &Image, small: &Image, names: &Names) -> Result<Shop, String> {
+        let mut lines = self.read(large)?;
+        lines.extend(self.read(small)?);
+        let mut shop = [Card::Empty; CARDS];
+        for (name, left) in find_names(&lines, names) {
+            if let Some(card) = card_at(left).and_then(|at| shop.get_mut(at))
+                && *card == Card::Empty
+            {
+                *card = Card::Champion(name);
+            }
+        }
+        // Without any name the shop is closed or covered.
+        if shop == [Card::Empty; CARDS] {
+            return Ok(shop);
+        }
+        for (at, card) in shop.iter_mut().enumerate() {
+            let place = name_on_card(at);
+            if *card != Card::Empty || small.contrast(place) < WITH_TEXT {
+                continue;
+            }
+            // OCR skips very short names, such as Vi, unless they are repeated.
+            let mut found = None;
+            for (scale, gap) in [(3, 3), (3, 6), (2, 4)] {
+                let Some(row) = small.clear_text(place, scale, 0).repeated(gap) else {
+                    break;
+                };
+                let words = self.read(&row)?.into_iter().flatten();
+                found = words
+                    .filter_map(|word| short_name(&word.text, names))
+                    .next();
+                if found.is_some() {
+                    break;
+                }
+            }
+            *card = found.map_or(Card::Unread, Card::Champion);
+        }
+        Ok(shop)
+    }
+
+    fn see_offer(
+        &mut self,
+        area: &RECT,
+        augments: &Augments,
+        seen: &mut Vec<Seen>,
+    ) -> Result<(), String> {
+        let part = self.names_of_offer.unwrap_or(OFFER_NAMES);
+        let look = self.take(&place(area, part), 1.0, u32::MAX)?.look(8);
+        let misses = self.watches.offer.misses;
+        if !self.watches.offer.is_due(look, Instant::now()) {
+            return Ok(());
+        }
+        // The names stand somewhere else than expected, perhaps.
+        let whole = self.names_of_offer.is_none() && misses % WHOLE_EVERY == WHOLE_EVERY - 1;
+        let part = if whole { OFFER } else { part };
+        let side = OFFER_SIDE.min(self.ocr.max_side);
+        let image = self.take(&place(area, part), 2.0, side)?;
+        let found = augments.find(&self.read(&image)?);
+        let count = found.cards.iter().flatten().count();
+        self.watches.offer.done(count == found.cards.len());
+        if count > 1 {
+            if self.names_of_offer.is_none() {
+                let names = if whole {
+                    around(OFFER, found.top, found.bottom)
+                } else {
+                    part
+                };
+                self.names_of_offer = Some(names);
+            }
+            seen.push(Seen::Offer(Some(found.cards)));
+        } else if self.watches.offer.is_lost() && self.names_of_offer.take().is_some() {
+            seen.push(Seen::Offer(None));
+        }
+        Ok(())
+    }
+}
+
+/// What the numbers say about a menu in front: whether each of them that can be
+/// read has its usual brightness.
+#[derive(Default)]
+struct Signs {
+    round: Option<bool>,
+    gold: Option<bool>,
+}
+
+/// `part` as a part of `whole`.
+fn inside(part: Part, whole: Part) -> Part {
+    Part {
+        x: (part.x - whole.x) / whole.w,
+        y: (part.y - whole.y) / whole.h,
+        w: part.w / whole.w,
+        h: part.h / whole.h,
+    }
+}
+
+/// The price in "Sell for 8g" or "Sprzedaj za 8 szt. zlota".
+fn sale(lines: &[Line]) -> Option<u32> {
+    lines.iter().find_map(|line| {
+        let text = text(line).to_lowercase();
+        if !text.contains("sell") && !text.contains("sprzed") {
+            return None;
+        }
+        let digits = text.trim_start_matches(|c: char| !c.is_ascii_digit());
+        let digits = digits.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse().ok().filter(|price| (1..200).contains(price))
+    })
 }
 
 /// The rows from `top` to `bottom` of a part, with room for one more line above
@@ -446,17 +787,6 @@ fn around(whole: Part, top: f32, bottom: f32) -> Part {
     }
 }
 
-/// Rounds only go forward. One that does not is believed the second time.
-fn fits(known: Option<Round>, odd: &mut Option<Round>, new: Round) -> bool {
-    let plausible = known.is_none_or(|old| new >= old && new.stage <= old.stage + 1);
-    if plausible || *odd == Some(new) {
-        *odd = None;
-        return true;
-    }
-    *odd = Some(new);
-    false
-}
-
 /// Top-down BGRA pixels.
 pub struct Image {
     pub width: u32,
@@ -465,9 +795,9 @@ pub struct Image {
 }
 
 /// Copies a part of the screen, enlarged `scale` times, within `max_side` pixels.
-fn capture(from: &RECT, scale: u32, max_side: u32) -> Result<Image, String> {
+fn capture(from: &RECT, scale: f32, max_side: u32) -> Result<Image, String> {
     let (w, h) = (from.right - from.left, from.bottom - from.top);
-    let fit = (max_side as f32 / w.max(h) as f32).min(scale as f32);
+    let fit = (max_side as f32 / w.max(h) as f32).min(scale);
     let out_w = ((w as f32 * fit) as i32).max(1);
     let out_h = ((h as f32 * fit) as i32).max(1);
     let mut pixels = vec![0u8; out_w as usize * out_h as usize * 4];
@@ -557,6 +887,28 @@ impl Image {
         sums.iter()
             .map(|(sum, count)| (sum / count.max(&1)) as u8)
             .collect()
+    }
+
+    /// A copy of a part.
+    fn part(&self, part: Part) -> Self {
+        let (width, height) = (self.width as f32, self.height as f32);
+        let clamp = |at: f32, end: u32| (at.max(0.0) as u32).min(end);
+        let (left, top) = (
+            clamp(part.x * width, self.width - 1),
+            clamp(part.y * height, self.height - 1),
+        );
+        let right = clamp((part.x + part.w) * width + 0.5, self.width).max(left + 1);
+        let bottom = clamp((part.y + part.h) * height + 0.5, self.height).max(top + 1);
+        let rows = self.pixels.chunks_exact(self.width as usize * 4);
+        let rows = rows.skip(top as usize).take((bottom - top) as usize);
+        Self {
+            width: right - left,
+            height: bottom - top,
+            pixels: rows
+                .flat_map(|row| &row[left as usize * 4..right as usize * 4])
+                .copied()
+                .collect(),
+        }
     }
 
     /// Difference between the brightest and the darkest place of a part.
@@ -662,37 +1014,6 @@ fn text(line: &[Word]) -> String {
     words.join(" ")
 }
 
-/// Sizes are tried until one gives a round.
-fn read_round(ocr: &Ocr, image: &Image) -> Result<Option<Round>, String> {
-    for scale in [3, 5, 2] {
-        let lines = ocr.read(&image.clear_text(ROUND_DIGITS, scale, PADDING))?;
-        if let Some(round) = lines.iter().find_map(|line| Round::find(&text(line))) {
-            return Ok(Some(round));
-        }
-    }
-    // The tight cut assumes the usual interface size.
-    let lines = ocr.read(&image.clear_text(WHOLE, 3, PADDING))?;
-    Ok(lines.iter().find_map(|line| Round::find(&text(line))))
-}
-
-fn read_level(
-    ocr: &Ocr,
-    image: &Image,
-    needed: &[u32],
-) -> Result<(Option<u8>, Option<u32>), String> {
-    let mut best = (None, None);
-    for scale in [3, 2, 4] {
-        let lines = ocr.read(&image.clear_text(WHOLE, scale, PADDING))?;
-        let words: Vec<&str> = lines.iter().flatten().map(|word| &*word.text).collect();
-        let (level, xp) = level_and_xp(&words, needed);
-        best = (best.0.or(level), best.1.or(xp));
-        if best.0.is_some() && best.1.is_some() {
-            break;
-        }
-    }
-    Ok(best)
-}
-
 /// From words such as "Lvl.", "7", "6/60".
 fn level_and_xp(words: &[&str], needed: &[u32]) -> (Option<u8>, Option<u32>) {
     let level = words
@@ -706,197 +1027,6 @@ fn level_and_xp(words: &[&str], needed: &[u32]) -> (Option<u8>, Option<u32>) {
         (need == expected && have < need).then_some(have)
     });
     (level, xp)
-}
-
-/// Scale of the picture and the space between the repeated numbers, in percent
-/// of their height. Windows misses or mistakes some numbers at every one of
-/// them (11 when it is tight, 9 when it is wide), so two have to agree. Chosen
-/// on 0 to 110 in six fonts: none wrong, one of 666 not read.
-const GOLD_TRIES: [(u32, usize); 4] = [(4, 90), (3, 110), (3, 70), (4, 50)];
-
-fn read_gold(ocr: &Ocr, image: &Image) -> Result<Option<u32>, String> {
-    let mut found = Vec::new();
-    for (scale, space) in GOLD_TRIES {
-        let Some(number) = repeat_number(&image.clear_text(WHOLE, scale, 0), space) else {
-            continue;
-        };
-        let lines = ocr.read(&number)?;
-        let words = lines.iter().flatten().map(|word| &*word.text);
-        if let Some(gold) = one_of_three(&words.collect::<String>()) {
-            if found.contains(&gold) {
-                return Ok(Some(gold));
-            }
-            found.push(gold);
-        }
-    }
-    Ok(None)
-}
-
-/// A connected dark shape in a picture.
-struct Shape {
-    left: usize,
-    right: usize,
-    top: usize,
-    bottom: usize,
-    pixels: Vec<usize>,
-}
-
-impl Shape {
-    fn width(&self) -> usize {
-        self.right - self.left + 1
-    }
-
-    fn height(&self) -> usize {
-        self.bottom - self.top + 1
-    }
-
-    /// The coin in front of the gold. Two digits that touch are wider.
-    fn is_round(&self) -> bool {
-        (85..=120).contains(&(self.width() * 100 / self.height()))
-    }
-
-    /// Whether this is the digit to the left of `next`. A 1 has a lot of empty
-    /// space around it, so the size and the line count more than the distance.
-    fn is_before(&self, next: &Self) -> bool {
-        let percent = |part: usize| part * 100 / next.height();
-        percent(self.top.abs_diff(next.top)) <= 15
-            && percent(self.bottom.abs_diff(next.bottom)) <= 15
-            && percent(next.left.saturating_sub(self.right)) <= 50
-            && !self.is_round()
-    }
-}
-
-/// OCR does not see a single digit, but it does see three of them. The coin in
-/// front and the border around are left out. `image` is dark on white, `space`
-/// is in percent of the number's height.
-fn repeat_number(image: &Image, space: usize) -> Option<Image> {
-    const TIMES: usize = 3;
-    let (width, height) = (image.width as usize, image.height as usize);
-    let dark = |at: usize| image.pixels[at * 4] < 145;
-    let mut seen = vec![false; width * height];
-    let mut shapes: Vec<Shape> = Vec::new();
-    for start in 0..width * height {
-        if seen[start] || !dark(start) {
-            continue;
-        }
-        seen[start] = true;
-        let mut pixels = vec![start];
-        let mut next = 0;
-        while let Some(at) = pixels.get(next).copied() {
-            next += 1;
-            let (x, y) = (at % width, at / width);
-            let around = [
-                (x > 0).then(|| at - 1),
-                (x + 1 < width).then(|| at + 1),
-                (y > 0).then(|| at - width),
-                (y + 1 < height).then(|| at + width),
-            ];
-            for other in around.into_iter().flatten() {
-                if !seen[other] && dark(other) {
-                    seen[other] = true;
-                    pixels.push(other);
-                }
-            }
-        }
-        let columns = pixels.iter().map(|at| at % width);
-        let rows = pixels.iter().map(|at| at / width);
-        let shape = Shape {
-            left: columns.clone().min().unwrap_or(0),
-            right: columns.max().unwrap_or(0),
-            top: rows.clone().min().unwrap_or(0),
-            bottom: rows.max().unwrap_or(0),
-            pixels,
-        };
-        let inside =
-            shape.left > 0 && shape.top > 0 && shape.right + 1 < width && shape.bottom + 1 < height;
-        if inside && shape.height() * 10 >= height * 3 {
-            shapes.push(shape);
-        }
-    }
-    // From the last digit to the left.
-    shapes.sort_by_key(|shape| shape.left);
-    let mut digits: Vec<Shape> = Vec::new();
-    while let Some(shape) = shapes.pop() {
-        match digits.last() {
-            None if shape.is_round() => {}
-            Some(next) if !shape.is_before(next) => break,
-            _ => digits.push(shape),
-        }
-    }
-    let left = digits.last()?.left;
-    let right = digits.iter().map(|digit| digit.right).max()?;
-
-    let padding = PADDING as usize;
-    let step = right - left + 1 + digits.last()?.height() * space / 100;
-    let (full_w, full_h) = (TIMES * step + 2 * padding, height + 2 * padding);
-    let mut pixels = vec![255; full_w * full_h * 4];
-    for at in digits.iter().flat_map(|digit| &digit.pixels) {
-        for time in 0..TIMES {
-            let x = at % width - left + time * step + padding;
-            let to = ((at / width + padding) * full_w + x) * 4;
-            pixels[to..to + 3].copy_from_slice(&image.pixels[at * 4..at * 4 + 3]);
-        }
-    }
-    Some(Image {
-        width: full_w as u32,
-        height: full_h as u32,
-        pixels,
-    })
-}
-
-/// "646464" is 64. Anything that does not repeat was misread.
-fn one_of_three(text: &str) -> Option<u32> {
-    let digit = |letter| match letter {
-        'o' | 'O' => Some('0'),
-        'l' | 'I' | '|' => Some('1'),
-        '0'..='9' => Some(letter),
-        _ => None,
-    };
-    let digits: String = text.chars().filter_map(digit).collect();
-    let (first, rest) = digits.split_at(digits.len() / 3);
-    let same = !first.is_empty() && rest == first.repeat(2);
-    same.then(|| first.parse().ok())?
-        .filter(|gold| *gold <= 300)
-}
-
-/// Reads all five cards. The second picture is the same shop in its real size.
-fn read_shop(ocr: &Ocr, large: &Image, small: &Image, names: &Names) -> Result<Shop, String> {
-    let mut lines = ocr.read(large)?;
-    lines.extend(ocr.read(small)?);
-    let mut shop = [Card::Empty; CARDS];
-    for (name, left) in find_names(&lines, names) {
-        if let Some(card) = card_at(left).and_then(|at| shop.get_mut(at))
-            && *card == Card::Empty
-        {
-            *card = Card::Champion(name);
-        }
-    }
-    // Without any name the shop is closed or covered.
-    if shop == [Card::Empty; CARDS] {
-        return Ok(shop);
-    }
-    for (at, card) in shop.iter_mut().enumerate() {
-        let place = name_on_card(at);
-        if *card != Card::Empty || small.contrast(place) < WITH_TEXT {
-            continue;
-        }
-        // OCR skips very short names, such as Vi, unless they are repeated.
-        let mut found = None;
-        for (scale, gap) in [(3, 3), (3, 6), (2, 4)] {
-            let Some(row) = small.clear_text(place, scale, 0).repeated(gap) else {
-                break;
-            };
-            let words = ocr.read(&row)?.into_iter().flatten();
-            found = words
-                .filter_map(|word| short_name(&word.text, names))
-                .next();
-            if found.is_some() {
-                break;
-            }
-        }
-        *card = found.map_or(Card::Unread, Card::Champion);
-    }
-    Ok(shop)
 }
 
 /// "Vi", or "ViViViVi" when OCR sees no gaps.
@@ -921,7 +1051,7 @@ fn card_at(left: f32) -> Option<usize> {
 /// The name of a card as a part of `SHOP`, without the cost on its right.
 fn name_on_card(at: usize) -> Part {
     let left = FIRST_CARD + at as f32 * CARD_WIDTH - SHOP.x;
-    part(left / SHOP.w, 0.55, 0.75 * CARD_WIDTH / SHOP.w, 0.40)
+    part(left / SHOP.w, 0.22, 0.75 * CARD_WIDTH / SHOP.w, 0.67)
 }
 
 /// All champions in the lines with the left edge of each.
@@ -955,7 +1085,7 @@ fn find_names(lines: &[Line], names: &Names) -> Vec<(usize, f32)> {
 /// The strip between the gold and the shop, where drawings disturb nothing.
 #[cfg(test)]
 pub fn free_above_shop() -> (f32, f32) {
-    (GOLD.y + GOLD.h, SHOP.y)
+    (GOLD.y + GOLD.h, SALE.y)
 }
 
 #[cfg(test)]
@@ -1001,20 +1131,66 @@ mod tests {
     }
 
     #[test]
-    fn rounds_go_forward_unless_seen_twice() {
-        let round = |stage, round| Round { stage, round };
-        let mut odd = None;
-        assert!(fits(None, &mut odd, round(4, 5)));
-        assert!(fits(Some(round(2, 7)), &mut odd, round(3, 1)));
-        assert!(!fits(Some(round(3, 1)), &mut odd, round(8, 1)));
-        assert!(!fits(Some(round(3, 1)), &mut odd, round(2, 1)));
-        assert!(fits(Some(round(3, 1)), &mut odd, round(2, 1)));
-        assert_eq!(Round::find("x 4 \u{2014} 2"), Some(round(4, 2)));
-        assert_eq!(Round::find("0 4 \u{2013} 2 16"), None);
-        assert_eq!(Round::find("16"), None);
-        assert_eq!(Round::find("3-10"), Some(round(3, 10)));
-        assert_eq!(Round::find("3-11"), None);
-        assert_eq!(Round::find("3-0"), None);
+    fn numbers_count_once_two_looks_agree() {
+        let mut gold = Steady::default();
+        let seen = [Some(12), Some(11), Some(11), None, Some(11), Some(1), Some(10)];
+        let new: Vec<Option<u32>> = seen.into_iter().map(|one| gold.see(one)).collect();
+        assert_eq!(new, [None, None, Some(11), None, None, None, None]);
+        assert_eq!((gold.see(Some(10)), gold.misses), (Some(10), 0));
+        assert_eq!((gold.see(None), gold.misses), (None, 1));
+        // Forgotten, then back again.
+        gold.known = None;
+        assert_eq!(gold.see(Some(10)), Some(10));
+    }
+
+    #[test]
+    fn a_strip_is_read_again_only_after_a_change() {
+        let image = |shade: u8| Image {
+            width: 8,
+            height: 8,
+            pixels: vec![shade; 256],
+        };
+        let mut strip = Strip::default();
+        assert_eq!(strip.find(&image(10), |_| Some(1)), Some(1));
+        assert_eq!(strip.find(&image(16), |_| Some(2)), Some(1));
+        // Many small steps are a change in the end.
+        assert_eq!(strip.find(&image(26), |_| Some(3)), Some(3));
+        assert_eq!(strip.find(&image(90), |_| None), None);
+    }
+
+    #[test]
+    fn the_sale_panel_tells_the_price() {
+        let line = |words: &str| -> Line {
+            let word = |text: &str| Word {
+                text: text.to_owned(),
+                ..Word::default()
+            };
+            words.split(' ').map(word).collect()
+        };
+        assert_eq!(sale(&[line("Sell for 8g")]), Some(8));
+        assert_eq!(sale(&[line("x"), line("Sprzedaj za 17")]), Some(17));
+        assert_eq!(sale(&[line("Heartsteel 8")]), None);
+        assert_eq!(sale(&[line("Sell for")]), None);
+    }
+
+    #[test]
+    fn a_part_can_be_cut_out() {
+        let bar = part(0.1, 0.8, 0.5, 0.1);
+        let level = inside(part(0.2, 0.8, 0.1, 0.1), bar);
+        assert!((level.x - 0.2).abs() < 0.001 && (level.w - 0.2).abs() < 0.001);
+        let pixels: Vec<u8> = (0..40_u8).flat_map(|at| [at; 4]).collect();
+        let image = Image {
+            width: 10,
+            height: 4,
+            pixels,
+        };
+        let cut = image.part(part(0.2, 0.25, 0.3, 0.5));
+        assert_eq!((cut.width, cut.height), (3, 2));
+        let shades: Vec<u8> = cut.pixels.iter().step_by(4).copied().collect();
+        assert_eq!(shades, [12, 13, 14, 22, 23, 24]);
+        // Outside of the picture there is still something to look at.
+        let edge = image.part(part(1.2, 0.0, 0.5, 1.0));
+        assert_eq!((edge.width, edge.height), (1, 4));
     }
 
     #[test]
@@ -1043,6 +1219,7 @@ mod tests {
         let step = |text: &str| Round::of_step(text).map(|round| (round.stage, round.round));
         assert_eq!(step("4+"), Some((4, 1)));
         assert_eq!(step("3-5 (40g+)"), Some((3, 5)));
+        assert_eq!(step("2-7"), Some((2, 7)));
         assert_eq!(step("later"), None);
     }
 
@@ -1055,11 +1232,6 @@ mod tests {
         );
         assert_eq!(level_and_xp(&["Lvl.", "8", "6/60"], &xp), (Some(8), None));
         assert_eq!(level_and_xp(&["Lvl.", "12"], &xp), (None, None));
-        assert_eq!(one_of_three("50 50 50"), Some(50));
-        assert_eq!(one_of_three("e 64 64 6"), None);
-        assert_eq!(one_of_three("ooo"), Some(0));
-        assert_eq!(one_of_three("1O1O1O"), Some(10));
-        assert_eq!(one_of_three(""), None);
     }
 
     #[test]
@@ -1084,48 +1256,14 @@ mod tests {
             .map(|(at, left)| (names.champions[at].name.as_str(), card_at(left)))
             .collect();
         assert_eq!(found, [("Jhin", Some(0)), ("Twisted Fate", Some(2))]);
-        assert_eq!((card_at(0.0), card_at(0.99)), (None, None));
+        assert_eq!((card_at(0.0), card_at(1.0)), (None, None));
         // The places of the names stay inside the picture.
         for at in 0..CARDS {
             let name = name_on_card(at);
             assert!(name.x >= 0.0 && name.x + name.w <= 1.0);
             assert_eq!(card_at(name.x + 0.01), Some(at));
+            assert!(name.y + name.h <= 1.0);
         }
-    }
-
-    #[test]
-    fn a_narrow_digit_is_kept_and_the_coin_is_not() {
-        let number = |blocks: &[(usize, usize, usize, usize)]| {
-            let (width, height) = (90, 40);
-            let mut pixels = vec![255u8; width * height * 4];
-            for &(x, y, w, h) in blocks {
-                for row in y..y + h {
-                    pixels[(row * width + x) * 4..(row * width + x + w) * 4].fill(0);
-                }
-            }
-            let image = Image {
-                width: width as u32,
-                height: height as u32,
-                pixels,
-            };
-            // The digits are 20 high, so the space is 10.
-            repeat_number(&image, 50).map(|row| (row.width - 2 * PADDING) / 3 - 10)
-        };
-        let border = (0, 0, 90, 2);
-        let coin = (10, 11, 19, 18);
-        // A 1 with 7 empty pixels before the 2.
-        assert_eq!(
-            number(&[border, coin, (40, 10, 4, 20), (51, 10, 11, 20)]),
-            Some(22)
-        );
-        // The coin stays out, however close it is.
-        assert_eq!(
-            number(&[border, (30, 11, 19, 18), (51, 10, 11, 20)]),
-            Some(11)
-        );
-        // Two digits that touch each other.
-        assert_eq!(number(&[border, coin, (40, 10, 27, 20)]), Some(27));
-        assert_eq!(number(&[border, coin]), None);
     }
 
     #[test]

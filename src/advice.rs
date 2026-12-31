@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     client::Unit,
     guide::Comp,
+    lang::tr,
     names::{Names, Needs},
     screen::{Card, Round, Shop},
 };
@@ -15,8 +16,8 @@ use crate::{
 const WAYS: usize = 3;
 
 /// The champions that the player holds, as far as it can be known: the board
-/// comes from the client's file, the bench from watching the shop. A sale is
-/// not seen, so there can be fewer.
+/// comes from the client's file, the bench from watching the shop, and sales
+/// from the gold that comes in.
 #[derive(Default)]
 pub struct Hand {
     copies: BTreeMap<usize, u32>,
@@ -79,6 +80,58 @@ impl Hand {
         }
     }
 
+    /// Gold came in between two fights, most likely for a champion. `price` is
+    /// known when the player was seen dragging one to the shop. Returns who is
+    /// gone now.
+    pub fn see_sale(
+        &mut self,
+        gold: u32,
+        price: Option<u32>,
+        units: &[Unit],
+        comp: Option<&Comp>,
+        names: &Names,
+    ) -> Vec<usize> {
+        let sum = price.filter(|price| *price <= gold).unwrap_or(gold);
+        // Everyone who is worth this much, with the copies that would go.
+        let mut found: Vec<(u8, usize, u32)> = Vec::new();
+        for (at, held) in &self.copies {
+            let champion = &names.champions[*at];
+            let planned = comp.is_some_and(|comp| comp.board.iter().any(|spot| spot.champion == *at));
+            // Without the price it can be gold from anywhere, and champions of
+            // the plan are not what a player sells.
+            if planned && price.is_none() {
+                continue;
+            }
+            let fielded = units.iter().any(|unit| unit.id == champion.id);
+            let order = 2 * u8::from(planned) + u8::from(fielded);
+            for stars in 1..=3_u8 {
+                let size = copies_for(stars);
+                let there = held / size % 3;
+                let worth = worth(champion.cost, stars);
+                // Several of them may be sold between two looks.
+                let most = if price.is_some() { there.min(1) } else { there };
+                if let Some(count) = (1..=most).find(|count| count * worth == sum) {
+                    found.push((order, *at, count * size));
+                    break;
+                }
+            }
+        }
+        let Some(first) = found.iter().map(|(order, ..)| *order).min() else {
+            return Vec::new();
+        };
+        found.retain(|(order, ..)| *order == first);
+        // A wrong tip is worse than a missing one, so all that fit are gone.
+        // Of the plan only when there is no doubt.
+        if first >= 2 && found.len() > 1 {
+            return Vec::new();
+        }
+        for (_, at, copies) in &found {
+            let held = self.copies.entry(*at).or_default();
+            *held = held.saturating_sub(*copies);
+        }
+        found.into_iter().map(|(_, at, _)| at).collect()
+    }
+
     pub fn see_board(&mut self, units: &[Unit], names: &Names) {
         let mut board: BTreeMap<usize, u32> = BTreeMap::new();
         for unit in units {
@@ -96,6 +149,16 @@ impl Hand {
 /// Copies that make a champion of this many stars.
 pub fn copies_for(stars: u8) -> u32 {
     3_u32.pow(u32::from(stars.clamp(1, 4)) - 1)
+}
+
+/// What the shop pays for a champion.
+pub fn worth(cost: u8, stars: u8) -> u32 {
+    let whole = u32::from(cost) * copies_for(stars);
+    if stars > 1 && cost > 1 {
+        whole - 1
+    } else {
+        whole
+    }
 }
 
 /// Everything the rules look at.
@@ -199,7 +262,9 @@ impl Facts<'_> {
         if let Some(one) = helped.filter(|_| held == 0) {
             return Some(Why::Unlock(one.champion));
         }
-        (makes == Some(2) && spot.is_none()).then_some(Why::Pair)
+        // Next to a plan only for someone who already fights.
+        let useful = self.comp.is_none() || self.on_board(champion).is_some();
+        (makes == Some(2) && spot.is_none() && useful).then_some(Why::Pair)
     }
 
     /// Champions of the plan that are still locked, then the ones asked for.
@@ -236,8 +301,14 @@ impl Facts<'_> {
             Some(Needs::Gold(needed)) => {
                 if let Some(gold) = self.gold {
                     one.now = match needed.saturating_sub(gold) {
-                        0 => format!("masz {gold} zł, nie wydawaj do końca walki"),
-                        missing => format!("masz {gold} zł, brakuje {missing}"),
+                        0 => tr(
+                            format!("you have {gold} gold, keep it until combat ends"),
+                            format!("masz {gold} zł, nie wydawaj do końca walki"),
+                        ),
+                        missing => tr(
+                            format!("you have {gold} gold, {missing} missing"),
+                            format!("masz {gold} zł, brakuje {missing}"),
+                        ),
                     };
                 }
             }
@@ -281,9 +352,13 @@ impl Facts<'_> {
             let bench: Vec<usize> = bench.copied().collect();
             let fielded = have.len() - bench.len();
             one.now = if fielded >= count {
-                "warunek spełniony, szukaj w sklepie".into()
+                ready()
             } else {
-                format!("masz komplet, wystaw: {}", self.list(&bench))
+                let bench = self.list(&bench);
+                tr(
+                    format!("you have them all, field {bench}"),
+                    format!("masz komplet, wystaw: {bench}"),
+                )
             };
             return;
         }
@@ -295,7 +370,11 @@ impl Facts<'_> {
         other.sort_by_key(|at| (!on_sale(*at), self.names.champions[*at].cost));
         one.ways.clone_from(&other);
         other.truncate(WAYS);
-        one.now = format!("masz {}/{count}, kup np. {}", have.len(), self.list(&other));
+        let (have, other) = (have.len(), self.list(&other));
+        one.now = tr(
+            format!("you have {have}/{count}, buy {other}"),
+            format!("masz {have}/{count}, kup np. {other}"),
+        );
     }
 
     /// One champion with enough stars and items.
@@ -326,12 +405,20 @@ impl Facts<'_> {
                 one.ways.push(at);
             }
             if unit.items.len() < items {
-                missing.push(format!("itemów: {}", items - unit.items.len()));
+                let count = items - unit.items.len();
+                missing.push(match count {
+                    1 => tr("1 item".into(), "1 itemu".into()),
+                    _ => tr(format!("{count} items"), format!("{count} itemów")),
+                });
             }
             one.now = if missing.is_empty() {
-                "warunek spełniony, szukaj w sklepie".into()
+                ready()
             } else {
-                format!("{}: brakuje {}", self.name(at), missing.join(" i "))
+                let name = self.name(at);
+                tr(
+                    format!("{name} needs {}", missing.join(" and ")),
+                    format!("{name}: brakuje {}", missing.join(" i ")),
+                )
             };
             return;
         }
@@ -341,15 +428,25 @@ impl Facts<'_> {
             .filter(|at| self.hand.has(*at))
             .collect();
         if let Some(first) = have.first() {
-            one.now = format!("wystaw: {}", self.name(*first));
+            let name = self.name(*first);
+            one.now = tr(format!("field {name}"), format!("wystaw: {name}"));
             return;
         }
         let mut ways = fits;
         ways.sort_by_key(|at| self.names.champions[*at].cost);
         one.ways.clone_from(&ways);
         ways.truncate(WAYS);
-        one.now = format!("kup np. {}", self.list(&ways));
+        let ways = self.list(&ways);
+        one.now = tr(format!("buy {ways}"), format!("kup np. {ways}"));
     }
+}
+
+fn ready() -> String {
+    tr(
+        "done, look for it in the shop",
+        "warunek spełniony, szukaj w sklepie",
+    )
+    .into()
 }
 
 /// How to get a locked champion.
@@ -565,6 +662,45 @@ mod tests {
         // Without a plan only a pair is worth a word.
         game.comp = None;
         assert_eq!(game.buys(), [(1, Why::Pair)]);
+        // With another plan only when the champion fights already.
+        game.plan(&[("Graves", None)]);
+        assert!(game.buys().is_empty());
+        game.field("Jhin", 1, 0);
+        assert_eq!(game.buys(), [(1, Why::Pair)]);
+    }
+
+    #[test]
+    fn champions_are_worth_their_copies_less_one() {
+        assert_eq!((worth(1, 1), worth(1, 2), worth(1, 3)), (1, 3, 9));
+        assert_eq!((worth(3, 1), worth(3, 2), worth(3, 3)), (3, 8, 26));
+    }
+
+    #[test]
+    fn sold_champions_are_gone() {
+        let mut game = Game::new();
+        let cost = |game: &Game, name: &str| game.names.champions[game.at(name)].cost;
+        let (elise, ahri) = (game.at("Elise"), game.at("Ahri"));
+        game.plan(&[("Ahri", None)]);
+        game.hold("Elise", 2);
+        game.hold("Ahri", 1);
+        let sell = |game: &mut Game, gold, price| {
+            let (names, comp) = (&game.names, game.comp.as_ref());
+            game.hand.see_sale(gold, price, &game.units, comp, names)
+        };
+        // Both between two looks.
+        let gold = 2 * u32::from(cost(&game, "Elise"));
+        assert_eq!(sell(&mut game, gold, None), [elise]);
+        assert_eq!(game.hand.copies(elise), 0);
+        // Gold alone does not take a champion of the plan away.
+        let gold = u32::from(cost(&game, "Ahri"));
+        assert!(sell(&mut game, gold, None).is_empty());
+        assert_eq!(sell(&mut game, gold + 2, Some(gold)), [ahri]);
+        assert_eq!(game.hand.copies(ahri), 0);
+        // Two stars and a copy: the price tells which of them is gone.
+        game.hold("Elise", 4);
+        assert_eq!(sell(&mut game, 3, Some(3)), [elise]);
+        assert_eq!(game.hand.copies(elise), 1);
+        assert!(sell(&mut game, 77, None).is_empty());
     }
 
     #[test]
@@ -576,12 +712,12 @@ mod tests {
         game.field("Qiyana", 1, 0);
         game.shop = game.cards(["Elise", "Graves", "Jhin", "", ""]);
         let now = game.now("Evelynn");
-        assert!(now.starts_with("masz 2/3, kup np. Graves"), "{now}");
+        assert!(now.starts_with("you have 2/3, buy Graves"), "{now}");
         assert_eq!(game.buys(), [(1, Why::Unlock(game.at("Evelynn")))]);
         game.hold("Graves", 1);
-        assert_eq!(game.now("Evelynn"), "masz komplet, wystaw: Graves");
+        assert_eq!(game.now("Evelynn"), "you have them all, field Graves");
         game.field("Graves", 1, 0);
-        assert_eq!(game.now("Evelynn"), "warunek spełniony, szukaj w sklepie");
+        assert_eq!(game.now("Evelynn"), ready());
         // Seen in the shop: nothing left to unlock.
         let shop = game.cards(["Evelynn", "Graves", "Jhin", "", ""]);
         game.hand.see_shop(shop);
@@ -591,19 +727,19 @@ mod tests {
     #[test]
     fn unlocks_know_gold_items_and_stars() {
         let mut game = Game::new();
-        assert_eq!(game.now("Pyke"), "masz 50 zł, brakuje 35");
+        assert_eq!(game.now("Pyke"), "you have 50 gold, 35 missing");
         game.gold = Some(90);
-        assert!(game.now("Pyke").contains("nie wydawaj"));
+        assert!(game.now("Pyke").contains("keep it"));
         game.level = Some(5);
         let found = game.facts().unlocks(&[game.at("Pyke")]);
         assert_eq!(found[0].level, Some(7));
 
-        assert_eq!(game.now("Tibbers"), "kup np. Annie");
+        assert_eq!(game.now("Tibbers"), "buy Annie");
         game.field("Annie", 1, 0);
-        assert_eq!(game.now("Tibbers"), "Annie: brakuje 2★ i itemów: 1");
+        assert_eq!(game.now("Tibbers"), "Annie needs 2★ and 1 item");
         game.units.clear();
         game.field("Annie", 2, 1);
-        assert!(game.now("Tibbers").starts_with("warunek spełniony"));
+        assert_eq!(game.now("Tibbers"), ready());
         // Nothing but the rule is known here.
         let found = game.facts().unlocks(&[game.at("Gwen")]);
         assert!(found[0].now.is_empty() && !found[0].rule.is_empty());

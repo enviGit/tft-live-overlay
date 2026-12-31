@@ -1,6 +1,7 @@
 # Plays a short fake match: writes the files that the TFT client would write,
 # draws the parts of the screen that are read, and checks that the program
-# notices everything by itself. Measures the processor time on the way.
+# notices everything by itself. Measures the processor time on the way. The
+# places are those of Tocker's Trials, the digits those of data/digits.txt.
 param([Parameter(Mandatory)][string]$Exe, [string]$Out = "smoke")
 $ErrorActionPreference = "Stop"
 $Exe = (Resolve-Path $Exe).Path
@@ -38,6 +39,8 @@ public static class Native {
     SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(200);
     SetCursorPos(toX, toY); System.Threading.Thread.Sleep(200); mouse_event(4, 0, 0, 0, IntPtr.Zero);
   }
+  public static void Point(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, IntPtr.Zero); }
+  public static void Wheel(int steps) { mouse_event(0x800, 0, 0, unchecked((uint)(steps * 120)), IntPtr.Zero); }
   public static void Press(byte key) { keybd_event(key, 0, 0, IntPtr.Zero); keybd_event(key, 0, 2, IntPtr.Zero); }
   public static int Resize(int width, int height) {
     var mode = new Mode(); mode.Size = (short)Marshal.SizeOf(mode);
@@ -108,13 +111,13 @@ function Close-Program([string]$When) {
 Write-Log "Log file open", "RGIOPIdentity: Received an updated game name/tag line: $secretName#TEST", "LogTFT: Entering LobbyState[ETFTLobbyState::Frontend]"
 # A chosen comp, and a fresh but empty list of comps, so that nothing is downloaded.
 $beside = Split-Path $Exe
-$data = Join-Path $beside "tft-live-dane"; New-Item -ItemType Directory -Force $data | Out-Null
-$academy = Join-Path $data "kompozycje.json"; $graded = Join-Path $data "augmenty.json"
+$data = Join-Path $beside "tft-live-data"; New-Item -ItemType Directory -Force $data | Out-Null
+$academy = Join-Path $data "comps.json"; $graded = Join-Path $data "augments.json"
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-@{ shape = 2; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $academy
+@{ shape = 3; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $academy
 $grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
-@{ shape = 2; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
-@{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19") } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-ustawienia.json")
+@{ shape = 3; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
+@{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19") } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
 function Test-Drawing([string]$Title) {
     $window = [Native]::FindWindowW([NullString]::Value, $Title)
     $window -ne [IntPtr]::Zero -and [Native]::IsWindowVisible($window)
@@ -124,29 +127,78 @@ function Save-Screen([string]$Name) {
     [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
     $shot.Save((Join-Path $Out "$Name.png"))
 }
-# Keys for the menu, which opens with the button in the corner of the window.
-$up = 0x26; $down = 0x28; $right = 0x27; $enter = 0x0D
-# The buttons are in the right corner, which moves when a long page opens.
-function Push-Button([int]$FromRight) {
-    $rect = New-Object Native+Rect
-    [void][Native]::GetWindowRect([Native]::FindWindowW("TftLiveOverlay", [NullString]::Value), [ref]$rect)
-    [Native]::Click($rect.Right - $FromRight, $rect.Top + 13) # as in src/window.rs
+# The panel tells in the trace where everything on it can be clicked.
+function Push([string]$Action) {
+    foreach ($try in 1..60) {
+        $panel = (Get-State).panel
+        $zone = $panel.zones | Where-Object { $_[0] -like $Action } | Select-Object -First 1
+        if (-not $zone) { Wait-Pumping 100; continue }
+        if ($zone[2] -lt $panel.place[1] + $panel.size[1] - 12) {
+            [Native]::Click($zone[1], $zone[2]); Wait-Pumping 500; return
+        }
+        [Native]::Point($panel.place[0] + 150, $panel.place[1] + 200)
+        [Native]::Wheel(-2); Wait-Pumping 250
+    }
+    "FAIL  nothing to click: $Action"; $script:failed += "no $Action"
 }
-function Use-Menu([byte[]]$Keys) {
-    Push-Button 39; Wait-Pumping 700
-    foreach ($key in $Keys) { [Native]::Press($key); Wait-Pumping 300 }
+function Move-Panel([int]$Right, [int]$Down) {
+    $place = (Get-State).panel.place
+    [Native]::Drag($place[0] + 60, $place[1] + 8, $place[0] + 60 + $Right, $place[1] + 8 + $Down); Wait-Pumping 600
 }
 function Show-InPictures([bool]$Show) {
-    Use-Menu $up, $enter
-    if ($Show) { Expect "the overlay is in pictures" { param($s) -not $s.out } }
-    else { Expect "the overlay is out of pictures" { param($s) $s.out } }
-    Wait-Pumping 300
+    if ((Get-State).out -eq $Show) {
+        Push "Open(Settings)"; Push "Toggle(Shots)"
+        if ($Show) { Expect "the overlay is in pictures" { param($s) -not $s.out } }
+        else { Expect "the overlay is out of pictures" { param($s) $s.out } }
+        Push "Back"
+    }
 }
-# A picture of the overlay's window. The game behind it is empty there.
+function Save-Panel([string]$Name) {
+    $panel = (Get-State).panel; [Native]::Point(20, 1000); Wait-Pumping 500
+    $shot = New-Object System.Drawing.Bitmap ([int]$panel.size[0] + 40), ([int]$panel.size[1] + 40)
+    [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($panel.place[0] - 20, $panel.place[1] - 20, 0, 0, $shot.Size)
+    $shot.Save((Join-Path $Out "panel-$Name.png"))
+}
+# A picture of the panel. The game behind it is empty there.
 function Test-InPicture {
+    $place = (Get-State).panel.place
     $spot = New-Object System.Drawing.Bitmap 1, 1
-    [System.Drawing.Graphics]::FromImage($spot).CopyFromScreen(500, 62, 0, 0, $spot.Size)
+    [System.Drawing.Graphics]::FromImage($spot).CopyFromScreen($place[0] + 150, $place[1] + 5, 0, 0, $spot.Size)
     $spot.GetPixel(0, 0).ToArgb() -ne $form.BackColor.ToArgb()
+}
+# The digits of the game, from the shapes that the program compares with.
+$shapes = Get-Content (Join-Path $PSScriptRoot "../data/digits.txt")
+$digits = 0..9 | ForEach-Object {
+    $first = $_ * 15; $picture = New-Object System.Drawing.Bitmap 10, 14
+    foreach ($row in 0..13) { foreach ($column in 0..9) {
+        $shade = [Convert]::ToInt32([string]$shapes[$first + 1 + $row][$column], 16) * 17
+        $picture.SetPixel($column, $row, [System.Drawing.Color]::FromArgb($shade, 240, 240, 240))
+    } }
+    @{ Picture = $picture; Ratio = [double]::Parse($shapes[$first].Split(" ")[1], [cultureinfo]::InvariantCulture) }
+}
+$bright = 1.0
+function New-Number([string]$Text, [int]$Height, [bool]$Coin) {
+    $start = if ($Coin) { 1.45 * $Height } else { 0 }
+    $parts = foreach ($letter in $Text.ToCharArray()) {
+        $dash = $letter -eq "-"
+        $width = if ($dash) { 0.5 * $Height } else { $digits[[int][string]$letter].Ratio * $Height }
+        @{ Letter = [string]$letter; Dash = $dash; Left = [int]$start; Width = [int]$width }
+        $start += $width + 0.16 * $Height
+    }
+    $picture = New-Object System.Drawing.Bitmap ([int][Math]::Max($start, $Height)), $Height
+    $to = [System.Drawing.Graphics]::FromImage($picture)
+    $to.InterpolationMode = "HighQualityBilinear"; $to.PixelOffsetMode = "HighQuality"
+    $matrix = New-Object System.Drawing.Imaging.ColorMatrix
+    $matrix.Matrix00 = $matrix.Matrix11 = $matrix.Matrix22 = $script:bright
+    $look = New-Object System.Drawing.Imaging.ImageAttributes; $look.SetColorMatrix($matrix)
+    $paint = { param($r, $g, $b) New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb($r * $script:bright, $g * $script:bright, $b * $script:bright)) }
+    if ($Coin) { $to.FillEllipse((& $paint 214 172 112), 0, 0, [int](1.1 * $Height), $Height) }
+    foreach ($part in $parts) {
+        if ($part.Dash) { $to.FillRectangle((& $paint 240 240 240), $part.Left, [int](0.52 * $Height), $part.Width, [int](0.2 * $Height)); continue }
+        $place = New-Object System.Drawing.Rectangle $part.Left, 0, $part.Width, $Height
+        $to.DrawImage($digits[[int]$part.Letter].Picture, $place, 0, 0, 10, 14, [System.Drawing.GraphicsUnit]::Pixel, $look)
+    }
+    $to.Dispose(); $picture
 }
 $env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW = "TFT smoke"
 $process = Start-Process $Exe -PassThru
@@ -174,11 +226,25 @@ try {
         $label.Padding = 0; $label.Margin = 0
         $form.Controls.Add($label); $label
     }
-    $round = Add-Text "1-2" 0.393 0.008
-    $level = Add-Text "Lvl. 4" 0.146 0.818
-    $xp = Add-Text "2/10" 0.205 0.818
-    $gold = Add-Text "12" 0.490 0.818
-    $shop = 0..4 | ForEach-Object { Add-Text @("Jax", "Ezreal", "Jhin", "Ashe", "Jhin")[$_] (0.255 + 0.105 * $_) 0.96 }
+    $roundBox, $goldBox = 1..2 | ForEach-Object {
+        $box = New-Object System.Windows.Forms.PictureBox; $box.SizeMode = "AutoSize"; $form.Controls.Add($box); $box
+    }
+    function Set-Round([string]$Text) {
+        $script:roundText = $Text; $roundBox.Image = New-Number $Text 14 $false
+        $roundBox.Location = New-Object System.Drawing.Point ([int](0.355 * $area.Width)), 13
+    }
+    # The coin and the number stand around their middle.
+    function Set-Gold([string]$Text) {
+        $script:goldText = $Text; $goldBox.Image = New-Number $Text 16 $true
+        $goldBox.Location = New-Object System.Drawing.Point ([int](0.477 * $area.Width - $goldBox.Image.Width / 2)), 889
+    }
+    # A menu over the game makes everything darker.
+    function Set-Dark([bool]$Dark) { $script:bright = if ($Dark) { 0.4 } else { 1.0 }; Set-Round $roundText; Set-Gold $goldText }
+    Set-Round "1-2"; Set-Gold "12"
+    $level = Add-Text "Lvl. 4" 0.1272 0.818
+    $xp = Add-Text "2/10" 0.1862 0.818
+    $shop = 0..4 | ForEach-Object { Add-Text @("Jax", "Ezreal", "Jhin", "Ashe", "Jhin")[$_] (0.2362 + 0.1055 * $_) 0.963 }
+    $sell = Add-Text "" 0.405 0.913
 
     $started = "RMS for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS' payload '{`"id`":77,`"queueId`":1220,`"playerCredentials`":{`"gameId`":77,`"puuid`":`"$secretId`"}}'", "LogTFT: Entering LobbyState[ETFTLobbyState::InGame]"
     Write-Log $started
@@ -186,66 +252,85 @@ try {
     Expect "round 1-2" { param($s) $s.round -eq "1-2" }
     Expect "level 4" { param($s) $s.level -eq 4 }
     Expect "gold 12" { param($s) $s.gold -eq 12 }
+    Expect "the interface of Tocker's Trials" { param($s) $s.clear -and [Math]::Abs($s.shift + 0.0188) -lt 0.002 }
     Expect "five cards in the shop" { param($s) ($s.shop -join ",") -eq "Jax,Ezreal,Jhin,Ashe,Jhin" }
 
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]"
-    Expect "combat" { param($s) $s.phase -eq "walka" }
+    Expect "combat" { param($s) $s.phase -eq "Combat" }
     Write-Stats 3 "DA_19_Ahri", "DA_Ashe19"
     Expect "own HP and board from the file" { param($s) $s.hp -eq 3 -and $s.units -eq 2 }
-    $gold.Text = "54"; Expect "gold 54" { param($s) $s.gold -eq 54 }
-    $gold.Text = "7"; Expect "gold 7" { param($s) $s.gold -eq 7 }
-    $gold.Text = "101"; Expect "gold 101" { param($s) $s.gold -eq 101 }
-    $gold.Text = "11"; Expect "gold 11" { param($s) $s.gold -eq 11 }
-    $gold.Text = "0"; Expect "gold 0" { param($s) $null -ne $s.gold -and $s.gold -eq 0 }
-    $gold.Text = "69"; Expect "gold 69" { param($s) $s.gold -eq 69 }
+    Set-Gold "54"; Expect "gold 54" { param($s) $s.gold -eq 54 }
+    Set-Gold "7"; Expect "gold 7" { param($s) $s.gold -eq 7 }
+    Set-Gold "101"; Expect "gold 101" { param($s) $s.gold -eq 101 }
+    Set-Gold "11"; Expect "gold 11" { param($s) $s.gold -eq 11 }
+    Set-Gold "0"; Expect "gold 0" { param($s) $null -ne $s.gold -and $s.gold -eq 0 }
+    Set-Gold "69"; Expect "gold 69" { param($s) $s.gold -eq 69 }
     # An old number must not stay when the new one cannot be read.
-    $gold.Text = "##"; Expect "unreadable gold" { param($s) $null -eq $s.gold }
-    $gold.Text = "25"; Expect "gold 25" { param($s) $s.gold -eq 25 }
-    $round.Text = "1-3"; Expect "round 1-3" { param($s) $s.round -eq "1-3" }
+    Set-Gold ""; Expect "unreadable gold" { param($s) $null -eq $s.gold } 15
+    Set-Gold "25"; Expect "gold 25" { param($s) $s.gold -eq 25 }
+    Set-Round "1-3"; Expect "round 1-3" { param($s) $s.round -eq "1-3" }
     $level.Text = "Lvl. 5"; $xp.Text = "6/20"; Expect "level 5" { param($s) $s.level -eq 5 }
     $shop[0].Text = "Ahri"; Expect "a new card" { param($s) $s.shop[0] -eq "Ahri" }
     $shop[1].Text = "Vi"; Expect "a very short name" { param($s) ($s.shop -join ",") -eq "Ahri,Vi,Jhin,Ashe,Jhin" }
     $shop[3].Text = ""; Expect "a bought card" { param($s) ($s.shop -join ",") -eq "Ahri,Vi,Jhin,-,Jhin" }
     $shop[3].Text = "Qqxzw"; Expect "an unreadable card" { param($s) ($s.shop -join ",") -eq "Ahri,Vi,Jhin,?,Jhin" }
     $shop[3].Text = "Ashe"
-    $round.Text = "2-10"; Expect "round 2-10" { param($s) $s.round -eq "2-10" }
+    Set-Round "2-10"; Expect "round 2-10" { param($s) $s.round -eq "2-10" }
 
     Expect "a chance against seven rivals" { param($s) $s.rivals.Count -eq 7 -and $s.chance -and $s.chance[0] -gt 0 -and $s.chance[0] -lt 100 }
-    Expect "how to unlock" { param($s) ($s.unlock -join "|") -match "Vayne: " -and ($s.unlock -join "|") -match "Tibbers: kup np. Annie" }
+    Expect "how to unlock" { param($s) ($s.unlock -join "|") -match "Vayne: " -and ($s.unlock -join "|") -match "Tibbers: buy Annie" }
     Expect "no plan on the board in combat" { -not (Test-Drawing "TFT Live board") }
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"
-    Expect "the plan on the board" { param($s) $s.phase -eq "planowanie" -and (Test-Drawing "TFT Live board") }
+    Expect "the plan on the board" { param($s) $s.phase -eq "Planning" -and (Test-Drawing "TFT Live board") }
     $shop[0].Text = "Braum"; $shop[2].Text = "Draven"
-    Expect "what to buy" { param($s) $s.buy -eq "Braum (do planu);Draven (do planu)" -and (Test-Drawing "TFT Live shop") }
+    Expect "what to buy" { param($s) $s.buy -eq "Braum (in plan);Draven (in plan)" -and (Test-Drawing "TFT Live shop") }
     Wait-Pumping 3000 # for the icons
     Expect "a window that no picture shows" { param($s) $s.out -and -not (Test-InPicture) }
     # The program has to read what lies behind its own window.
-    [Native]::Drag(400, 110, 870, 870); Wait-Pumping 500
-    $gold.Text = "33"; Expect "gold behind the window" { param($s) $s.gold -eq 33 }
-    $gold.Text = "25"; Expect "gold behind the window again" { param($s) $s.gold -eq 25 }
-    [Native]::Drag(870, 870, 400, 110); Wait-Pumping 500
+    $before = (Get-State).panel.place
+    Move-Panel (756 - $before[0]) 600
+    Expect "the panel moved" { param($s) $s.panel.place[0] -eq 756 -and $s.panel.place[1] + $s.panel.size[1] -eq 1080 }
+    Set-Gold "33"; Expect "gold behind the window" { param($s) $s.gold -eq 33 }
+    Set-Gold "25"; Expect "gold behind the window again" { param($s) $s.gold -eq 25 }
+    Move-Panel ($before[0] - 756) ($before[1] - (Get-State).panel.place[1])
     Show-InPictures $true
     Expect "a window that pictures show" { Test-InPicture }
-    Save-Screen "plan"
+    Save-Screen "plan"; Save-Panel "main"
     Show-InPictures $false
-    $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -eq "Braum (do planu)" }
-    $gold.Text = "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
-    $gold.Text = "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (do planu)" }
+    $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -eq "Braum (in plan)" }
+    Set-Gold "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
+    Set-Gold "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (in plan)" }
     $shop[0].Text = ""; Expect "another one was bought" { param($s) $s.held -eq 2 }
-    $round.Text = "3-2"; Expect "a level of the plan" { param($s) $s.plan_level -and $s.plan_level[0] -eq 6 -and $s.plan_level[1] -eq 16 }
+    # One of them is dragged over the shop and sold.
+    $cost = ((Get-Content (Join-Path $PSScriptRoot "../data/game.json") -Raw | ConvertFrom-Json).champions | Where-Object name -eq "Draven").cost
+    $cards = $shop | ForEach-Object { $_.Text }
+    foreach ($label in $shop) { $label.Text = "" }
+    $sell.Text = "Sell for ${cost}g"; Wait-Pumping 2500
+    $sell.Text = ""; foreach ($at in 0..4) { $shop[$at].Text = $cards[$at] }
+    Set-Gold "$(25 + $cost)"; Expect "a sold champion" { param($s) $s.held -eq 1 }
+    Set-Gold "25"; Expect "gold 25 again" { param($s) $s.gold -eq 25 }
+    Set-Round "3-2"; Expect "a level of the plan" { param($s) $s.plan_level -and $s.plan_level[0] -eq 6 -and $s.plan_level[1] -eq 16 }
+
+    # The game's Team Planner lies over the board and darkens the rest.
+    Set-Dark $true
+    Expect "no plan under the Team Planner" { param($s) $s.clear -eq $false -and -not (Test-Drawing "TFT Live board") -and -not (Test-Drawing "TFT Live shop") }
+    Expect "gold and round stay known" { param($s) $s.gold -eq 25 -and $s.round -eq "3-2" }
+    Set-Dark $false
+    Expect "the plan after the Team Planner" { param($s) $s.clear -and (Test-Drawing "TFT Live board") }
 
     # Three augments to choose from.
-    Expect "no plan over the augments" { -not (Test-Drawing "TFT Live board") }
+    Set-Dark $true
     $names = "Trade Sector", "Commerce Core", "Solo Plate"
-    $cards = 0..2 | ForEach-Object { Add-Text $names[$_] (0.24 + 0.22 * $_) 0.5 }
+    $cards = 0..2 | ForEach-Object { Add-Text $names[$_] (0.24 + 0.22 * $_) 0.493 }
     $texts = 0..2 | ForEach-Object { Add-Text "Gain 3 gold now." (0.24 + 0.22 * $_) 0.6 }
     Expect "grades of the augments" { param($s) $s.offer -and ($s.offer | ForEach-Object { if ($_) { $_[1] } }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
-    Expect "the grades are drawn" { Test-Drawing "TFT Live augments" }
+    Expect "the grades are drawn, the plan is not" { (Test-Drawing "TFT Live augments") -and -not (Test-Drawing "TFT Live board") }
     Show-InPictures $true
     Save-Screen "augments"
     Show-InPictures $false
     $cards[0].Text = "Cooking Pot"; Expect "a new augment" { param($s) $s.offer -and $s.offer[0] -and $null -eq $s.offer[0][1] -and $s.best -eq 2 }
     foreach ($label in $cards + $texts) { $label.Text = "" }
+    Set-Dark $false
     Expect "the choice is over" { param($s) $null -eq $s.offer -and -not (Test-Drawing "TFT Live augments") }
     Expect "the plan is back" { Test-Drawing "TFT Live board" }
 
@@ -259,71 +344,78 @@ try {
         $r, $g, $b = $bytes[($at * 4)..($at * 4 + 2)]
         $picture.SetPixel($at % $side, [Math]::Floor($at / $side), [System.Drawing.Color]::FromArgb($r, $g, $b))
     }
-    foreach ($slot in 0, 1) {
+    # Two on the bench and one beside it, where the game shows traits.
+    $boxes = foreach ($slot in 0..2) {
         $box = New-Object System.Windows.Forms.PictureBox
         $box.Image = $picture; $box.Size = $picture.Size
-        $box.Location = New-Object System.Drawing.Point 20, (240 + 60 * $slot)
-        $form.Controls.Add($box)
+        $box.Location = New-Object System.Drawing.Point @(8, 8, 64)[$slot], (240 + 60 * $slot)
+        $form.Controls.Add($box); $box
     }
     Expect "two components on the bench" { param($s) $s.items.$sword -eq 2 }
     Expect "what to build" { param($s) $s.build.Count -eq 1 -and $s.build[0] -match "Kai" -and $s.next.Count -gt 0 }
+    # Built: the advice must not wait for the next fight.
+    $covered = (Get-State).covered; $boxes[0].Visible = $boxes[1].Visible = $false
+    Expect "a finished item counts at once" { param($s) @($s.items.PSObject.Properties).Count -eq 0 -and $s.covered -eq $covered -and $s.build.Count -eq 0 }
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
-    Wait-Pumping 12000 # until the search for augments is over
+    Wait-Pumping 3000
     Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
     Measure-Cpu "match, gold every second and shop every 3 s" 12 {
         param($second)
         Write-Log (& $chatter)
-        $gold.Text = "$(20 + $second)"
+        Set-Gold "$(20 + $second)"
         if ($second % 3 -eq 0) { $shop[1].Text = @("Vi", "Kai'Sa", "Annie")[($second / 3) % 3] }
     }
     # Worst case: everything that is read keeps moving and never gives any text.
     $random = New-Object Random 1
     $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 100
-    $timer.Add_Tick({ foreach ($label in @($round, $level, $gold) + $shop) { $label.BackColor = [System.Drawing.Color]::FromArgb($random.Next(256), $random.Next(256), $random.Next(256)) } })
+    $timer.Add_Tick({ foreach ($label in @($roundBox, $level, $goldBox) + $shop) { $label.BackColor = [System.Drawing.Color]::FromArgb($random.Next(256), $random.Next(256), $random.Next(256)) } })
     $timer.Start()
     Measure-Cpu "match, everything flickers" 10 { Write-Log (& $chatter) }
     $timer.Stop()
-    foreach ($label in @($round, $level, $gold) + $shop) { $label.BackColor = $form.BackColor }
-    $gold.Text = "48"; Expect "gold 48 after the flicker" { param($s) $s.gold -eq 48 } 12
-    # A round with augments that do not come, while the board keeps moving.
+    foreach ($label in @($roundBox, $level, $goldBox) + $shop) { $label.BackColor = $form.BackColor }
+    Set-Gold "48"; Expect "gold 48 after the flicker" { param($s) $s.gold -eq 48 } 12
+    # A dark screen without augments, while the board keeps moving.
     $unit = Add-Text "Unit" 0.4 0.45
     $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 100
     $timer.Add_Tick({ $unit.Left = 500 + $random.Next(700); $unit.BackColor = [System.Drawing.Color]::FromArgb($random.Next(256), 90, 90) })
-    $round.Text = "4-2"; Expect "round 4-2" { param($s) $s.round -eq "4-2" }
-    $timer.Start()
+    Set-Round "4-2"; Expect "round 4-2" { param($s) $s.round -eq "4-2" }
+    Set-Dark $true; $timer.Start()
     Measure-Cpu "match, looking for augments" 12 { Write-Log (& $chatter) }
     $timer.Stop(); $unit.Text = ""; $unit.BackColor = $form.BackColor
-    Wait-Pumping 10000
+    Set-Dark $false
     Expect "the plan is back without augments" { Test-Drawing "TFT Live board" }
+
+    # All screens of the panel.
     Show-InPictures $true
-    Save-Screen "match"
-
-    # The menu: "Ściąga" with the guide of the comp, and a click that closes it.
-    Use-Menu $down, $down, $down, $right, $enter
-    Expect "the guide of the comp" { param($s) $s.page -match "Kai'Sa Draven Reroll" }
-    Save-Screen "guide"
-    Push-Button 13; Expect "the guide is closed" { param($s) $null -eq $s.page }
-    # The first of the other pages, after "Historia meczu" and a line.
-    Use-Menu $down, $down, $down, $right, $down, $down, $enter
-    Expect "a page to look something up" { param($s) $s.page -eq "Kule z łupem" }
-    Save-Screen "sheet"
-    Use-Menu $down, $down, $down, $right, $down, $down, $enter
-    Expect "the same line closes the page" { param($s) $null -eq $s.page }
+    Save-Screen "match"; Save-Panel "match"
+    Measure-Cpu "opening and closing screens" 8 { param($second) if ($second % 2) { Push "Back" } else { Push "Open(Settings)" } }
+    Push "Open(Settings)"; Save-Panel "settings"
+    Expect "the settings" { param($s) $s.panel.screen -eq "Settings" }
+    Push "Polish(true)"; Expect "Polish words" { param($s) $s.buy -match "do planu|kopia" -or $s.unlock -join "|" -match "kup np" }
+    Save-Panel "settings-polish"; Push "Back"; Save-Panel "match-polish"
+    Push "Open(Settings)"; Push "Polish(false)"
+    Push "Open(Sheets)"; Save-Panel "sheets"
+    Push "Open(Sheet(0))"; Save-Panel "sheet"; Push "Back"
+    Push "Open(History)"; Save-Panel "history"
     Expect "rounds of the match" { param($s) $s.past -ge 3 }
+    Push "Back"; Push "Back"
+    Push "Open(Unlocks)"; Save-Panel "unlocks"; Push "Back"; Push "Back"
+    Expect "back at the start" { param($s) $s.panel.screen -eq "Main" }
+    Push "Open(Guide)"; Save-Panel "guide"; Push "Back"
+    Push "Fold"; Expect "a narrow bar" { param($s) $s.panel.size[1] -eq 40 }
+    Save-Panel "bar"; Push "Fold"; Expect "the whole panel" { param($s) $s.panel.size[1] -gt 200 }
 
-    # "Kompozycja", then "Bez kompozycji" or the first comp that fits.
-    Use-Menu $down, $right, $enter
-    Expect "no comp" { param($s) $null -eq $s.comp -and $s.fits.Count -gt 0 }
+    # Without a comp, then the first one that fits.
+    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps"; Push "Comp(None)"
+    Expect "no comp" { param($s) $null -eq $s.comp -and $s.fits.Count -gt 0 -and $s.panel.screen -eq "Main" }
     Expect "no plan without a comp" { -not (Test-Drawing "TFT Live board") }
     $first = (Get-State).fits[0]
     "Fits: $((Get-State).fits -join ', ')"
-    Push-Button 39; Wait-Pumping 700
-    foreach ($key in $down, $right, $down, $down) { [Native]::Press($key); Wait-Pumping 300 }
-    Save-Screen "menu"
-    [Native]::Press($enter); Wait-Pumping 300
-    Expect "a comp from the menu" { param($s) $s.comp -eq $first -and (Test-Drawing "TFT Live board") }
+    Push "Open(Comps)"; Save-Panel "fits"; Push "Comp(Some(*"
+    Expect "a comp from the list" { param($s) $s.comp -eq $first -and (Test-Drawing "TFT Live board") }
     Expect "a code for the Team Planner" { param($s) $s.copied -and (Get-Clipboard) -match "^02[0-9a-f]{30}TFTSet19$" }
+    Save-Panel "copied"
 
     # F8 hides everything and brings it back.
     $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
@@ -332,8 +424,8 @@ try {
     [Native]::Press(0x77)
     Expect "everything is back" { param($s) -not $s.hidden -and (Test-Drawing "TFT Live board") -and [Native]::IsWindowVisible($overlay) }
 
-    [Native]::Drag(400, 110, 450, 150)
-    Expect "the window remembers its place" { (Get-Content (Join-Path $beside "tft-live-ustawienia.json") -Raw | ConvertFrom-Json).place -join "," -eq "380,100" }
+    Move-Panel -50 40
+    Expect "the window remembers its place" { param($s) (Get-Content (Join-Path $beside "tft-live-settings.json") -Raw | ConvertFrom-Json).place -join "," -eq ($s.panel.place -join ",") -and $s.panel.place[0] -eq $before[0] - 50 }
 
     Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
     Expect "the match ended" { param($s) -not $s.playing }
@@ -341,12 +433,12 @@ try {
     "Memory: {0:N0} MB private, {1:N0} MB working set" -f ($process.PrivateMemorySize64 / 1MB), ($process.WorkingSet64 / 1MB)
     if ($process.HasExited) { $failed += "the program closed by itself" }
     Close-Program "after the match"
-    Copy-Item (Join-Path (Split-Path $Exe) "tft-live-raport.txt") $Out
+    Copy-Item (Join-Path (Split-Path $Exe) "tft-live-report.txt") $Out
     # In the middle of a match, right after reading the screen.
     Write-Log $started
     foreach ($time in 1..5) {
         $process = Start-Process $Exe -PassThru
-        $gold.Text = "$(60 + $time)"
+        Set-Gold "$(60 + $time)"
         Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time }
         Close-Program "during a match, $time"
     }

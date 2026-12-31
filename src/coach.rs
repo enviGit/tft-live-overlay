@@ -2,12 +2,16 @@
 //! likely it works, which comps fit what the player has, and the hands of
 //! Twisted Fate. Plain rules, like `advice`.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 use crate::{
     advice::{Hand, copies_for},
     client::{Player, Unit},
     guide::{Comp, Guide},
+    lang::local,
     names::{Names, embedded, texts},
     odds::{Question, chance},
     screen::{Card, Shop},
@@ -35,6 +39,7 @@ pub struct Facts<'a> {
     pub shop: &'a Shop,
     /// Unknown until the bench was read.
     pub items: Option<&'a Held>,
+    pub placed: &'a Placed,
     pub level: Option<u8>,
     pub xp: Option<u32>,
     pub gold: Option<u32>,
@@ -47,6 +52,8 @@ pub struct Build {
     pub champion: usize,
     /// It is finished and only has to be put on.
     pub ready: bool,
+    /// Not the best one, but one that works as well.
+    pub instead: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -97,6 +104,122 @@ fn plain<'a>(id: &'a str, names: &Names) -> &'a str {
     }
 }
 
+fn is_part(id: &str) -> bool {
+    id.starts_with("DA_Component_")
+}
+
+/// Items that do the same to the enemy. It works once, however many of them
+/// there are.
+const EFFECTS: [&[&str]; 3] = [
+    // Burn and wound.
+    &["DA_Morellonomicon", "DA_RedBuff", "DA_SunfireCape"],
+    // Less armor.
+    &["DA_LastWhisper", "DA_Evenshroud"],
+    // Less magic resist.
+    &["DA_IonicSpark", "DA_VoidStaff"],
+];
+
+fn effect(id: &str) -> Option<usize> {
+    EFFECTS.iter().position(|items| items.contains(&id))
+}
+
+/// Good items for a champion besides those that the comp gives it: first the
+/// ones that its guide names, then those that suit the champion in general.
+pub fn replacements(names: &Names, comp: Option<&Comp>, champion: usize) -> Vec<String> {
+    let kit = |comp: &Comp| {
+        let spots = comp.board.iter().filter(|spot| spot.champion == champion);
+        let best: Vec<String> = spots.flat_map(|spot| spot.items.clone()).collect();
+        let others = comp.other.iter().filter(|kit| kit.champion == champion);
+        let others: Vec<String> = others.flat_map(|kit| kit.items.clone()).collect();
+        (best, others)
+    };
+    let (best, named) = comp.map(kit).unwrap_or_default();
+    let best: Vec<&str> = best.iter().map(|id| plain(id, names)).collect();
+    let mut found: Vec<String> = Vec::new();
+    for id in named.iter().chain(&names.champions[champion].good) {
+        let id = plain(id, names);
+        let new = !best.contains(&id) && !found.iter().any(|one| one == id);
+        if new && names.recipes.contains_key(id) {
+            found.push(id.to_owned());
+        }
+    }
+    found
+}
+
+/// Items that went from the bench to champions after the last fight began. The
+/// client writes the board down only when the next one starts.
+#[derive(Default)]
+pub struct Placed {
+    /// Components that wait for a second one.
+    parts: Vec<(String, Instant)>,
+    /// Finished items, with their components when those were seen to go.
+    finished: Vec<(String, Option<[String; 2]>, Instant)>,
+}
+
+/// An item that is back so soon was only moved around.
+const MOVED: Duration = Duration::from_secs(4);
+
+impl Placed {
+    /// Compares the bench with how it was before.
+    pub fn see(&mut self, before: &Held, now: &Held, names: &Names, time: Instant) {
+        let count = |held: &Held, id: &str| held.get(id).copied().unwrap_or(0);
+        for id in now.keys() {
+            for _ in count(before, id)..count(now, id) {
+                self.back(id, time);
+            }
+        }
+        for id in before.keys() {
+            for _ in count(now, id)..count(before, id) {
+                self.gone(id, names, time);
+            }
+        }
+    }
+
+    /// Two components in a row become an item, as they went to one champion.
+    fn gone(&mut self, id: &str, names: &Names, time: Instant) {
+        if !is_part(id) {
+            self.finished.push((id.to_owned(), None, time));
+            return;
+        }
+        let Some((first, _)) = self.parts.last() else {
+            self.parts.push((id.to_owned(), time));
+            return;
+        };
+        let pair = |recipe: &[String; 2]| {
+            let [a, b] = recipe;
+            (a == first && b == id) || (a == id && b == first)
+        };
+        let item = names.recipes.iter().find(|(_, recipe)| pair(recipe));
+        match item {
+            Some((item, _)) => {
+                let parts = [first.clone(), id.to_owned()];
+                self.finished.push((item.clone(), Some(parts), time));
+                self.parts.pop();
+            }
+            None => self.parts.push((id.to_owned(), time)),
+        }
+    }
+
+    fn back(&mut self, id: &str, time: Instant) {
+        let recent = |since: &Instant| time.duration_since(*since) < MOVED;
+        let part = |(part, since): &(String, Instant)| part == id && recent(since);
+        if let Some(at) = self.parts.iter().rposition(part) {
+            self.parts.remove(at);
+            return;
+        }
+        let item = self.finished.iter().rposition(|(item, parts, since)| {
+            let from = parts.as_ref().is_some_and(|parts| parts.iter().any(|one| one == id));
+            recent(since) && (item == id || from)
+        });
+        let Some(at) = item else { return };
+        let (item, parts, since) = self.finished.remove(at);
+        if let Some([first, second]) = parts.filter(|_| item != id) {
+            let other = if first == id { second } else { first };
+            self.parts.push((other, since));
+        }
+    }
+}
+
 /// Takes one out of the counted things.
 fn take(from: &mut BTreeMap<&str, u8>, id: &str) -> bool {
     match from.get_mut(id) {
@@ -106,6 +229,35 @@ fn take(from: &mut BTreeMap<&str, u8>, id: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Takes two components out of one place.
+fn take_two(from: &mut BTreeMap<&str, u8>, first: &str, second: &str) -> bool {
+    if !take(from, first) {
+        return false;
+    }
+    if take(from, second) {
+        return true;
+    }
+    if let Some(count) = from.get_mut(first) {
+        *count += 1;
+    }
+    false
+}
+
+/// Takes one component out of each of two places.
+fn take_both(
+    from: &mut BTreeMap<&str, u8>,
+    other: &mut BTreeMap<&str, u8>,
+    first: &str,
+    second: &str,
+) -> bool {
+    for (one, two) in [(first, second), (second, first)] {
+        if other.get(two).is_some_and(|count| *count > 0) && take(from, one) {
+            return take(other, two);
+        }
+    }
+    false
 }
 
 impl Facts<'_> {
@@ -144,65 +296,137 @@ impl Facts<'_> {
     pub fn items(&self, comp: Option<&Comp>) -> Items {
         // An item may wait on another champion until the right one is there.
         let mut worn: BTreeMap<&str, u8> = BTreeMap::new();
+        // Components that a champion holds alone, and the ones among them that
+        // were given to somebody after the last look at the board.
+        let (mut single, mut fresh) = (BTreeMap::new(), BTreeMap::new());
         for id in self.units.iter().flat_map(|unit| &unit.items) {
-            *worn.entry(plain(id, self.names)).or_default() += 1;
+            let to = if is_part(id) { &mut single } else { &mut worn };
+            *to.entry(plain(id, self.names)).or_default() += 1;
+        }
+        for (item, ..) in &self.placed.finished {
+            *worn.entry(plain(item, self.names)).or_default() += 1;
+        }
+        for (part, _) in &self.placed.parts {
+            *fresh.entry(&**part).or_default() += 1;
         }
         let mut held: BTreeMap<&str, u8> = BTreeMap::new();
         for (id, count) in self.items.into_iter().flatten() {
             *held.entry(plain(id, self.names)).or_default() += count;
         }
+        let mut effects: Vec<usize> = worn.keys().filter_map(|id| effect(id)).collect();
+
         let mut found = Items::default();
-        let mut missing: Vec<[&str; 2]> = Vec::new();
+        let mut missing: Vec<(&[String; 2], usize)> = Vec::new();
         let wanted = self.wanted(comp);
+        let recipes = &self.names.recipes;
         for (item, champion) in &wanted {
             let id = plain(item, self.names);
             if take(&mut worn, id) {
                 found.covered += 1;
                 continue;
             }
-            let recipe = self.names.recipes.get(id);
-            let ready = take(&mut held, id);
-            let built = !ready
-                && recipe.is_some_and(|[first, second]| {
-                    let mut rest = held.clone();
-                    let both = take(&mut rest, first) && take(&mut rest, second);
-                    if both {
-                        held = rest;
-                    }
-                    both
-                });
-            if ready || built {
+            let build = |item: &str, ready, instead| Build {
+                item: item.to_owned(),
+                champion: *champion,
+                ready,
+                instead,
+            };
+            if take(&mut held, id) {
                 found.covered += 1;
-                found.builds.push(Build {
-                    item: item.clone(),
-                    champion: *champion,
-                    ready,
-                });
-            } else if let Some([first, second]) = recipe {
-                missing.push([first, second]);
+                effects.extend(effect(id));
+                found.builds.push(build(item, true, false));
+                continue;
             }
+            // Somebody has this effect already, and a second one adds nothing.
+            let useless = |id: &str| effect(id).is_some_and(|one| effects.contains(&one));
+            let other = if useless(id) {
+                let mut others = replacements(self.names, comp, *champion).into_iter();
+                let Some(other) = others.find(|id| !useless(id)) else {
+                    continue;
+                };
+                if take(&mut worn, &other) {
+                    found.covered += 1;
+                    continue;
+                }
+                Some(other)
+            } else {
+                None
+            };
+            let (id, instead) = (other.as_deref().unwrap_or(id), other.is_some());
+            let Some((id, recipe)) = recipes.get_key_value(id) else {
+                continue;
+            };
+            let [first, second] = recipe;
+            // Finished just now on a champion that had one half of it.
+            if take_both(&mut fresh, &mut single, first, second) {
+                found.covered += 1;
+                effects.extend(effect(id));
+                continue;
+            }
+            let parts = take_two(&mut held, first, second)
+                || take_both(&mut held, &mut fresh, first, second)
+                || take_both(&mut held, &mut single, first, second);
+            if parts {
+                found.covered += 1;
+                effects.extend(effect(id));
+                found.builds.push(build(id, false, instead));
+            } else {
+                missing.push((recipe, *champion));
+            }
+        }
+        // Nothing of the best fits together: a good one may.
+        if found.builds.is_empty() {
+            found.builds.extend(self.instead(comp, &missing, &held, &effects));
         }
         found.builds.truncate(BUILDS);
         // One that finishes something at once goes first.
-        let left = |id: &str| held.get(id).is_some_and(|count| *count > 0);
+        let left = |id: &str| {
+            let has = |from: &BTreeMap<&str, u8>| from.get(id).is_some_and(|count| *count > 0);
+            has(&held) || has(&fresh) || has(&single)
+        };
         let mut next: Vec<&str> = Vec::new();
-        for [first, second] in &missing {
+        for ([first, second], _) in &missing {
             match (left(first), left(second)) {
                 (true, false) => next.push(second),
                 (false, true) => next.push(first),
                 _ => {}
             }
         }
+        let needed = |id: &&String| missing.iter().any(|(recipe, _)| recipe.contains(id));
         let carousel = comp.into_iter().flat_map(|comp| &comp.carousel);
-        next.extend(carousel.map(String::as_str));
-        next.extend(missing.iter().flatten().copied());
+        next.extend(carousel.filter(needed).map(String::as_str));
+        next.extend(missing.iter().flat_map(|(recipe, _)| *recipe).map(|id| &**id));
         for id in next {
-            let part = id.starts_with("DA_Component_");
-            if part && found.next.len() < COMPONENTS && !found.next.iter().any(|one| one == id) {
+            if found.next.len() < COMPONENTS && !found.next.iter().any(|one| one == id) {
                 found.next.push(id.to_owned());
             }
         }
         found
+    }
+
+    /// A good item that the components on the bench make for a champion that
+    /// still lacks one.
+    fn instead(
+        &self,
+        comp: Option<&Comp>,
+        missing: &[(&[String; 2], usize)],
+        held: &BTreeMap<&str, u8>,
+        effects: &[usize],
+    ) -> Option<Build> {
+        missing.iter().find_map(|(_, champion)| {
+            let others = replacements(self.names, comp, *champion).into_iter();
+            let mut others = others.filter(|id| {
+                let [first, second] = &self.names.recipes[id];
+                let useless = effect(id).is_some_and(|one| effects.contains(&one));
+                !useless && take_two(&mut held.clone(), first, second)
+            });
+            Some(Build {
+                item: others.next()?,
+                champion: *champion,
+                ready: false,
+                instead: true,
+            })
+        })
     }
 
     /// Copies of a champion, or of all champions of a price, that somebody has.
@@ -379,7 +603,7 @@ impl Fate {
     pub fn embedded(names: &Names) -> Self {
         let data = &embedded()["fate"];
         let cards = data["cards"].as_object().into_iter().flatten();
-        let hands = data["hands"].as_object().into_iter().flatten();
+        let hands = local(&data["hands"]).as_object().into_iter().flatten();
         let places = |ids| {
             let ids = texts(ids).into_iter();
             ids.filter_map(|id| names.by_id(&id)).collect()
@@ -466,6 +690,7 @@ mod tests {
         units: Vec<Unit>,
         others: Vec<Player>,
         items: Held,
+        placed: Placed,
         shop: Shop,
         level: u8,
         gold: u32,
@@ -481,6 +706,7 @@ mod tests {
                 units: Vec::new(),
                 others: Vec::new(),
                 items: Held::new(),
+                placed: Placed::default(),
                 shop: Shop::default(),
                 level: 6,
                 gold: 70,
@@ -496,6 +722,7 @@ mod tests {
                 others: &self.others,
                 shop: &self.shop,
                 items: Some(&self.items),
+                placed: &self.placed,
                 level: Some(self.level),
                 xp: Some(0),
                 gold: Some(self.gold),
@@ -552,6 +779,7 @@ mod tests {
             item: item.into(),
             champion: carry,
             ready,
+            instead: false,
         };
         let found = game.facts().items(Some(&comp));
         assert_eq!(found.builds, [build(DEATHBLADE, false)]);
@@ -569,6 +797,117 @@ mod tests {
         let [first, second] = game.names.recipes["DA_HandOfJustice"].clone();
         game.hold(&[&first]);
         assert_eq!(game.facts().items(Some(&comp)).next[0], second);
+    }
+
+    /// The case from the first match: all three items of the carry are built,
+    /// but the file with the board comes only when the fight starts.
+    #[test]
+    fn items_count_as_soon_as_they_leave_the_bench() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll2");
+        let carry = comp.carry.unwrap();
+        let kit = comp.board.iter().find(|spot| spot.champion == carry).unwrap();
+        let time = Instant::now();
+        let mut bench = Held::new();
+        for item in &kit.items {
+            for part in &game.names.recipes[plain(item, &game.names)] {
+                let before = bench.clone();
+                *bench.entry(part.clone()).or_default() += 1;
+                game.placed.see(&before, &bench, &game.names, time);
+                game.placed.see(&bench, &before, &game.names, time);
+                bench = before;
+            }
+        }
+        let found = game.facts().items(Some(&comp));
+        assert_eq!(found.covered, kit.items.len());
+        assert!(found.builds.is_empty());
+        // Now the others are next, with what they really need.
+        let open: Vec<&String> = comp
+            .board
+            .iter()
+            .filter(|spot| spot.champion != carry)
+            .flat_map(|spot| &spot.items)
+            .filter_map(|item| game.names.recipes.get(plain(item, &game.names)))
+            .flatten()
+            .collect();
+        assert!(found.next.iter().all(|id| open.contains(&id)));
+    }
+
+    #[test]
+    fn an_item_that_comes_back_was_only_moved() {
+        let names = Names::embedded();
+        let mut placed = Placed::default();
+        let time = Instant::now();
+        let [first, second] = names.recipes[DEATHBLADE].clone();
+        let held = |parts: &[&String]| {
+            let mut held = Held::new();
+            for part in parts {
+                *held.entry((*part).clone()).or_default() += 1;
+            }
+            held
+        };
+        let (both, one, none) = (held(&[&first, &second]), held(&[&second]), Held::new());
+        placed.see(&both, &one, &names, time);
+        assert_eq!((placed.parts.len(), placed.finished.len()), (1, 0));
+        placed.see(&one, &none, &names, time);
+        assert_eq!(placed.finished[0].0, DEATHBLADE);
+        // The second one goes back, then the first one as well.
+        placed.see(&none, &one, &names, time);
+        assert_eq!((placed.parts.len(), placed.finished.len()), (1, 0));
+        placed.see(&one, &both, &names, time);
+        assert!(placed.parts.is_empty());
+        // Much later it is a new component.
+        placed.see(&both, &one, &names, time);
+        placed.see(&one, &both, &names, time + MOVED);
+        assert_eq!(placed.parts.len(), 1);
+    }
+
+    #[test]
+    fn the_same_effect_is_not_built_twice() {
+        let mut game = Game::new();
+        let ahri = game.names.by_id("DA_19_Ahri").unwrap();
+        let mut comp = game.comp("reroll2");
+        comp.board.truncate(1);
+        comp.board[0].champion = ahri;
+        comp.board[0].items = vec!["DA_Morellonomicon".into()];
+        comp.carry = Some(ahri);
+        let [first, second] = game.names.recipes["DA_Morellonomicon"].clone();
+        game.hold(&[&first, &second]);
+        let found = game.facts().items(Some(&comp));
+        assert_eq!(found.builds[0].item, "DA_Morellonomicon");
+        // Somebody burns already.
+        game.field(0, 1, &["DA_RedBuff"]);
+        let found = game.facts().items(Some(&comp));
+        assert!(found.builds.iter().all(|one| one.item != "DA_Morellonomicon"));
+        let other = replacements(&game.names, Some(&comp), ahri);
+        let other = other.iter().find(|id| effect(id) != Some(0)).unwrap();
+        let parts = &game.names.recipes[other];
+        if found.builds.is_empty() {
+            assert!(found.next.iter().all(|id| parts.contains(id)));
+        } else {
+            assert!(found.builds[0].instead);
+        }
+        // One that is finished is still worth wearing.
+        game.items.clear();
+        game.hold(&["DA_Morellonomicon"]);
+        assert!(game.facts().items(Some(&comp)).builds[0].ready);
+    }
+
+    #[test]
+    fn a_good_item_fills_in_for_the_best() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll2");
+        let carry = comp.carry.unwrap();
+        let others = replacements(&game.names, Some(&comp), carry);
+        assert!(!others.is_empty());
+        let [first, second] = game.names.recipes[&others[0]].clone();
+        game.hold(&[&first, &second]);
+        let found = game.facts().items(Some(&comp));
+        let [one] = &found.builds[..] else {
+            panic!("one item")
+        };
+        // The same components may make one of the best items as well.
+        assert!(one.instead || comp.board.iter().any(|spot| spot.items.contains(&one.item)));
     }
 
     #[test]

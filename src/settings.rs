@@ -3,6 +3,10 @@
 use std::{fs, path::PathBuf};
 
 use serde_json::{Value, json};
+use windows::{
+    Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW},
+    core::BOOL,
+};
 
 use crate::names::texts;
 
@@ -10,6 +14,23 @@ use crate::names::texts;
 pub fn beside(name: &str) -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.with_file_name(name))
 }
+
+/// Everything that is simply on or off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Switch {
+    Plan,
+    Advice,
+    Augments,
+    Rivals,
+    Transparency,
+    Animations,
+    Transitions,
+    Shots,
+    Readings,
+}
+
+/// Sizes of the panel.
+pub const SCALES: [f32; 3] = [0.88, 1.0, 1.16];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -30,6 +51,20 @@ pub struct Settings {
     /// The overlay shows up on screenshots. It then hides from itself what is
     /// behind the window.
     pub shots: bool,
+    /// The game shines through the panel.
+    pub transparency: bool,
+    /// Switches and buttons move.
+    pub animations: bool,
+    /// Screens glide from one to the next.
+    pub transitions: bool,
+    /// Polish instead of English.
+    pub polish: bool,
+    /// Place in `SCALES`.
+    pub size: usize,
+    /// Only a narrow bar with the most important numbers.
+    pub small: bool,
+    /// Every rival with the chance to win, not only the average.
+    pub every_rival: bool,
     /// Where the window was dragged to.
     pub place: Option<[i32; 2]>,
 }
@@ -45,22 +80,66 @@ impl Default for Settings {
             augments: true,
             readings: false,
             shots: false,
+            transparency: true,
+            animations: true,
+            transitions: true,
+            polish: false,
+            size: 1,
+            small: false,
+            every_rival: false,
             place: None,
         }
     }
 }
 
-const FILE: &str = "tft-live-ustawienia.json";
+/// Whether Windows itself animates its windows.
+fn windows_animates() -> bool {
+    let mut on = BOOL::from(true);
+    let answer = Some((&raw mut on).cast());
+    // SAFETY: `on` outlives the call, which writes a BOOL.
+    let asked = unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, answer, Default::default())
+    };
+    asked.is_err() || on.as_bool()
+}
+
+const FILE: &str = "tft-live-settings.json";
+/// The name that the first versions used.
+const OLD_FILE: &str = "tft-live-ustawienia.json";
 
 impl Settings {
     pub fn load() -> Self {
-        let text = beside(FILE).and_then(|path| fs::read(path).ok());
+        let read = |name| fs::read(beside(name)?).ok();
+        let text = read(FILE).or_else(|| read(OLD_FILE));
         let data = text.and_then(|text| serde_json::from_slice(&text).ok());
-        Self::parse(&data.unwrap_or_default())
+        let animates = windows_animates();
+        let default = Self {
+            animations: animates,
+            transitions: animates,
+            ..Self::default()
+        };
+        Self::parse(&data.unwrap_or_default(), &default)
     }
 
-    fn parse(data: &Value) -> Self {
-        let default = Self::default();
+    pub fn switch(&mut self, which: Switch) -> &mut bool {
+        match which {
+            Switch::Plan => &mut self.plan,
+            Switch::Advice => &mut self.advice,
+            Switch::Augments => &mut self.augments,
+            Switch::Rivals => &mut self.rivals,
+            Switch::Transparency => &mut self.transparency,
+            Switch::Animations => &mut self.animations,
+            Switch::Transitions => &mut self.transitions,
+            Switch::Shots => &mut self.shots,
+            Switch::Readings => &mut self.readings,
+        }
+    }
+
+    pub fn scale(&self) -> f32 {
+        SCALES[self.size.min(SCALES.len() - 1)]
+    }
+
+    fn parse(data: &Value, default: &Self) -> Self {
         let switch = |key: &str, default: bool| data[key].as_bool().unwrap_or(default);
         let place = |axis: usize| i32::try_from(data["place"][axis].as_i64()?).ok();
         Self {
@@ -72,6 +151,13 @@ impl Settings {
             augments: switch("augments", default.augments),
             readings: switch("readings", default.readings),
             shots: switch("shots", default.shots),
+            transparency: switch("transparency", default.transparency),
+            animations: switch("animations", default.animations),
+            transitions: switch("transitions", default.transitions),
+            polish: switch("polish", default.polish),
+            size: data["size"].as_u64().map_or(default.size, |size| size as usize),
+            small: switch("small", default.small),
+            every_rival: switch("every_rival", default.every_rival),
             place: place(0).zip(place(1)).map(<[i32; 2]>::from),
         }
     }
@@ -86,6 +172,13 @@ impl Settings {
             "augments": self.augments,
             "readings": self.readings,
             "shots": self.shots,
+            "transparency": self.transparency,
+            "animations": self.animations,
+            "transitions": self.transitions,
+            "polish": self.polish,
+            "size": self.size,
+            "small": self.small,
+            "every_rival": self.every_rival,
             "place": self.place,
         })
     }
@@ -108,10 +201,20 @@ mod tests {
             asked: vec!["DA_Pyke19".into()],
             rivals: false,
             shots: true,
+            transitions: false,
+            polish: true,
+            size: 2,
+            small: true,
             place: Some([-1200, 40]),
             ..Settings::default()
         };
-        assert_eq!(Settings::parse(&chosen.data()), chosen);
-        assert_eq!(Settings::parse(&json!({ "plan": 3 })), Settings::default());
+        let default = Settings::default();
+        assert_eq!(Settings::parse(&chosen.data(), &default), chosen);
+        assert_eq!(Settings::parse(&json!({ "plan": 3 }), &default), default);
+        let odd = Settings::parse(&json!({ "size": 9 }), &default);
+        assert_eq!(odd.scale(), SCALES[2]);
+        let mut settings = default;
+        *settings.switch(Switch::Animations) ^= true;
+        assert!(!settings.animations);
     }
 }

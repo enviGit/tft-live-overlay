@@ -1,23 +1,15 @@
 //! Drawings on top of the game: where the champions of the plan go, which cards
-//! of the shop are worth buying, and the grades of the augments on offer. Each picture is painted only when what
-//! it shows has changed, into a window that lets every click through. The hexes
-//! come from `tft-lite-overlay`, measured on recorded games.
+//! of the shop are worth buying, and the grades of the augments on offer. Each
+//! picture is painted only when what it shows has changed, into a window that
+//! lets every click through. The hexes come from `tft-lite-overlay`, measured
+//! on recorded games.
 
-use std::{
-    ffi::c_void,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, POINT, RECT, SIZE},
-        Graphics::Gdi::{
-            AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-            BLENDFUNCTION, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
-            DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, FW_SEMIBOLD, GdiFlush,
-            GetTextExtentPoint32W, HBITMAP, HDC, HGDIOBJ, OUT_DEFAULT_PRECIS, SelectObject,
-            SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
-        },
+        Foundation::{COLORREF, HWND, POINT, RECT},
+        Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION},
         UI::WindowsAndMessaging::{
             CreateWindowExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
             SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED,
@@ -28,7 +20,10 @@ use windows::{
 };
 
 use crate::{
+    lang::tr,
+    paint::{Align, Font, Op, Rect, Surface, picture, rgb, with_icons},
     screen::{CARD_WIDTH, CARDS, FIRST_CARD, keep_out},
+    ui,
     web::{ICON, Icons},
 };
 
@@ -52,21 +47,23 @@ const TAG_HEIGHT: f32 = 0.022;
 /// Middles of the three augment cards, and the free place under them.
 const OFFER: [f32; 3] = [0.2757, 0.5, 0.7236];
 const GRADES_AT: f32 = 0.769;
-const GRADE_HEIGHT: f32 = 0.030;
+const GRADE_HEIGHT: f32 = 0.034;
 
 type Color = [u8; 3];
-const DARK: Color = [12, 16, 26];
-const WHITE: Color = [240, 238, 230];
-const GOLD: Color = [242, 193, 78];
+const DARK: Color = [16, 16, 20];
+const GOLD: Color = ui::YELLOW.rgb;
 
 /// How much there is of a champion of the plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
     Missing,
     /// On sale right now.
     InShop,
-    /// Bought: only a small sign stays, so that the champion can be seen.
+    /// Bought: a small sign tells where to put it.
     Held,
+    /// It fought already, so it most likely stands here. Only its items and
+    /// stars are drawn, below its feet.
+    Fielded,
 }
 
 /// One champion of the plan on its hex.
@@ -98,17 +95,8 @@ pub struct Drawing {
     pub units: Vec<Placed>,
     pub tags: Vec<Tag>,
     pub grades: Vec<Tag>,
-}
-
-fn cost_color(cost: u8) -> Color {
-    match cost {
-        1 => [140, 150, 166],
-        2 => [56, 178, 108],
-        3 => [66, 142, 232],
-        4 => [196, 84, 222],
-        5 | 6 => [240, 186, 62],
-        _ => [255, 176, 226],
-    }
+    /// How far the shop is from its usual place, as a part of the width.
+    pub shift: f32,
 }
 
 // ------------------------------------------------------------------- windows
@@ -126,6 +114,7 @@ pub struct Marks {
     units: Vec<Placed>,
     tags: Vec<Tag>,
     grades: Vec<Tag>,
+    shift: f32,
     area: RECT,
     /// For the report.
     pub painted: u32,
@@ -156,6 +145,7 @@ impl Marks {
             units,
             tags,
             grades,
+            shift,
         } = drawing;
         for layer in [&mut self.board, &mut self.shop, &mut self.offer] {
             layer.keep_out(self.out);
@@ -175,11 +165,11 @@ impl Marks {
         }
         if tags.is_empty() {
             self.shop.hide();
-        } else if !self.shop.visible || tags != self.tags {
+        } else if !self.shop.visible || tags != self.tags || shift != self.shift {
             let start = Instant::now();
-            let canvas = shop_tags(&Screen::new(size(area)), &tags);
+            let canvas = shop_tags(&Screen::new(size(area)), &tags, shift);
             self.shop.put(above, &canvas, area, w!("TFT Live shop"));
-            self.tags = tags;
+            (self.tags, self.shift) = (tags, shift);
             self.count(start);
         }
         if grades.is_empty() {
@@ -187,7 +177,7 @@ impl Marks {
         } else if !self.offer.visible || grades != self.grades {
             let start = Instant::now();
             let screen = Screen::new(size(area));
-            let canvas = tag_row(&screen, &grades, &OFFER, GRADES_AT, GRADE_HEIGHT);
+            let canvas = tag_row(&screen, &grades, &OFFER, [GRADES_AT, GRADE_HEIGHT], grade);
             self.offer
                 .put(above, &canvas, area, w!("TFT Live augments"));
             self.grades = grades;
@@ -216,7 +206,7 @@ impl Marks {
         self.tiles.retain(|(unit, _)| units.contains(unit));
         for unit in units {
             if !self.tiles.iter().any(|(known, _)| known == unit) {
-                let tile = ICONS.with_borrow(|icons| tile(&screen, unit, icons));
+                let tile = with_icons(|icons| tile(&screen, unit, icons));
                 self.tiles.push((unit.clone(), tile));
             }
         }
@@ -228,16 +218,6 @@ impl Marks {
         }
         canvas
     }
-}
-
-thread_local! {
-    /// Icons of the chosen comp.
-    static ICONS: std::cell::RefCell<Icons> = std::cell::RefCell::new(Icons::new());
-}
-
-/// Hands over icons for the next drawings.
-pub fn add_icons(icons: Icons) {
-    ICONS.with_borrow_mut(|known| known.extend(icons));
 }
 
 impl Layer {
@@ -304,19 +284,16 @@ fn size(area: RECT) -> [i32; 2] {
 }
 
 fn upload(window: HWND, canvas: &Canvas, area: RECT) -> bool {
-    let size = SIZE {
-        cx: canvas.width as i32,
-        cy: canvas.height as i32,
-    };
-    let Some(mut bitmap) = Bitmap::new(size) else {
+    let size = [canvas.width as i32, canvas.height as i32];
+    let Some(mut surface) = Surface::new(size) else {
         return false;
     };
-    bitmap.pixels().copy_from_slice(&canvas.pixels);
+    surface.pixels().copy_from_slice(&canvas.pixels);
     let place = POINT {
         x: area.left + canvas.left,
         y: area.top + canvas.top,
     };
-    let source = POINT::default();
+    let (source, size) = (POINT::default(), Surface::raw_size(size));
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,
@@ -330,7 +307,7 @@ fn upload(window: HWND, canvas: &Canvas, area: RECT) -> bool {
             None,
             Some(&place),
             Some(&size),
-            Some(bitmap.dc),
+            Some(surface.dc),
             Some(&source),
             COLORREF(0),
             Some(&blend),
@@ -338,76 +315,6 @@ fn upload(window: HWND, canvas: &Canvas, area: RECT) -> bool {
         )
     }
     .is_ok()
-}
-
-fn bitmap_header(width: i32, height: i32) -> BITMAPINFO {
-    BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height, // negative = top-down
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-/// A picture that GDI can draw into, with its pixels in reach.
-struct Bitmap {
-    dc: HDC,
-    handle: HBITMAP,
-    previous: HGDIOBJ,
-    bits: *mut u8,
-    bytes: usize,
-}
-
-impl Bitmap {
-    fn new(size: SIZE) -> Option<Self> {
-        if size.cx <= 0 || size.cy <= 0 {
-            return None;
-        }
-        let header = bitmap_header(size.cx, size.cy);
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        // SAFETY: `header` and `bits` outlive the calls; released in drop.
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let handle = CreateDIBSection(Some(dc), &header, DIB_RGB_COLORS, &mut bits, None, 0);
-            let Ok(handle) = handle else {
-                let _ = DeleteDC(dc);
-                return None;
-            };
-            Some(Self {
-                dc,
-                handle,
-                previous: SelectObject(dc, handle.into()),
-                bits: bits.cast(),
-                bytes: size.cx as usize * size.cy as usize * 4,
-            })
-        }
-    }
-
-    fn pixels(&mut self) -> &mut [u8] {
-        // SAFETY: the section holds this many bytes until it is deleted, and
-        // GdiFlush makes sure that nothing is still being drawn.
-        unsafe {
-            let _ = GdiFlush();
-            std::slice::from_raw_parts_mut(self.bits, self.bytes)
-        }
-    }
-}
-
-impl Drop for Bitmap {
-    fn drop(&mut self) {
-        // SAFETY: all of them were created in `new`.
-        unsafe {
-            SelectObject(self.dc, self.previous);
-            let _ = DeleteObject(self.handle.into());
-            let _ = DeleteDC(self.dc);
-        }
-    }
 }
 
 // ------------------------------------------------------------------ geometry
@@ -470,44 +377,65 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
     // Hexes near the player look larger.
     let scale = (right - left) / HEX / HEX_WIDTH;
     let mut canvas = Canvas::new([left - 2.0, top - 2.0, right + 2.0, bottom + 2.0]);
-    let color = cost_color(unit.cost);
+    let color = ui::cost_color(unit.cost).rgb;
     let icon = icons.get(&unit.id);
-    if unit.state == State::Held {
-        // Out of the way: a thin line, and at the lower edge who belongs here
-        // with which items.
-        canvas.polygon(&hex, color, 0.8, Some(2.0 * scale));
-        let size = 18.0 * scale;
-        let step = size + 2.0 * scale;
-        let first = x - step * unit.items.len() as f32 / 2.0;
-        let y = y + 27.0 * scale;
-        match icon {
-            Some(icon) => canvas.icon([first, y], size, icon, size / 2.0),
-            None => canvas.disc([first, y], size / 2.0, color),
+    if unit.state >= State::Held {
+        // Out of the way at the lower edge: who belongs here, how many stars
+        // it needs and which items.
+        let size = 19.0 * scale;
+        let y = y + 26.0 * scale;
+        let portrait = unit.state == State::Held;
+        if portrait {
+            canvas.polygon(&hex, color, 0.7, Some(1.6 * scale));
         }
-        for (slot, item) in unit.items.iter().enumerate() {
-            if let Some(icon) = icons.get(item) {
-                canvas.icon(
-                    [first + step * (slot + 1) as f32, y],
-                    size,
-                    icon,
-                    3.0 * scale,
-                );
+        let (icon_step, star_step) = (size + 2.0 * scale, 9.0 * scale);
+        let icon_count = unit.items.len() + usize::from(portrait);
+        let stars = f32::from(unit.stars) * star_step;
+        let mut at = x - (stars + icon_count as f32 * icon_step) / 2.0;
+        for _ in 0..unit.stars {
+            canvas.star([at + star_step / 2.0, y], 5.6 * scale, DARK);
+            canvas.star([at + star_step / 2.0, y], 4.2 * scale, GOLD);
+            at += star_step;
+        }
+        at += icon_step / 2.0;
+        if portrait {
+            match icon {
+                Some(icon) => canvas.icon([at, y], size, icon, size / 2.0),
+                None => canvas.disc([at, y], size / 2.0, color),
             }
+            canvas.ring([at, y], size / 2.0, color, 1.4 * scale);
+            at += icon_step;
+        }
+        for item in &unit.items {
+            if let Some(icon) = icons.get(item) {
+                canvas.icon([at, y], size, icon, 4.5 * scale);
+            }
+            at += icon_step;
         }
         return canvas;
     }
     let (line, width) = match unit.state {
-        State::InShop => (GOLD, 5.0),
-        _ => (color, 3.0),
+        State::InShop => (GOLD, 3.6),
+        _ => (color, 2.2),
     };
-    canvas.polygon(&hex, DARK, 0.62, None);
+    canvas.polygon(&hex, DARK, 0.5, None);
     canvas.polygon(&hex, line, 0.95, Some(width * scale));
     let (center, radius) = ([x, y - 6.0 * scale], 25.0 * scale);
     match icon {
         Some(icon) => canvas.icon(center, radius * 2.0, icon, radius),
         None => {
-            let short: String = unit.name.chars().take(7).collect();
-            canvas.text(center, 0.5, 17.0 * scale, &short, WHITE);
+            // Still on its way from the network.
+            let short: String = unit.name.chars().take(8).collect();
+            let text = Op::Text {
+                at: Rect::new(0.0, 0.0, radius * 3.0, radius),
+                text: short,
+                font: Font::Bold((14.0 * scale).max(8.0) as u16),
+                color: ui::WHITE,
+                align: Align::Center,
+                wrap: false,
+            };
+            let (left, top) = (x - radius * 1.5, center[1] - radius / 2.0);
+            canvas.over(&Canvas::drawn([left, top, radius * 3.0, radius], &[text]));
         }
     }
     canvas.ring(center, radius + scale, color, 2.0 * scale);
@@ -519,44 +447,126 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
             y + 26.0 * scale,
         ];
         if let Some(icon) = icons.get(item) {
-            canvas.icon(at, size, icon, 4.0 * scale);
+            canvas.icon(at, size, icon, 4.5 * scale);
         }
     }
     let middle = (f32::from(unit.stars) - 1.0) / 2.0;
     for star in 0..unit.stars {
         let at = [
-            x + (f32::from(star) - middle) * 11.0 * scale,
-            y - 35.0 * scale,
+            x + (f32::from(star) - middle) * 12.0 * scale,
+            y - 34.0 * scale,
         ];
-        canvas.disc(at, 5.0 * scale, DARK);
-        canvas.disc(at, 3.6 * scale, GOLD);
+        canvas.star(at, 7.4 * scale, DARK);
+        canvas.star(at, 5.6 * scale, GOLD);
     }
     canvas
 }
 
-fn shop_tags(screen: &Screen, tags: &[Tag]) -> Canvas {
-    let middle = |slot: usize| FIRST_CARD + (slot as f32 + 0.5) * CARD_WIDTH;
+fn shop_tags(screen: &Screen, tags: &[Tag], shift: f32) -> Canvas {
+    let middle = |slot: usize| FIRST_CARD + shift + (slot as f32 + 0.5) * CARD_WIDTH;
     let middles: [f32; CARDS] = std::array::from_fn(middle);
-    tag_row(screen, tags, &middles, TAGS_AT, TAG_HEIGHT)
+    tag_row(screen, tags, &middles, [TAGS_AT, TAG_HEIGHT], label)
 }
 
-/// One label for each tag. `middles` are the places of the cards from left to
-/// right, all of them parts of the screen.
-fn tag_row(screen: &Screen, tags: &[Tag], middles: &[f32], at: f32, height: f32) -> Canvas {
+/// One capsule for each tag. `middles` are the places of the cards from left to
+/// right, all of them parts of the screen. `capsule` draws one around a point.
+fn tag_row(
+    screen: &Screen,
+    tags: &[Tag],
+    middles: &[f32],
+    [at, height]: [f32; 2],
+    capsule: fn(&Tag, [f32; 2], f32) -> Vec<Op>,
+) -> Canvas {
     let half = height / 2.0 + 0.001;
     let side = (middles[1] - middles[0]) / 2.0;
-    let [left, top] = screen.at(middles[0] - side, at - half);
+    let [left, top] = screen.at(middles[0] - side, at - half).map(f32::floor);
     let [right, bottom] = screen.at(middles[middles.len() - 1] + side, at + half);
-    let mut canvas = Canvas::new([left, top, right, bottom]);
-    for tag in tags {
-        let Some(middle) = middles.get(tag.slot) else {
-            continue;
-        };
-        let color = if tag.strong { GOLD } else { WHITE };
-        let place = screen.at(*middle, at);
-        canvas.label(place, height * screen.height, &tag.text, color, tag.strong);
+    let ops: Vec<Op> = tags
+        .iter()
+        .filter_map(|tag| {
+            let [x, y] = screen.at(*middles.get(tag.slot)?, at);
+            Some(capsule(tag, [x - left, y - top], height * screen.height))
+        })
+        .flatten()
+        .collect();
+    Canvas::drawn([left, top, right - left, bottom - top], &ops)
+}
+
+fn words(at: Rect, text: &str, size: f32, color: crate::paint::Color) -> Op {
+    Op::Text {
+        at,
+        text: text.to_owned(),
+        font: Font::Bold(size.round() as u16),
+        color,
+        align: Align::Center,
+        wrap: false,
     }
-    canvas
+}
+
+/// Why to buy a card: yellow when it is really worth it.
+fn label(tag: &Tag, [x, y]: [f32; 2], height: f32) -> Vec<Op> {
+    let size = height * 0.56;
+    let [wide, _] = ui::measure(&tag.text, Font::Bold(size.round() as u16), None);
+    let width = wide + height * 0.9;
+    let at = Rect::new(x - width / 2.0, y - height / 2.0, width, height);
+    let (back, front) = if tag.strong {
+        (ui::YELLOW, ui::PANEL)
+    } else {
+        (ui::PANEL.fade(0.88), ui::WHITE)
+    };
+    let radius = height / 2.0;
+    vec![
+        Op::Box {
+            at,
+            radius,
+            color: back,
+        },
+        words(at, &tag.text, size, front),
+    ]
+}
+
+/// The grade of an augment in the colour of its letter. The best one says so.
+fn grade(tag: &Tag, [x, y]: [f32; 2], height: f32) -> Vec<Op> {
+    let size = height * 0.56;
+    let color = ui::tier_color(&tag.text);
+    let chip = height * 1.5;
+    let best = tr("Best pick", "Najlepszy");
+    let more = if tag.strong {
+        let small = Font::Bold((size * 0.78).round() as u16);
+        ui::measure(best, small, None)[0] + height * 0.8
+    } else {
+        0.0
+    };
+    let at = Rect::new(
+        x - (chip + more) / 2.0,
+        y - height / 2.0,
+        chip + more,
+        height,
+    );
+    let radius = height / 2.0;
+    let mut ops = vec![Op::Box {
+        at,
+        radius,
+        color: ui::PANEL.fade(0.92),
+    }];
+    let left = Rect { w: chip, ..at };
+    ops.push(Op::Box {
+        at: left.inset(height * 0.09),
+        radius,
+        color,
+    });
+    ops.push(words(left, &tag.text, size, ui::PANEL));
+    if tag.strong {
+        let right = Rect::new(at.x + chip, at.y, more - height * 0.25, height);
+        ops.push(words(right, best, size * 0.78, ui::WHITE));
+        ops.push(Op::Frame {
+            at,
+            radius,
+            color,
+            line: (height * 0.05).max(1.0),
+        });
+    }
+    ops
 }
 
 /// Premultiplied BGRA, the form that Windows blends over the screen. Shapes
@@ -581,6 +591,20 @@ impl Canvas {
             height,
             pixels: vec![0; width * height * 4],
         }
+    }
+
+    /// A picture of shapes and text, whose corner lies at whole pixels.
+    fn drawn([left, top, width, height]: [f32; 4], ops: &[Op]) -> Self {
+        let mut canvas = Self::new([
+            left.floor(),
+            top.floor(),
+            left.floor() + width,
+            top.floor() + height,
+        ]);
+        if let Some(pixels) = picture([canvas.width, canvas.height], ops) {
+            canvas.pixels = pixels;
+        }
+        canvas
     }
 
     fn blend(&mut self, column: usize, row: usize, color: Color, alpha: f32) {
@@ -650,17 +674,22 @@ impl Canvas {
         });
     }
 
-    fn rounded(
-        &mut self,
-        rect: [f32; 4],
-        radius: f32,
-        color: Color,
-        alpha: f32,
-        line: Option<f32>,
-    ) {
-        self.paint(rect, |x, y| {
-            let away = rounded_distance(rect, radius, x, y);
-            Some((color, cover(outline(away, line)) * alpha))
+    fn star(&mut self, center: [f32; 2], radius: f32, color: Color) {
+        /// Half of the angle between two points.
+        const PART: f32 = std::f32::consts::TAU / 10.0;
+        let inner = radius * 0.5;
+        // One of its ten sides, from a point to the notch beside it.
+        let (across, down) = (inner * PART.cos() - radius, inner * PART.sin());
+        let length = across.hypot(down);
+        self.paint(square(center, radius), |x, y| {
+            let (dx, dy) = (x - center[0], y - center[1]);
+            // All sides look the same, so every point is folded onto one.
+            let angle = dx.atan2(-dy).rem_euclid(2.0 * PART);
+            let angle = angle.min(2.0 * PART - angle);
+            let far = dx.hypot(dy);
+            let (u, v) = (far * angle.cos() - radius, far * angle.sin());
+            let away = (down * u - across * v) / length;
+            Some((color, cover(away)))
         });
     }
 
@@ -690,42 +719,6 @@ impl Canvas {
             let [red, green, blue, alpha] = mixed;
             Some(([red as u8, green as u8, blue as u8], alpha / 255.0 * cover))
         });
-    }
-
-    /// `anchor` is the part of the text left of the given point.
-    fn text(&mut self, at: [f32; 2], anchor: f32, size: f32, text: &str, color: Color) {
-        let Some(mask) = Mask::new(text, size) else {
-            return;
-        };
-        // Whole pixels, or the letters get blurred.
-        let left = (at[0] - mask.width as f32 * anchor).round();
-        let top = (at[1] - mask.height as f32 / 2.0).round();
-        let (right, bottom) = (left + mask.width as f32, top + mask.height as f32);
-        self.paint([left, top, right, bottom], |x, y| {
-            if x < left || y < top || x >= right || y >= bottom {
-                return None;
-            }
-            let (column, row) = ((x - left) as usize, (y - top) as usize);
-            let cover = *mask.cover.get(row * mask.width + column)?;
-            Some((color, f32::from(cover) / 255.0))
-        });
-    }
-
-    /// A dark capsule with a text.
-    fn label(&mut self, center: [f32; 2], height: f32, text: &str, color: Color, framed: bool) {
-        let size = height * 0.6;
-        let Some(mask) = Mask::new(text, size) else {
-            return;
-        };
-        let width = mask.width as f32 + height * 0.64;
-        let (left, top) = (center[0] - width / 2.0, center[1] - height / 2.0);
-        let rect = [left, top, left + width, top + height];
-        let radius = height * 0.3;
-        self.rounded(rect, radius, DARK, 0.9, None);
-        self.text(center, 0.5, size, text, color);
-        if framed {
-            self.rounded(rect, radius, color, 1.0, Some(height * 0.07));
-        }
     }
 
     /// Lays another picture over this one.
@@ -773,63 +766,6 @@ fn rounded_distance([left, top, right, bottom]: [f32; 4], radius: f32, x: f32, y
     let across = (x - (left + right) / 2.0).abs() - (right - left) / 2.0 + radius;
     let down = (y - (top + bottom) / 2.0).abs() - (bottom - top) / 2.0 + radius;
     across.max(0.0).hypot(down.max(0.0)) + across.max(down).min(0.0) - radius
-}
-
-/// A line of text as Windows draws it: how much of each pixel is covered.
-struct Mask {
-    width: usize,
-    height: usize,
-    cover: Vec<u8>,
-}
-
-impl Mask {
-    fn new(text: &str, size: f32) -> Option<Self> {
-        let text: Vec<u16> = text.encode_utf16().collect();
-        // SAFETY: the font is deselected and deleted on every path.
-        unsafe {
-            let font = CreateFontW(
-                -(size.round() as i32).max(1),
-                0,
-                0,
-                0,
-                FW_SEMIBOLD.0 as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                ANTIALIASED_QUALITY,
-                0,
-                w!("Segoe UI"),
-            );
-            let dc = CreateCompatibleDC(None);
-            let previous = SelectObject(dc, font.into());
-            let mut extent = SIZE::default();
-            let measured = GetTextExtentPoint32W(dc, &text, &mut extent).as_bool();
-            SelectObject(dc, previous);
-            let _ = DeleteDC(dc);
-
-            let bitmap = Bitmap::new(extent).filter(|_| measured && !text.is_empty());
-            let mask = bitmap.map(|mut bitmap| {
-                let previous = SelectObject(bitmap.dc, font.into());
-                SetBkMode(bitmap.dc, TRANSPARENT);
-                SetTextColor(bitmap.dc, COLORREF(0x00FF_FFFF));
-                let _ = TextOutW(bitmap.dc, 0, 0, &text);
-                // White on black, so any channel tells the cover.
-                let cover = bitmap.pixels().iter().skip(1).step_by(4).copied();
-                let cover = cover.collect();
-                SelectObject(bitmap.dc, previous);
-                Self {
-                    width: extent.cx as usize,
-                    height: extent.cy as usize,
-                    cover,
-                }
-            });
-            let _ = DeleteObject(font.into());
-            mask
-        }
-    }
 }
 
 #[cfg(test)]
@@ -924,6 +860,14 @@ mod tests {
         let [x, y] = screen.board(x, y);
         assert_eq!(canvas.pixel(x, y), [0; 4]);
         assert_eq!(marks.tiles.len(), 1);
+        // After a fight only stars and items are left, below the feet.
+        let canvas = marks.paint_board(&[unit(3, 6, State::Fielded)]);
+        let painted = canvas.pixels.as_chunks::<4>().0.iter().enumerate();
+        let painted: Vec<f32> = painted
+            .filter(|(_, pixel)| pixel[3] > 0)
+            .map(|(at, _)| canvas.top as f32 + (at / canvas.width) as f32)
+            .collect();
+        assert!(!painted.is_empty() && painted.iter().all(|row| *row > y + 10.0));
         // Nothing is cut off at the edges, not even in the last row.
         for row in 0..4 {
             for corner in screen.hex(row, 0).iter().chain(&screen.hex(row, 6)) {
@@ -961,10 +905,10 @@ mod tests {
     fn tags_leave_the_parts_that_are_read_alone() {
         let tag = |slot, strong| Tag {
             slot,
-            text: "do planu".into(),
+            text: "in plan".into(),
             strong,
         };
-        let canvas = shop_tags(&Screen::new(FULL_HD), &[tag(0, true), tag(4, false)]);
+        let canvas = shop_tags(&Screen::new(FULL_HD), &[tag(0, true), tag(4, false)], 0.0);
         let (top, bottom) = (canvas.top, canvas.top + canvas.height as i32);
         let (above, below) = crate::screen::free_above_shop();
         assert!(top as f32 >= above * 1080.0 && bottom as f32 <= below * 1080.0);
@@ -974,13 +918,35 @@ mod tests {
             (0..canvas.height).any(|row| canvas.pixel(x, (canvas.top + row as i32) as f32)[3] > 0)
         };
         assert!(column(0.0) && !column(2.0) && column(4.0));
+        // The shop of Tocker's Trials lies further to the left.
+        let moved = shop_tags(&Screen::new(FULL_HD), &[tag(0, true)], -0.0188);
+        assert_eq!(canvas.left - moved.left, 36);
     }
 
     #[test]
-    fn text_has_a_shape() {
-        let mask = Mask::new("Ahri żółć", 20.0).unwrap();
-        assert_eq!(mask.cover.len(), mask.width * mask.height);
-        assert!(mask.width > 50 && mask.cover.iter().any(|cover| *cover > 200));
-        assert!(Mask::new("", 20.0).is_none());
+    fn stars_have_points_and_notches() {
+        let mut canvas = Canvas::new([0.0, 0.0, 40.0, 40.0]);
+        canvas.star([20.0, 20.0], 16.0, [255, 0, 0]);
+        assert_eq!(canvas.pixel(20.0, 20.0)[3], 255);
+        // The upper point is there, and the notch at the bottom is free.
+        assert!(canvas.pixel(20.0, 7.0)[3] > 0);
+        assert_eq!(canvas.pixel(20.0, 32.0)[3], 0);
+    }
+
+    #[test]
+    fn the_best_grade_is_wider() {
+        let tag = |strong| Tag {
+            slot: 1,
+            text: "S".into(),
+            strong,
+        };
+        let width = |strong| {
+            let Op::Box { at, .. } = &grade(&tag(strong), [200.0, 20.0], 36.0)[0] else {
+                panic!("the capsule")
+            };
+            assert!((at.x + at.w / 2.0 - 200.0).abs() < 0.01);
+            at.w
+        };
+        assert!(width(true) > width(false) + 30.0);
     }
 }

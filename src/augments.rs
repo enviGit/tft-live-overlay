@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::{
     guide::Comp,
+    lang::is_polish,
     names::{embedded, texts},
     ocr::Line,
 };
@@ -49,12 +50,12 @@ impl Augments {
         let list = data["augments"].as_array().into_iter().flatten();
         let list = list.filter_map(|entry| {
             let name = entry["name"].as_str()?;
-            let local = entry["pl"].as_str();
+            let polish = entry["pl"].as_str();
             Some(Augment {
                 id: entry["id"].as_str()?.to_owned(),
-                name: local.unwrap_or(name).to_owned(),
+                name: polish.filter(|_| is_polish()).unwrap_or(name).to_owned(),
                 aliases: texts(&entry["aliases"]),
-                spellings: [Some(name), local]
+                spellings: [Some(name), polish]
                     .into_iter()
                     .flatten()
                     .map(normalize)

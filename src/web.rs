@@ -37,7 +37,7 @@ use crate::{
 const COMPS: &str = "https://tftacademy.com/api/tierlist/comps";
 const AUGMENTS: &str = "https://tftacademy.com/api/tierlist/augments";
 /// Files of an older shape are downloaded again.
-const SHAPE: u64 = 2;
+const SHAPE: u64 = 3;
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
 /// Comps change with a patch, not during an evening.
 const MAX_AGE_SECS: u64 = 12 * 60 * 60;
@@ -63,7 +63,7 @@ pub struct Web {
 }
 
 fn folder() -> Option<PathBuf> {
-    let folder = beside("tft-live-dane")?;
+    let folder = beside("tft-live-data")?;
     fs::create_dir_all(&folder).ok()?;
     Some(folder)
 }
@@ -85,7 +85,7 @@ impl Web {
 
     /// The comps from the last download, and a new download when they are old.
     pub fn comps(&self, set: u64) -> Vec<Comp> {
-        let kept = self.list("kompozycje.json", set, COMPS, move |answer| {
+        let kept = self.list("comps.json", set, COMPS, move |answer| {
             let names = Names::embedded();
             let comps = academy(answer, set, &names);
             let data = save_comps(&comps, &names);
@@ -96,7 +96,7 @@ impl Web {
 
     /// The same for the grades of augments.
     pub fn augments(&self, set: u64) -> Scores {
-        let kept = self.list("augmenty.json", set, AUGMENTS, move |answer| {
+        let kept = self.list("augments.json", set, AUGMENTS, move |answer| {
             let scores = augments::academy(answer, set);
             (!scores.is_empty()).then(|| (json!(scores), News::Augments(scores)))
         });

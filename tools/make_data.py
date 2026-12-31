@@ -24,28 +24,64 @@ NEEDS = {
     "Tibbers": {"holder": {"names": ["Annie"], "stars": 2, "items": 1}},
 }
 
-# Hands of Twisted Fate: name, what has to be in the shop.
+# Hands of Twisted Fate: name, what has to be in the shop. English, Polish.
 HANDS = {
-    "pair": ("Mniej niż 3 o tym samym koszcie", "Twisted Fate na 3* daje 100 golda"),
-    "three": ("3 o tym samym koszcie", "Np. trzy różne postacie za 4 golda"),
-    "four": ("4 o tym samym koszcie", "Nie muszą być tą samą postacią"),
-    "five": ("5 o tym samym koszcie", "Cały sklep, pierwszy raz w grze"),
-    "five_again": ("5 o tym samym koszcie, kolejny raz", "Każdy następny raz w tej grze"),
-    "fire": ("Fire Started", "Evelynn, Ahri, Kai'Sa i Akali z K/DA naraz"),
-    "royal": ("Royal Flush", "5 różnych z: Ashe, Viego, Qiyana, Wukong, Elise, Baron Nashor, Swain, Mel"),
-    "sevens": ("Lucky 7s", "3 obok siebie z: Baron Nashor, Sona, Smeech, Rakan (mogą się powtarzać)"),
-    "jhins": ("FOUR!", "Dokładnie 4 Jhinów"),
-    "graves": ("Partner in Crime", "Co najmniej 4 Gravesów"),
-    "SilverOrb_Stage12": ("Srebrna, etapy 1-2", ""),
-    "SilverOrb_Stage3+": ("Srebrna, od etapu 3", ""),
-    "BlueOrb_Stage123": ("Niebieska, etapy 1-3", ""),
-    "BlueOrb_Stage4+": ("Niebieska, od etapu 4", ""),
-    "GoldOrb_Stage23": ("Złota, etapy 2-3", ""),
-    "GoldOrb_Stage4+": ("Złota, od etapu 4", ""),
-    "egg": ("Po 11 rundach", ""),
-    "chaos": ("Call To Chaos", "Jedna z tych nagród. Gra nie podaje szans."),
-    "expedition": ("Expedition", "Po oddaniu postaci wartych 33 golda"),
-    "warpath": ("Warpath", "Po zadaniu 80 obrażeń graczom"),
+    "pair": (
+        ("Fewer than 3 of the same cost", "A 3-star Twisted Fate gives 100 gold"),
+        ("Mniej niż 3 o tym samym koszcie", "Twisted Fate na 3* daje 100 golda"),
+    ),
+    "three": (
+        ("3 of the same cost", "Three different 4-costs, for example"),
+        ("3 o tym samym koszcie", "Np. trzy różne postacie za 4 golda"),
+    ),
+    "four": (
+        ("4 of the same cost", "They can be different champions"),
+        ("4 o tym samym koszcie", "Nie muszą być tą samą postacią"),
+    ),
+    "five": (
+        ("5 of the same cost", "The whole shop, for the first time in the game"),
+        ("5 o tym samym koszcie", "Cały sklep, pierwszy raz w grze"),
+    ),
+    "five_again": (
+        ("5 of the same cost, once more", "Every other time in this game"),
+        ("5 o tym samym koszcie, kolejny raz", "Każdy następny raz w tej grze"),
+    ),
+    "fire": (
+        ("Fire Started", "K/DA Evelynn, Ahri, Kai'Sa and Akali at once"),
+        ("Fire Started", "Evelynn, Ahri, Kai'Sa i Akali z K/DA naraz"),
+    ),
+    "royal": (
+        ("Royal Flush", "5 different ones of: Ashe, Viego, Qiyana, Wukong, Elise, Baron Nashor, Swain, Mel"),
+        ("Royal Flush", "5 różnych z: Ashe, Viego, Qiyana, Wukong, Elise, Baron Nashor, Swain, Mel"),
+    ),
+    "sevens": (
+        ("Lucky 7s", "3 next to each other of: Baron Nashor, Sona, Smeech, Rakan (repeats count)"),
+        ("Lucky 7s", "3 obok siebie z: Baron Nashor, Sona, Smeech, Rakan (mogą się powtarzać)"),
+    ),
+    "jhins": (("FOUR!", "Exactly 4 Jhins"), ("FOUR!", "Dokładnie 4 Jhinów")),
+    "graves": (
+        ("Partner in Crime", "At least 4 Graves"),
+        ("Partner in Crime", "Co najmniej 4 Gravesów"),
+    ),
+    "SilverOrb_Stage12": (("Silver, stages 1-2", ""), ("Srebrna, etapy 1-2", "")),
+    "SilverOrb_Stage3+": (("Silver, from stage 3", ""), ("Srebrna, od etapu 3", "")),
+    "BlueOrb_Stage123": (("Blue, stages 1-3", ""), ("Niebieska, etapy 1-3", "")),
+    "BlueOrb_Stage4+": (("Blue, from stage 4", ""), ("Niebieska, od etapu 4", "")),
+    "GoldOrb_Stage23": (("Gold, stages 2-3", ""), ("Złota, etapy 2-3", "")),
+    "GoldOrb_Stage4+": (("Gold, from stage 4", ""), ("Złota, od etapu 4", "")),
+    "egg": (("After 11 rounds", ""), ("Po 11 rundach", "")),
+    "chaos": (
+        ("Call To Chaos", "One of these rewards. The game does not tell the odds."),
+        ("Call To Chaos", "Jedna z tych nagród. Gra nie podaje szans."),
+    ),
+    "expedition": (
+        ("Expedition", "After giving away champions worth 33 gold"),
+        ("Expedition", "Po oddaniu postaci wartych 33 golda"),
+    ),
+    "warpath": (
+        ("Warpath", "After dealing 80 damage to players"),
+        ("Warpath", "Po zadaniu 80 obrażeń graczom"),
+    ),
 }
 # Champions that make the special hands.
 CARDS = {
@@ -55,84 +91,134 @@ CARDS = {
     "jhins": ["Jhin"],
     "graves": ["Graves"],
 }
-# Title, what is counted, how it works.
+# Title, what is counted, how it works. English, Polish.
 SHEETS = {
-    "orbs": ("Kule z łupem", "", "Z kuli losuje się jedna nagroda."),
-    "twistedFate": ("Układy Twisted Fate", "", "Na początku walki liczy się 5 postaci w sklepie, o ile sklep odświeżył się w tej rundzie. Nie trzeba ich kupować."),
-    "trueDamage": ("True Damage", "Bling", "Co 4 rundy możesz wypłacić. Z progu losuje się jedna nagroda, szanse są równe."),
-    "hyperpop": ("Hyperpop", "Hype", "Każdy próg daje swoją nagrodę. Postać lub emblemat bywa losowy."),
-    "eightBit": ("Miss Fortune", "punktów", "Każdy rekord płaci raz, od razu całą nagrodę."),
-    "seraphine": ("Seraphine", "postaci na 3*", "Nagrody za ulepszanie postaci na 3*, gdy Seraphine jest w drużynie."),
-    "goldenEgg": ("Złote jajo", "", "Każda wygrana walka przyspiesza wyklucie o dodatkową rundę."),
-    "augments": ("Augmenty z ukrytą nagrodą", "", ""),
+    "orbs": (
+        ("Loot orbs", "", "An orb gives one of these rewards."),
+        ("Kule z łupem", "", "Z kuli losuje się jedna nagroda."),
+    ),
+    "twistedFate": (
+        ("Twisted Fate hands", "", "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them."),
+        ("Układy Twisted Fate", "", "Na początku walki liczy się 5 postaci w sklepie, o ile sklep odświeżył się w tej rundzie. Nie trzeba ich kupować."),
+    ),
+    "trueDamage": (
+        ("True Damage", "Bling", "You can cash out every 4 rounds. A step gives one of its rewards, all equally likely."),
+        ("True Damage", "Bling", "Co 4 rundy możesz wypłacić. Z progu losuje się jedna nagroda, szanse są równe."),
+    ),
+    "hyperpop": (
+        ("Hyperpop", "Hype", "Every step gives its own reward. The champion or the emblem can be random."),
+        ("Hyperpop", "Hype", "Każdy próg daje swoją nagrodę. Postać lub emblemat bywa losowy."),
+    ),
+    "eightBit": (
+        ("Miss Fortune", "points", "Every high score pays once, all of its reward."),
+        ("Miss Fortune", "punktów", "Każdy rekord płaci raz, od razu całą nagrodę."),
+    ),
+    "seraphine": (
+        ("Seraphine", "champions at 3*", "Rewards for 3-star upgrades while Seraphine is in the team."),
+        ("Seraphine", "postaci na 3*", "Nagrody za ulepszanie postaci na 3*, gdy Seraphine jest w drużynie."),
+    ),
+    "goldenEgg": (
+        ("Golden Egg", "", "Every fight won brings the hatching one more round closer."),
+        ("Złote jajo", "", "Każda wygrana walka przyspiesza wyklucie o dodatkową rundę."),
+    ),
+    "augments": (("Augments with a hidden reward", "", ""), ("Augmenty z ukrytą nagrodą", "", "")),
 }
-SECRETS = [
-    "# Trzy korony", "Załóż koronę, pelerynę i tarczę na jedną postać. Złoto leci bez końca, dopóki ta postać żyje, także poza walką.",
-    "# Iskra w iskrze", "Miej aktywne 10 Ionic Spark i zbuduj item Ionic Spark na każdej z tych postaci. Prezenty od fanów lecą wtedy co sekundę zamiast co 4 sekundy.",
-    "# Rękawice rosną z etapem", "Najlepsza pula itemów z rękawic złodzieja: 0% do etapu 3, 10% w etapie 4, 40% w etapie 5 i 60% w etapie 6.",
-    "# Odblokowany, ale niekupiony", "Odblokowana postać, której nie masz ani jednej kopii, pojawia się w sklepie coraz rzadziej, nawet do 20% zwykłej szansy. Kup jedną, jeśli chcesz ją zbierać.",
-    "# Orkiestra Barona", "Instrumenty Barona Nashora mają własną pulę: bęben 30 sztuk, akordeon 25, wiolonczela 18, trąbka 10, Riff Herald 9.",
-]
+SECRETS = (
+    [
+        "# Three crowns", "Put the crown, the cape and the shield on one champion. Gold keeps coming for as long as it lives, even outside of combat.",
+        "# A spark in a spark", "Have 10 Ionic Spark active and build the item Ionic Spark on each of these champions. Presents from fans then come every second instead of every 4 seconds.",
+        "# Gloves grow with the stage", "The best pool of items from Thief's Gloves: 0% up to stage 3, 10% in stage 4, 40% in stage 5 and 60% in stage 6.",
+        "# Unlocked, but not bought", "An unlocked champion that you have no copy of shows up less and less, down to 20% of the usual chance. Buy one if you want to collect it.",
+        "# The Baron's orchestra", "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.",
+    ],
+    [
+        "# Trzy korony", "Załóż koronę, pelerynę i tarczę na jedną postać. Złoto leci bez końca, dopóki ta postać żyje, także poza walką.",
+        "# Iskra w iskrze", "Miej aktywne 10 Ionic Spark i zbuduj item Ionic Spark na każdej z tych postaci. Prezenty od fanów lecą wtedy co sekundę zamiast co 4 sekundy.",
+        "# Rękawice rosną z etapem", "Najlepsza pula itemów z rękawic złodzieja: 0% do etapu 3, 10% w etapie 4, 40% w etapie 5 i 60% w etapie 6.",
+        "# Odblokowany, ale niekupiony", "Odblokowana postać, której nie masz ani jednej kopii, pojawia się w sklepie coraz rzadziej, nawet do 20% zwykłej szansy. Kup jedną, jeśli chcesz ją zbierać.",
+        "# Orkiestra Barona", "Instrumenty Barona Nashora mają własną pulę: bęben 30 sztuk, akordeon 25, wiolonczela 18, trąbka 10, Riff Herald 9.",
+    ],
+)
 KINDS = {
-    "champion": "losowa postać", "reroll": "darmowy reroll", "component": "losowy komponent",
-    "item": "losowy gotowy item", "emblem": "losowy emblemat", "spatula_or_pan": "łyżka lub patelnia",
-    "artifact": "losowy artefakt", "radiant": "losowy radiant",
-    "tactician": "losowa korona, tarcza lub peleryna", "component_anvil": "kowadło komponentów",
-    "item_anvil": "kowadło gotowych itemów", "all_radiant": "wszystkie itemy zmieniają się w radianty",
-    "artifact_anvil": "kowadło artefaktów",
+    "champion": ("random champion", "losowa postać"),
+    "reroll": ("free reroll", "darmowy reroll"),
+    "component": ("random component", "losowy komponent"),
+    "item": ("random finished item", "losowy gotowy item"),
+    "emblem": ("random emblem", "losowy emblemat"),
+    "spatula_or_pan": ("spatula or frying pan", "łyżka lub patelnia"),
+    "artifact": ("random artifact", "losowy artefakt"),
+    "radiant": ("random radiant item", "losowy radiant"),
+    "tactician": ("random crown, shield or cape", "losowa korona, tarcza lub peleryna"),
+    "component_anvil": ("component anvil", "kowadło komponentów"),
+    "item_anvil": ("finished item anvil", "kowadło gotowych itemów"),
+    "all_radiant": ("all items turn radiant", "wszystkie itemy zmieniają się w radianty"),
+    "artifact_anvil": ("artifact anvil", "kowadło artefaktów"),
 }
+LANGUAGES = ("en", "pl")
 
 
-def loot(drop: dict, names: dict[str, str]) -> str:
+def both(english, polish):
+    """One text when the languages do not differ."""
+    return english if polish in (None, english) else {"en": english, "pl": polish}
+
+
+def loot(drop: dict, names: dict[str, str], language: int) -> str:
     count = drop["count"]
     times = f"{count}x " if count > 1 else ""
     if drop.get("id"):
         return times + names[drop["id"]]
     kind = drop["kind"]
     if kind == "gold":
-        return f"{count} zł"
+        return (f"{count} gold", f"{count} zł")[language]
     if kind == "xp":
         return f"{count} XP"
     if kind == "champion" and drop.get("cost"):
-        return f"{times}losowa postać za {drop['cost']}"
+        cost = drop["cost"]
+        return times + (f"random {cost}-cost", f"losowa postać za {cost}")[language]
     # Some rewards are named instead of having an id.
-    return times + KINDS.get(kind, kind)
+    return times + KINDS[kind][language] if kind in KINDS else times + kind
 
 
-def rewards(step: dict, names: dict[str, str]) -> list[str]:
+def rewards(step: dict, names: dict[str, str], language: int) -> list[str]:
     lines = []
     for option in step["options"]:
-        text = " + ".join(loot(drop, names) for drop in option["loot"])
+        text = " + ".join(loot(drop, names, language) for drop in option["loot"])
         chance = option["chance"]
         lines.append(text if chance == 0 or chance >= 1 else f"{chance * 100:.0f}%: {text}")
     return lines
 
 
-def sheets(source: dict, names: dict[str, str]) -> list[dict]:
+def sheets(source: dict, names: dict[str, str], language: int) -> list[dict]:
     found = []
-    for payout in source["payouts"] + source["rewards"]:
-        title, counter, note = SHEETS[payout["key"]]
+    for key in SHEETS:
+        payout = next(p for p in source["payouts"] + source["rewards"] if p["key"] == key)
+        title, counter, note = SHEETS[key][language]
         lines = [note] if note else []
         for step in payout["steps"]:
             if hand := step.get("hand"):
-                name, needed = HANDS[hand]
+                name, needed = HANDS[hand][language]
                 lines.append(f"# {name}")
                 if needed:
                     lines.append(needed)
             else:
                 lines.append(f"# {step['from']:,} {counter}".replace(",", " "))
-            lines += rewards(step, names)
+            lines += rewards(step, names, language)
         found.append({"title": title, "lines": lines})
-    found.sort(key=lambda sheet: [SHEETS[key][0] for key in SHEETS].index(sheet["title"]))
     shop = source["shop"]
-    pool = ["Wspólna pula dla wszystkich graczy. Na 2* potrzeba 3 kopii, na 3* dziewięciu.", "# Kopie każdej postaci"]
-    pool += [f"Koszt {cost}: {copies}" for cost, copies in enumerate(shop["copies"], 1)]
-    pool.append("# Szanse w sklepie, koszt 1 / 2 / 3 / 4 / 5")
+    pool = [
+        ["All players share one pool. A 2-star takes 3 copies, a 3-star takes nine.", "# Copies of each champion"],
+        ["Wspólna pula dla wszystkich graczy. Na 2* potrzeba 3 kopii, na 3* dziewięciu.", "# Kopie każdej postaci"],
+    ][language]
+    pool += [f"{('Cost', 'Koszt')[language]} {cost}: {copies}" for cost, copies in enumerate(shop["copies"], 1)]
+    pool.append(("# Shop odds, cost 1 / 2 / 3 / 4 / 5", "# Szanse w sklepie, koszt 1 / 2 / 3 / 4 / 5")[language])
     for level, odds in enumerate(shop["odds"], 1):
-        pool.append(f"Poziom {level}: " + " / ".join(f"{part * 100:.0f}" for part in odds))
-    pool.append("Na poziom 11 prowadzi tylko zwój za 4 postacie Gu Feng.")
-    found.append({"title": "Pula postaci i szanse", "lines": pool})
-    found.append({"title": "Sekrety i triki", "lines": SECRETS})
+        pool.append(f"{('Level', 'Poziom')[language]} {level}: " + " / ".join(f"{part * 100:.0f}" for part in odds))
+    pool.append((
+        "Only the scroll for 4 Gu Feng champions leads to level 11.",
+        "Na poziom 11 prowadzi tylko zwój za 4 postacie Gu Feng.",
+    )[language])
+    found.append({"title": ("Champion pool and odds", "Pula postaci i szanse")[language], "lines": pool})
+    found.append({"title": ("Secrets and tricks", "Sekrety i triki")[language], "lines": SECRETS[language]})
     return found
 
 
@@ -162,7 +248,7 @@ def main() -> None:
                         assert name in by_name, f"{c['name']}: no champion {name}"
             old = unlock.get("needs")
             assert old is None or old == needs, f"{c['name']}: {old} is not {needs}"
-            entry["unlock"] = {"text": unlock.get("text_pl") or unlock["text"]}
+            entry["unlock"] = {"text": both(unlock["text"], unlock.get("text_pl"))}
             if "level" in unlock:
                 entry["unlock"]["level"] = unlock["level"]
             if needs:
@@ -194,7 +280,7 @@ def main() -> None:
             "carousel": [items[i] for i in comp.get("carousel", [])],
             "augments": comp.get("augments", []),
             "good_augments": comp.get("good_augments", []),
-            "tips": [note.get("pl") or note["en"] for note in comp.get("notes", [])],
+            "tips": [both(note["en"], note.get("pl")) for note in comp.get("notes", [])],
             "name": comp["name"],
             "tier": comp.get("tier"),
             "tempo": comp.get("tempo"),
@@ -210,10 +296,12 @@ def main() -> None:
             ],
         })
     shop = source["shop"]
-    names = {i["id"]: i.get("name_pl") or i["name"] for i in source["items"]}
-    names |= {c["id"]: c.get("pl", c["name"]) for c in champions}
+    names = [{i["id"]: i["name"] for i in source["items"]}, {i["id"]: i.get("name_pl") or i["name"] for i in source["items"]}]
+    names[0] |= {c["id"]: c["name"] for c in champions}
+    names[1] |= {c["id"]: c.get("pl", c["name"]) for c in champions}
     # Some rewards are known by ids that the item list does not have.
-    names.setdefault("TFT_Consumable_ChampionDuplicator_I", "Mały powielacz postaci")
+    names[0].setdefault("TFT_Consumable_ChampionDuplicator_I", "Lesser Champion Duplicator")
+    names[1].setdefault("TFT_Consumable_ChampionDuplicator_I", "Mały powielacz postaci")
     hands = next(p for p in source["payouts"] if p["key"] == "twistedFate")["steps"]
     out = {
         "set": source["set"],
@@ -223,7 +311,7 @@ def main() -> None:
             name: {"pl": t.get("name_pl") or name, "steps": t.get("thresholds", [])}
             for name, t in traits.items()
         },
-        "items": {i["id"]: i.get("name_pl") or i["name"] for i in source["items"]},
+        "items": {i["id"]: both(i["name"], i.get("name_pl")) for i in source["items"]},
         "recipes": {i["id"]: i["recipe"] for i in source["items"] if i.get("recipe")},
         "augments": [
             {
@@ -240,16 +328,22 @@ def main() -> None:
                 key: [c["id"] for n in names_of for c in by_name[n] if n != "Akali" or "K/DA" in c["traits"]]
                 for key, names_of in CARDS.items()
             },
-            "hands": {s["hand"]: [HANDS[s["hand"]][0], ", ".join(rewards(s, names))] for s in hands},
+            "hands": {
+                name: {
+                    s["hand"]: [HANDS[s["hand"]][at][0], ", ".join(rewards(s, names[at], at))]
+                    for s in hands
+                }
+                for at, name in enumerate(LANGUAGES)
+            },
         },
-        "sheets": sheets(source, names),
+        "sheets": {name: sheets(source, names[at], at) for at, name in enumerate(LANGUAGES)},
         "comps": comps,
         "tempo": {
             plan["id"]: [[s["round"], s["level"]] for s in plan["lines"][0]["steps"]]
             for plan in source["tempo"]
         },
         "plans": {
-            plan["id"]: [line.get("pl") or line["en"] for line in plan["roll"] + plan["reset"]]
+            plan["id"]: [both(line["en"], line.get("pl")) for line in plan["roll"] + plan["reset"]]
             for plan in source["tempo"]
         },
         "odds": shop["odds"],

@@ -8,7 +8,7 @@ use windows::{
     core::HSTRING,
 };
 
-use crate::screen::Image;
+use crate::{lang::tr, screen::Image};
 
 /// Places are fractions of the picture's size.
 #[derive(Clone, Default)]
@@ -34,7 +34,12 @@ impl Ocr {
                 let english = Language::CreateLanguage(&HSTRING::from("en-US"))?;
                 OcrEngine::TryCreateFromLanguage(&english)
             })
-            .map_err(|_| "brak pakietu OCR w Windows (Ustawienia > Czas i język > Język)")?;
+            .map_err(|_| {
+                tr(
+                    "Windows has no text recognition (Settings > Time & language > Language)",
+                    "brak pakietu OCR w Windows (Ustawienia > Czas i język > Język)",
+                )
+            })?;
         let max_side = OcrEngine::MaxImageDimension().map_err(|e| e.message())?;
         Ok(Self { engine, max_side })
     }
