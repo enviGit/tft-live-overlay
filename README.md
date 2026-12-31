@@ -19,7 +19,7 @@ Prototyp tylko pokazuje dane. Nie podpowiada, co kupić.
 3. Ustaw w TFT okno bez ramki i zagraj mecz. Okienko można przeciągnąć myszą, krzyżyk je zamyka.
 4. Po meczu obok programu leży `tft-live-raport.txt`: co i kiedy się zmieniło oraz ile kosztowało CPU. Nie ma w nim nazw ani identyfikatorów graczy.
 
-W sklepie `-` to pusta karta, a `?` to nazwa, której nie dało się odczytać.
+W sklepie `-` to pusta karta. `?` w dowolnym miejscu znaczy, że wartości nie dało się odczytać.
 
 ## Dokumenty
 

@@ -106,8 +106,9 @@ impl std::fmt::Display for Round {
 #[derive(Debug, PartialEq)]
 pub enum Seen {
     Round(Round),
-    Level(u8, Option<u32>),
-    Gold(u32),
+    /// Nothing when it is there but cannot be read: better than an old number.
+    Level(Option<(u8, Option<u32>)>),
+    Gold(Option<u32>),
     Shop(Shop),
 }
 
@@ -230,6 +231,11 @@ impl Watch {
     fn done(&mut self, success: bool) {
         self.misses = if success { 0 } else { self.misses + 1 };
     }
+
+    /// One miss may be an animation that passes by.
+    fn is_lost(&self) -> bool {
+        self.misses > 1
+    }
 }
 
 /// Cells of the picture that differ by more than noise.
@@ -309,14 +315,18 @@ impl Eyes {
             let image = capture(&place(&area, LEVEL), 1, LEVEL_SIDE)?;
             let (level, xp) = read_level(&self.ocr, &image, &names.xp)?;
             watches.level.done(level.is_some());
-            seen.extend(level.map(|level| Seen::Level(level, xp)));
+            if level.is_some() || watches.level.is_lost() {
+                seen.push(Seen::Level(level.map(|level| (level, xp))));
+            }
         }
         if free(GOLD) && watches.gold.is_due(looks(GOLD, 4)?, now) {
             self.reads += 1;
             let image = capture(&place(&area, GOLD), 1, GOLD_SIDE)?;
             let gold = read_gold(&self.ocr, &image)?;
             watches.gold.done(gold.is_some());
-            seen.extend(gold.map(Seen::Gold));
+            if gold.is_some() || watches.gold.is_lost() {
+                seen.push(Seen::Gold(gold));
+            }
         }
         if free(SHOP) && watches.shop.is_due(looks(SHOP_NAMES, 6)?, now) {
             self.reads += 1;
@@ -594,15 +604,25 @@ fn level_and_xp(words: &[&str], needed: &[u32]) -> (Option<u8>, Option<u32>) {
     (level, xp)
 }
 
+/// Scale of the picture and the space between the repeated numbers, in percent
+/// of their height. Windows misses or mistakes some numbers at every one of
+/// them (11 when it is tight, 9 when it is wide), so two have to agree. Chosen
+/// on 0 to 110 in six fonts: none wrong, one of 666 not read.
+const GOLD_TRIES: [(u32, usize); 4] = [(4, 90), (3, 110), (3, 70), (4, 50)];
+
 fn read_gold(ocr: &Ocr, image: &Image) -> Result<Option<u32>, String> {
-    for scale in [3, 4] {
-        let Some(number) = repeat_number(&image.clear_text(WHOLE, scale, 0)) else {
+    let mut found = Vec::new();
+    for (scale, space) in GOLD_TRIES {
+        let Some(number) = repeat_number(&image.clear_text(WHOLE, scale, 0), space) else {
             continue;
         };
         let lines = ocr.read(&number)?;
         let words = lines.iter().flatten().map(|word| &*word.text);
         if let Some(gold) = one_of_three(&words.collect::<String>()) {
-            return Ok(Some(gold));
+            if found.contains(&gold) {
+                return Ok(Some(gold));
+            }
+            found.push(gold);
         }
     }
     Ok(None)
@@ -643,8 +663,9 @@ impl Shape {
 }
 
 /// OCR does not see a single digit, but it does see three of them. The coin in
-/// front and the border around are left out. `image` is dark on white.
-fn repeat_number(image: &Image) -> Option<Image> {
+/// front and the border around are left out. `image` is dark on white, `space`
+/// is in percent of the number's height.
+fn repeat_number(image: &Image, space: usize) -> Option<Image> {
     const TIMES: usize = 3;
     let (width, height) = (image.width as usize, image.height as usize);
     let dark = |at: usize| image.pixels[at * 4] < 145;
@@ -682,10 +703,8 @@ fn repeat_number(image: &Image) -> Option<Image> {
             bottom: rows.max().unwrap_or(0),
             pixels,
         };
-        let inside = shape.left > 0
-            && shape.top > 0
-            && shape.right + 1 < width
-            && shape.bottom + 1 < height;
+        let inside =
+            shape.left > 0 && shape.top > 0 && shape.right + 1 < width && shape.bottom + 1 < height;
         if inside && shape.height() * 10 >= height * 3 {
             shapes.push(shape);
         }
@@ -704,7 +723,7 @@ fn repeat_number(image: &Image) -> Option<Image> {
     let right = digits.iter().map(|digit| digit.right).max()?;
 
     let padding = PADDING as usize;
-    let step = right - left + 1 + 10;
+    let step = right - left + 1 + digits.last()?.height() * space / 100;
     let (full_w, full_h) = (TIMES * step + 2 * padding, height + 2 * padding);
     let mut pixels = vec![255; full_w * full_h * 4];
     for at in digits.iter().flat_map(|digit| &digit.pixels) {
@@ -723,7 +742,13 @@ fn repeat_number(image: &Image) -> Option<Image> {
 
 /// "646464" is 64. Anything that does not repeat was misread.
 fn one_of_three(text: &str) -> Option<u32> {
-    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    let digit = |letter| match letter {
+        'o' | 'O' => Some('0'),
+        'l' | 'I' | '|' => Some('1'),
+        '0'..='9' => Some(letter),
+        _ => None,
+    };
+    let digits: String = text.chars().filter_map(digit).collect();
     let (first, rest) = digits.split_at(digits.len() / 3);
     let same = !first.is_empty() && rest == first.repeat(2);
     same.then(|| first.parse().ok())?
@@ -914,6 +939,8 @@ mod tests {
         assert_eq!(level_and_xp(&["Lvl.", "12"], &xp), (None, None));
         assert_eq!(one_of_three("50 50 50"), Some(50));
         assert_eq!(one_of_three("e 64 64 6"), None);
+        assert_eq!(one_of_three("ooo"), Some(0));
+        assert_eq!(one_of_three("1O1O1O"), Some(10));
         assert_eq!(one_of_three(""), None);
     }
 
@@ -962,14 +989,21 @@ mod tests {
                 height: height as u32,
                 pixels,
             };
-            repeat_number(&image).map(|row| (row.width - 2 * PADDING) / 3 - 10)
+            // The digits are 20 high, so the space is 10.
+            repeat_number(&image, 50).map(|row| (row.width - 2 * PADDING) / 3 - 10)
         };
         let border = (0, 0, 90, 2);
         let coin = (10, 11, 19, 18);
         // A 1 with 7 empty pixels before the 2.
-        assert_eq!(number(&[border, coin, (40, 10, 4, 20), (51, 10, 11, 20)]), Some(22));
+        assert_eq!(
+            number(&[border, coin, (40, 10, 4, 20), (51, 10, 11, 20)]),
+            Some(22)
+        );
         // The coin stays out, however close it is.
-        assert_eq!(number(&[border, (30, 11, 19, 18), (51, 10, 11, 20)]), Some(11));
+        assert_eq!(
+            number(&[border, (30, 11, 19, 18), (51, 10, 11, 20)]),
+            Some(11)
+        );
         // Two digits that touch each other.
         assert_eq!(number(&[border, coin, (40, 10, 27, 20)]), Some(27));
         assert_eq!(number(&[border, coin]), None);

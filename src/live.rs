@@ -191,10 +191,11 @@ impl Engine {
                 for new in seen {
                     match new {
                         Seen::Round(round) => self.live.round = Some(round),
-                        Seen::Gold(gold) => self.live.gold = Some(gold),
+                        Seen::Gold(gold) => self.live.gold = gold,
                         Seen::Shop(shop) => self.live.shop = shop,
-                        Seen::Level(level, xp) => {
-                            (self.live.level, self.live.xp) = (Some(level), xp);
+                        Seen::Level(level) => {
+                            self.live.level = level.map(|(level, _)| level);
+                            self.live.xp = level.and_then(|(_, xp)| xp);
                         }
                     }
                 }
@@ -259,15 +260,13 @@ impl Engine {
         {
             notes.push(format!("runda {round} (ekran)"));
         }
-        if (live.level, live.xp) != (before.level, before.xp)
-            && let Some(level) = live.level
-        {
-            notes.push(format!("poziom {level}, XP {:?} (ekran)", live.xp));
+        let known = |value: Option<u32>| value.map_or("?".into(), |value| value.to_string());
+        if live.playing && (live.level, live.xp) != (before.level, before.xp) {
+            let (level, xp) = (known(live.level.map(u32::from)), known(live.xp));
+            notes.push(format!("poziom {level}, XP {xp} (ekran)"));
         }
-        if live.gold != before.gold
-            && let Some(gold) = live.gold
-        {
-            notes.push(format!("złoto {gold} (ekran)"));
+        if live.playing && live.gold != before.gold {
+            notes.push(format!("złoto {} (ekran)", known(live.gold)));
         }
         if live.shop != before.shop {
             notes.push(format!("sklep: {} (ekran)", self.shop_names().join(", ")));
