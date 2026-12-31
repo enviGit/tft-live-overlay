@@ -183,7 +183,7 @@ impl Augments {
             let have = team.filter(|at| names.champions[**at].traits.contains(wanted));
             have.count()
         };
-        let about = names.traits.keys();
+        let about = names.trait_ids();
         let about: Vec<_> = about.filter(|one| is_about(&augment.id, one)).collect();
         !about.is_empty() && about.into_iter().all(|one| have(one) < 2)
     }

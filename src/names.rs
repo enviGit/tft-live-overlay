@@ -194,6 +194,10 @@ impl Names {
     }
 
     /// The game's own id, such as "DA_19_Ahri".
+    pub fn trait_ids(&self) -> impl Iterator<Item = &String> {
+        self.traits.keys()
+    }
+
     /// What a champion costs in the shop.
     pub fn price(&self, champion: usize) -> u32 {
         self.champions[champion].cost.into()
