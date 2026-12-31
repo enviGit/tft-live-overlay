@@ -1058,7 +1058,10 @@ mod tests {
         game.field("Ekko", 1, 0);
         game.gold = Some(49);
         let now = game.now("Zac");
-        assert!(now.ends_with("Annie does the same as Ekko and brings you to 50 gold"), "{now}");
+        assert!(
+            now.ends_with("Annie does the same as Ekko and brings you to 50 gold"),
+            "{now}"
+        );
         // It has to bring interest.
         game.gold = Some(47);
         assert_eq!(game.now("Zac"), ready());

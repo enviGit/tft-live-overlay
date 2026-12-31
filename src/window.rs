@@ -80,6 +80,8 @@ const WHEEL: f32 = 64.0;
 
 /// The button is down.
 struct Grip {
+    /// The head always moves the window.
+    is_head: bool,
     /// Of the mouse on the screen, and of the window at that moment.
     mouse: [i32; 2],
     window: [i32; 2],
@@ -679,9 +681,11 @@ fn is_pressed() -> bool {
 
 fn button_down(window: HWND, lparam: LPARAM) {
     with_app(|app| {
-        let action = app.panel.action_at(app.point(lparam), Instant::now());
+        let point = app.point(lparam);
+        let action = app.panel.action_at(point, Instant::now());
         app.panel.press(action);
         app.grip = Some(Grip {
+            is_head: point[1] < 50.0,
             mouse: mouse(),
             window: app.shown,
             action,
@@ -706,8 +710,7 @@ fn mouse_moved(window: HWND, lparam: LPARAM) {
         let far = [at[0] - grip.mouse[0], at[1] - grip.mouse[1]];
         if grip.drag == Drag::No && far.iter().any(|side| side.abs() > TREMBLE) {
             // What scrolls is pulled like on a phone, the rest moves the panel.
-            let head = point[1] < 50.0;
-            grip.drag = if app.panel.can_scroll() && !head {
+            grip.drag = if app.panel.can_scroll() && !grip.is_head {
                 Drag::Scroll(grip.mouse[1])
             } else {
                 Drag::Window

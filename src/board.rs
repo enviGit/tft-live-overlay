@@ -217,10 +217,13 @@ impl Facts<'_> {
 
     /// How much a champion with one star may still grow on this level.
     fn hope(&self, unit: &Unit) -> f64 {
-        let odds = self.level.zip(self.champion_of(unit)).and_then(|(level, at)| {
-            let cost = self.names.champions[at].cost;
-            self.guide.odds(level, cost)
-        });
+        let odds = self
+            .level
+            .zip(self.champion_of(unit))
+            .and_then(|(level, at)| {
+                let cost = self.names.champions[at].cost;
+                self.guide.odds(level, cost)
+            });
         let odds = odds.filter(|_| unit.stars <= 1).unwrap_or(0.0);
         1.0 + LUCK * f64::from(odds)
     }
@@ -833,7 +836,7 @@ mod tests {
             why: Gain::Step("Arcanist".into(), 2),
             price: Some(2),
         };
-        assert_eq!(game.facts().swaps(None), [swap.clone()]);
+        assert_eq!(game.facts().swaps(None), std::slice::from_ref(&swap));
         game.gold = 45;
         assert_eq!(game.facts().swaps(None), [swap]);
         let mut other = Game::new();

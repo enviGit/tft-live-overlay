@@ -548,7 +548,9 @@ impl Engine {
                         slot,
                         champion: swap.new,
                         why: Why::Board,
-                        affordable: live.gold.is_some_and(|gold| gold >= spent + price(swap.new)),
+                        affordable: live
+                            .gold
+                            .is_some_and(|gold| gold >= spent + price(swap.new)),
                     });
                 }
             }

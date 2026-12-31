@@ -49,8 +49,8 @@ Riot no permite que otros programas aconsejen según el estado de la partida ni 
 | Esperando al juego | 0,01 % | |
 | Parte tranquila de una partida | 0,6 % | |
 | El oro y la tienda cambian sin parar | 2 % | |
-| Peor caso, toda la pantalla parpadea | 7 % | |
-| Memoria | | 48 MB |
+| Peor caso, toda la pantalla parpadea | 8 % | |
+| Memoria | | 45 MB |
 | Descarga | | 1 MB |
 
 Medido en la prueba automática en una máquina de GitHub, a 1920x1080. El programa mira unas pocas zonas pequeñas de la pantalla y solo lee una cuando ha cambiado. Las animaciones, la transparencia y las transiciones se apagan por separado.
