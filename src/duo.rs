@@ -209,11 +209,7 @@ mod tests {
             items: Vec::new(),
         };
         let mut comp = Comp {
-            board: vec![
-                spot("DA_AkaliKDA19"),
-                spot("DA_Jax19"),
-                spot("DA_19_Ahri"),
-            ],
+            board: vec![spot("DA_AkaliKDA19"), spot("DA_Jax19"), spot("DA_19_Ahri")],
             carry: Some(at("DA_AkaliKDA19")),
             ..Comp::default()
         };

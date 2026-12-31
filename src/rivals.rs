@@ -382,7 +382,9 @@ mod tests {
         ];
         let seen = |players: &[Player], own: u32| {
             let found = threats(players, |_| own, &guide, &names);
-            let found = found.iter().map(|one| (one.champion, one.copies, one.stops));
+            let found = found
+                .iter()
+                .map(|one| (one.champion, one.copies, one.stops));
             found.collect::<Vec<_>>()
         };
         // There are ten of them, and nine are needed.

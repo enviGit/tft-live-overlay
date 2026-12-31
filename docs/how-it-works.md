@@ -1,6 +1,6 @@
 # How it works
 
-As of 2026-12-31, set 19. Since November 2026 TFT has its own client on Unreal Engine 5, which offers no local API.
+As of 2027-01-01, set 19. Since November 2026 TFT has its own client on Unreal Engine 5, which offers no local API.
 
 ## Where the data comes from
 
@@ -13,20 +13,25 @@ As of 2026-12-31, set 19. Since November 2026 TFT has its own client on Unreal E
 | Champions that were sold | gold that comes in, the price at the shop while one is dragged there, the key that sells (chosen in the settings, no other key is looked at) | at once with the key or by dragging, else after 3 seconds |
 | Comps | [BunnyMuffins](https://bunnymuffins.lol/meta/) and [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
 | Grades of augments | [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
+| Comps in Double Up | [DoubleUpBuddy](https://doubleupbuddy.com/builds/) | twice a day at most, or when the player asks |
+| Artifacts and radiant items on each champion | [tactics.tools](https://tactics.tools/units), for the champions of the chosen comp | every three days at most |
+| Players in the lobby, only when switched on | statistics file of the TFT client for the names, public profiles on [tactics.tools](https://tactics.tools/) for the rest | once in a match |
 | New versions | releases of this repository | twice a day at most, or when the player asks |
 | Newest patch | list of versions of Riot's Data Dragon | at the start and with the comps |
 | Icons | [Riot Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | with a patch |
 
-Nothing about the player or the match is sent anywhere or written down.
+Nothing about the player or the match is written down, and nothing is sent anywhere, with one exception: "Who is in the lobby" asks tactics.tools for the public profiles of the other players, so their Riot IDs and the region go there. It is off at first. The own name is never sent, and the profiles are gone when the match ends.
 
 ### Files of the client
 
-Both lie in `%LOCALAPPDATA%\TFT\Saved\Logs\` and are only read.
+The first two lie in `%LOCALAPPDATA%\TFT\Saved\Logs\`. All of them are only read.
 
 - `TFTEoGStats.json` holds HP, place and board of every player: champions, stars, items. It has no bench, positions, gold, level or round. The client writes it when a combat starts, so during planning it shows the board of the last fight.
 - `TFT.log` tells when a match starts and ends, its mode and phases. It also holds sign-in data and chat, so the program picks out the few lines it knows and keeps nothing else.
 
-Riot does not document either file and may change or drop them in any patch. That is the weakest point of this approach.
+- `RiotClientSettings.yaml` of the Riot Client has a line with the region, which the lobby needs. When it is not there, the player chooses the region in the settings.
+
+Riot does not document these files and may change or drop them in any patch. That is the weakest point of this approach.
 
 ### Parts of the screen
 
@@ -42,10 +47,13 @@ Riot does not document either file and may change or drop them in any patch. Tha
 
 - **Bench.** Champions that were bought are remembered from the shop, and sales from the price on the screen. While you roll, the program looks at the cards about eight times a second and compares them with your gold. One from a carousel stays unknown until it fights.
 - **Chance to win** comes from stars, items, costs and traits of both boards. The program does not know who is next.
-- **Double Up.** The partner is recognised by the shared HP.
+- **Double Up.** The partner is recognised by the shared HP. The grade of a comp comes from its average place there, and a comp on few boards is pulled to the middle. DoubleUpBuddy names comps in its own way, so the program matches them by champions: two thirds of the board and the carry have to agree. About half of the guides find a counterpart, the others keep their general tier. Comps for a single augment get no grade.
+- **Who plays what.** The comp of a rival is the guide with the most champions in common, four at least and half of the board. AD or AP goes by who wears the items.
+- **The lobby.** A one-trick has the same carry in more than half of the last matches, about ten of them. The site renews a profile only when somebody opens it, so it may be old. Players without matches in this set say nothing.
 - **Effects.** Less healing, armor and magic resist do not add up, so the program knows which items and champions cause them. It cannot see effects from augments.
 - **Chance to hit** is for the next copy and for the whole goal of the advice, such as all copies that three stars still need. With several champions to roll for, the panel also gives the chance to see any of them. Free rerolls count, and so does a duplicator when it makes the last copy. Copies that rivals hold on their benches are not known.
-- **Who gets an item** follows the guide, then the lists of good items. Without either, the stats of the item have to fit the role that the game gives the champion. An artifact waits for the champion whose list has it, even when that one is full. When several champions use an item, the one that wears more gets it, so that one is finished before the next. The guide has the last word on the carry.
+- **Three stars of an expensive champion.** With six copies or more of a champion for 4 or 5 gold, the panel shows how many are missing, how many the others have on their boards and the chance for all the gold at hand. A rival with four copies or more on the board is a warning, unless too few are left in the pool. Both wait until three quarters of the lobby have seven champions on the board, or until stage 5. Tocker's Trials has no such limit.
+- **Who gets an item** follows the guide, then the lists of good items. Without either, the stats of the item have to fit the role that the game gives the champion. Artifacts and radiant items go by matches first: how much better or worse a champion ends up with them, where a few matches count less than many. An item that makes a champion worse is not suggested for it, whatever a list says. An artifact waits for the champion whose list has it, even when that one is full. When several champions use an item, the one that wears more gets it, so that one is finished before the next. The guide has the last word on the carry.
 - **A better board** compares strength from stars, items, costs and traits, with the comp as a goal. Champions from the shop are weighed against the gold and the interest that they cost. It is a rule of thumb, not statistics. Whoever waits on the bench counts as fielded while there is a free place, because the board is only known from the last fight. It never tells anybody to take items off for that, and it does not know how much stronger your augments make somebody.
 - **Many traits at once**, as Smeech needs, are searched among the champions you hold, those in the shop and cheap ones. A board like that may lose the fight.
 - **Places for items.** Nobody gets a fourth item. Thief's Gloves take all three places, and what they roll for one round is left out where the board is read. What went from the bench to a champion since the last fight counts for the one that the advice named, and that is a guess until the next fight begins. Items that come back together were on somebody who was sold, or a remover took them off.
@@ -78,6 +86,7 @@ The program asks GitHub for the newest release at the start and every 12 hours o
 | Overwolf Game Events | Needs a public app with their ads or subscriptions ([requirements](https://dev.overwolf.com/ow-native/getting-started/guidelines-and-requirements)) |
 | Live Client Data, port 2999 | Documented for League only ([docs](https://developer.riotgames.com/docs/lol)); the TFT client does not serve it |
 | API of the League client | Knows nothing about a running TFT match |
+| LoLCHESS for the lobby | Turns programs away |
 
 The layout of the client's files was first described by other open projects: [Amberstone](https://github.com/Remus3/Amberstone), [test-trackers](https://github.com/pablopopeye2/test-trackers) and [tft-archipelago](https://github.com/Alpaka623/tft-archipelago).
 

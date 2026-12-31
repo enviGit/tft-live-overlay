@@ -12,10 +12,10 @@ use crate::{
     client::{Player, Unit},
     encounters::{Encounter, Favour},
     guide::{Comp, Guide, Late, SITUATIONAL},
-    rivals,
     items::{Held, Placed, Use},
     names::{Kind, Names, embedded, local_texts, texts},
     odds::{Chance, Pool, Purse, any, chance, price},
+    rivals,
     screen::{Card, Shop},
 };
 

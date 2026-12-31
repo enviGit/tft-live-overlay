@@ -53,7 +53,6 @@ pub mod sign {
     pub const STARRED: char = '\u{e735}';
     pub const UNLOCK: char = '\u{e785}';
     pub const UP: char = '\u{e70e}';
-    pub const WARNING: char = '\u{e7ba}';
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -10,6 +10,7 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 - Over the game, the place of the mouse pointer is read for one purpose: which augment was taken, only while a choice of augments is open. No mouse buttons of the game.
 - Game files are opened read-only and shared, so the client can rename and delete them.
 - `TFT.log` also holds sign-in data and chat. Parse known lines only. Never store, print or send a raw line, a Riot ID, a PUUID or a game ID.
+- One exception for Riot IDs: "Who is in the lobby" looks up the other players on tactics.tools. It has its own switch, off at first, and the settings say what is sent. Never the own name, never on the disk, and tests use made-up players with `TFT_LIVE_PROFILES`.
 - Live data and advice are separate modules. Showing data must work with advice switched off.
 - Tips and rivals go beyond Riot's policy for third-party tools. The owner wants them; each keeps its own switch in the settings, and both are off until the player switches them on.
 - Nothing is collected: no reports, no logs of matches, no statistics.

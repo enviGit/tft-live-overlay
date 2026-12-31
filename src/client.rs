@@ -585,7 +585,8 @@ mod tests {
 
     #[test]
     fn the_region_is_a_single_line_of_the_settings() {
-        let settings = "install:\n    globals:\n        locale: \"pl_PL\"\n        region: \"EUNE\"\n";
+        let settings =
+            "install:\n    globals:\n        locale: \"pl_PL\"\n        region: \"EUNE\"\n";
         assert_eq!(region_of(settings).as_deref(), Some("EUNE"));
         assert_eq!(region_of("install:\n    region:\n"), None);
     }

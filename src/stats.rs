@@ -238,9 +238,7 @@ fn rank_name(name: &str) -> String {
     let (tier, step) = name.split_once(' ').unwrap_or((name, ""));
     let mut letters = tier.chars();
     let first = letters.next().into_iter();
-    let tier: String = first
-        .chain(letters.flat_map(char::to_lowercase))
-        .collect();
+    let tier: String = first.chain(letters.flat_map(char::to_lowercase)).collect();
     match &*tier {
         "Master" | "Grandmaster" | "Challenger" => tier,
         _ if step.is_empty() => tier,
@@ -335,14 +333,18 @@ mod tests {
         // Twenty matches prove nothing.
         assert!(!kit["DA_BloodthirsterRadiant"].is_useful());
         assert_eq!(parse(&save(&kit)), kit);
-        assert_eq!(champion_page("DA_Jax19"), "https://tactics.tools/units/da_jax19");
+        assert_eq!(
+            champion_page("DA_Jax19"),
+            "https://tactics.tools/units/da_jax19"
+        );
     }
 
     #[test]
     fn a_profile_tells_what_somebody_likes() {
         let names = Names::embedded();
         let game = |queue: u64, carry: &str| {
-            let unit = |id: &str, items: usize| json!({ "id": id, "tier": 2, "items2": vec!["x"; items] });
+            let unit =
+                |id: &str, items: usize| json!({ "id": id, "tier": 2, "items2": vec!["x"; items] });
             json!({ "queueId": queue, "info": { "units": [
                 unit(carry, 3), unit("DA_Alistar19", 3), unit("DA_Amumu19", 0), unit("DA_19_Ahri", 0),
             ] } })
@@ -377,7 +379,10 @@ mod tests {
             "matches": [],
         } }));
         assert_eq!(Profile::read(&text, &names), Some(Profile::default()));
-        assert_eq!(Profile::read(&page(&json!({ "initialData": null })), &names), None);
+        assert_eq!(
+            Profile::read(&page(&json!({ "initialData": null })), &names),
+            None
+        );
         assert_eq!(rank_name("GRANDMASTER I"), "Grandmaster");
     }
 
@@ -389,7 +394,10 @@ mod tests {
         };
         let region = Region::find("EUW1").unwrap();
         let address = player_page(region.slug, &who);
-        assert_eq!(address, "https://tactics.tools/player/euw/A%20b%2F%C5%82/EUW");
+        assert_eq!(
+            address,
+            "https://tactics.tools/player/euw/A%20b%2F%C5%82/EUW"
+        );
         assert_eq!(Region::find("eun1").unwrap().name, "EUNE");
         assert_eq!(Region::find("LA2").unwrap().slug, "las");
         assert!(Region::find("moon").is_none());

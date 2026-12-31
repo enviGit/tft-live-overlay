@@ -1093,7 +1093,9 @@ impl Pages<'_> {
                     0 => String::new(),
                     count => fill(" \u{b7} shared champions: {count}", &[("count", &count)]),
                 };
-                let damage = one.damage.map(|damage| format!(" \u{b7} {}", damage.name()));
+                let damage = one
+                    .damage
+                    .map(|damage| format!(" \u{b7} {}", damage.name()));
                 let comp = one.comp.and_then(|at| engine.guide.comps.get(at));
                 let comp = comp.map(|comp| format!("\n{}", comp.name));
                 let (damage, comp) = (damage.unwrap_or_default(), comp.unwrap_or_default());
@@ -1266,10 +1268,7 @@ impl Pages<'_> {
             Some(region) => region.name.to_owned(),
             None => tr("Not found on this computer").into(),
         };
-        body.card(&[row(
-            Row::new(tr("As in the Riot Client")).sub(home),
-            None,
-        )]);
+        body.card(&[row(Row::new(tr("As in the Riot Client")).sub(home), None)]);
         let rows = REGIONS.iter().enumerate();
         let rows = rows.map(|(at, region)| row(Row::new(region.name), Some(at)));
         body.card(&rows.collect::<Vec<_>>());
@@ -1493,9 +1492,7 @@ impl Pages<'_> {
                 let is_there = all.any(|comp| comp.source == ACADEMY);
                 (!is_there).then(|| tr("The list is still on its way."))
             }
-            Tab::Duo => rows
-                .is_empty()
-                .then(|| tr("The list is still on its way.")),
+            Tab::Duo => rows.is_empty().then(|| tr("The list is still on its way.")),
         };
         if let Some(text) = text {
             body.card(&[Row::new(text).color(SECOND)]);
