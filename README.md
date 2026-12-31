@@ -31,7 +31,7 @@ Riot does not allow other programs to advise by the state of the game or to show
 **Tips**
 
 - **Shop** - a label above the cards worth buying, and why: in plan, pair, star up, unlocks another champion
-- **Items** - what to build and for whom, a choice of good items when the best one is out of reach, and which component to look for next. Less healing, armor or magic resist is not suggested twice. Items that sit on the wrong champion are pointed out as well
+- **Items** - what to build and for whom, a choice of good items when the best one is out of reach, and which component to look for next. Less healing, armor or magic resist is not suggested twice. Items that sit on the wrong champion are pointed out as well, and a remover from your bench comes before selling anybody
 - **Artifacts, radiant items and emblems** - who should get what lies on your bench
 - **Board** - who on the bench or in the shop would make it better: for the next step of a trait, for the plan, or a 5-cost late in the match
 - **Gold** - when to level, when to roll and for whom, up to three champions at once, and the chance to hit the next copy and all that are missing

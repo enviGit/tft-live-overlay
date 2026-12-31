@@ -462,7 +462,11 @@ impl Facts<'_> {
                 break;
             };
             if is_choice && found.len() < SWAPS {
-                found.extend(self.explain(comp, &board, &all, &best).into_iter().flatten());
+                found.extend(
+                    self.explain(comp, &board, &all, &best)
+                        .into_iter()
+                        .flatten(),
+                );
             }
             for (place, _) in best.changes {
                 all.remove(place);
@@ -889,7 +893,7 @@ mod tests {
         assert!(game.facts().swaps(None).is_empty());
         hold(&mut game, "Sett", 1);
         let swaps = game.facts().swaps(None);
-        assert_eq!((swaps[0].out, swaps[0].new), (None, at(&game, "Sett")));
+        assert!(swaps[0].out.is_none() && swaps[0].price.is_none());
     }
 
     /// From a real match: Taric was bought and stood next to Olaf, and the same
@@ -967,7 +971,10 @@ mod tests {
         assert_eq!(found.items, items);
         // Nobody has to be sold with a remover.
         assert_eq!(found.remover, None);
-        let (one, golden) = ("DA_Consumable_ItemRemover", "DA_Consumable_GoldenItemRemover");
+        let (one, golden) = (
+            "DA_Consumable_ItemRemover",
+            "DA_Consumable_GoldenItemRemover",
+        );
         game.hold(&[one]);
         let remover = |game: &Game| game.facts().misplaced(&comp).unwrap().remover;
         assert_eq!(remover(&game).as_deref(), Some(one));

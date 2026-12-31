@@ -31,7 +31,7 @@ Riot non permette ad altri programmi di dare consigli in base allo stato della p
 **Consigli**
 
 - **Negozio** - un'etichetta sopra le carte che vale la pena comprare, con il motivo: nel piano, coppia, stella, sblocca qualcuno
-- **Oggetti** - cosa costruire e per chi, più oggetti validi se il migliore non è possibile e quale componente cercare. Riduzione di cure, armatura o resistenza magica non viene consigliata due volte. Segnala anche gli oggetti sul campione sbagliato
+- **Oggetti** - cosa costruire e per chi, più oggetti validi se il migliore non è possibile e quale componente cercare. Riduzione di cure, armatura o resistenza magica non viene consigliata due volte. Segnala anche gli oggetti sul campione sbagliato, e una rimozione oggetti in panchina viene prima della vendita
 - **Artefatti, oggetti radiosi ed emblemi** - a chi dare ciò che hai in panchina
 - **Scacchiera** - chi dalla panchina o dal negozio la migliorerebbe: per il livello successivo di un tratto, per il piano o come campione da 5 a fine partita
 - **Oro** - quando salire di livello, quando e per chi cercare, fino a tre campioni insieme, e la probabilità della prossima copia e di tutte quelle che mancano

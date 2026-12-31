@@ -31,7 +31,7 @@ Riot no permite que otros programas aconsejen según el estado de la partida ni 
 **Consejos**
 
 - **Tienda** - una etiqueta sobre las cartas que merece la pena comprar, con el motivo: en el plan, pareja, estrella, desbloquea a otro
-- **Objetos** - qué construir y para quién, varias opciones buenas si la mejor no es posible y qué componente buscar. No recomienda dos veces reducir curación, armadura o resistencia mágica. También señala los objetos que lleva quien no debe
+- **Objetos** - qué construir y para quién, varias opciones buenas si la mejor no es posible y qué componente buscar. No recomienda dos veces reducir curación, armadura o resistencia mágica. También señala los objetos que lleva quien no debe, y un limpiador magnético de tu banquillo va antes que vender
 - **Artefactos, objetos radiantes y emblemas** - a quién dar lo que tienes en el banquillo
 - **Tablero** - quién del banquillo o de la tienda lo mejoraría: para el siguiente nivel de un atributo, para el plan o como coste 5 al final
 - **Oro** - cuándo subir de nivel, cuándo y por quién tirar, hasta tres campeones a la vez, y la probabilidad de la próxima copia y de todas las que faltan

@@ -31,7 +31,7 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 **Dicas**
 
 - **Loja** - uma etiqueta sobre as cartas que valem a compra, com o motivo: no plano, par, estrela, desbloqueia alguém
-- **Itens** - o que montar e para quem, várias opções boas quando a melhor não dá e qual componente procurar. Reduzir cura, armadura ou resistência mágica não é sugerido duas vezes. Também aponta itens no campeão errado
+- **Itens** - o que montar e para quem, várias opções boas quando a melhor não dá e qual componente procurar. Reduzir cura, armadura ou resistência mágica não é sugerido duas vezes. Também aponta itens no campeão errado, e um removedor de item do seu banco vem antes da venda
 - **Artefatos, itens radiantes e emblemas** - quem deve receber o que está no seu banco
 - **Tabuleiro** - quem do banco ou da loja o deixaria melhor: para o próximo nível de uma característica, para o plano ou como custo 5 no fim do jogo
 - **Ouro** - quando subir de nível, quando e por quem rolar, até três campeões de uma vez, e a chance da próxima cópia e de todas as que faltam

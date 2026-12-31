@@ -1045,7 +1045,7 @@ impl Pages<'_> {
         };
         let lists = Row::new(tr("Comps and grades"))
             .lead(Lead::Sign(sign::STAR, ORANGE))
-            .sub(format!("{ACADEMY} \u{b7} {}", looked(engine.lists())));
+            .sub(looked(engine.lists()));
         let mut rows = vec![check(lists, engine.lists(), Action::CheckLists)];
         if let Some(patch) = &engine.patch {
             let own = patch_of(&engine.guide.version);

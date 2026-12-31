@@ -31,7 +31,7 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 **Podpowiedzi**
 
 - **Sklep** - etykieta nad kartami wartymi kupienia, z powodem: do planu, para, gwiazdka, odblokowuje inną postać
-- **Itemy** - co zbudować i dla kogo, kilka dobrych itemów do wyboru, gdy nie da się złożyć najlepszego, i jakiego komponentu szukać. Nie poleca drugi raz zmniejszania leczenia, pancerza ani odporności na magię. Pokazuje też itemy, które nosi nie ta postać
+- **Itemy** - co zbudować i dla kogo, kilka dobrych itemów do wyboru, gdy nie da się złożyć najlepszego, i jakiego komponentu szukać. Nie poleca drugi raz zmniejszania leczenia, pancerza ani odporności na magię. Pokazuje też itemy, które nosi nie ta postać, a usuwacz przedmiotów z Twojej ławki proponuje przed sprzedażą
 - **Artefakty, radianty i emblematy** - komu dać to, co leży na ławce
 - **Plansza** - kto z ławki albo ze sklepu by ją poprawił: pod następny próg cechy, pod plan albo jako 5-cost w późnej grze
 - **Złoto** - kiedy wbić poziom, kiedy rollować i za kim, nawet za trzema postaciami naraz, oraz jaka jest szansa na następną kopię i na wszystkie brakujące

@@ -791,9 +791,8 @@ impl<'a> Facts<'a> {
         missing: &[(&[String; 2], usize)],
     ) -> Vec<String> {
         let mut left = stock.clone();
-        let mut has = |id: &str, champion: usize| {
-            left.take_half(id, champion) || take(&mut left.held, id)
-        };
+        let mut has =
+            |id: &str, champion: usize| left.take_half(id, champion) || take(&mut left.held, id);
         let mut found: Vec<String> = Vec::new();
         for ([first, second], champion) in missing {
             let other = match (has(first, *champion), has(second, *champion)) {
@@ -1366,8 +1365,8 @@ impl<'a> Facts<'a> {
 mod tests {
     use super::*;
     use crate::{
-        coach::testing::Game,
         advice::Hand,
+        coach::testing::Game,
         guide::{Kit, Spot},
     };
 
@@ -1683,7 +1682,9 @@ mod tests {
         game.units = units;
         let ready = |game: &Game| {
             let found = game.facts().items(Some(&comp)).builds;
-            let ready = found.iter().filter(|one| one.ready && one.champion == carry);
+            let ready = found
+                .iter()
+                .filter(|one| one.ready && one.champion == carry);
             ready.count()
         };
         assert_eq!(ready(&game), 2);

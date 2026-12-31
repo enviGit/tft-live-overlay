@@ -1189,7 +1189,7 @@ impl Engine {
                 }).collect::<Vec<_>>(),
                 "misplaced": self.view.misplaced.as_ref().map(|one| {
                     let name = |at: usize| &self.names.champions[at].name;
-                    json!([name(one.from), name(one.to), one.items, one.sell])
+                    json!([name(one.from), name(one.to), one.items, one.sell, one.remover])
                 }),
                 "fits": self.view.fits.iter().map(|fit| &self.guide.comps[fit.comp].name)
                     .collect::<Vec<_>>(),

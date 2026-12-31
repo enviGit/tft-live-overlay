@@ -31,7 +31,7 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 **Tipps**
 
 - **Shop** - ein Schild über den Karten, die sich lohnen, mit Grund: im Plan, Paar, Stern, schaltet jemanden frei
-- **Items** - was du für wen baust, mehrere gute Items, wenn das beste nicht möglich ist, und welche Komponente du als nächste suchst. Weniger Heilung, Rüstung oder Magieresistenz wird nicht doppelt empfohlen. Auch Items am falschen Champion werden gezeigt
+- **Items** - was du für wen baust, mehrere gute Items, wenn das beste nicht möglich ist, und welche Komponente du als nächste suchst. Weniger Heilung, Rüstung oder Magieresistenz wird nicht doppelt empfohlen. Auch Items am falschen Champion werden gezeigt, und ein Gegenstandsentferner von deiner Bank kommt vor dem Verkauf
 - **Artefakte, strahlende Items und Embleme** - wer bekommen soll, was auf deiner Bank liegt
 - **Feld** - wer von der Bank oder aus dem Shop es besser macht: für die nächste Stufe eines Attributs, für den Plan oder als 5er spät im Match
 - **Gold** - wann du levelst, wann und für wen du rollst, für bis zu drei Champions zugleich, und die Chance auf die nächste Kopie und auf alle, die fehlen

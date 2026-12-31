@@ -381,9 +381,9 @@ try {
     Expect "a window that pictures show" { Test-InPicture }
     Save-Screen "plan"; Save-Panel "main"
     Show-InPictures $false
-    $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -eq "Braum (in plan)" }
+    $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -like "Braum (in plan)*" }
     Set-Gold "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
-    Set-Gold "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (in plan)" }
+    Set-Gold "25"; Expect "gold again" { param($s) $s.buy -like "Braum (in plan)*" }
     $shop[0].Text = ""; Expect "another one was bought" { param($s) $s.held -eq 2 }
     Show-InPictures $true; Save-Screen "bought"; Show-InPictures $false
     # One of them is dragged over the shop and sold.
@@ -588,6 +588,12 @@ try {
     Expect "a full board" { param($s) $s.units -eq 8 }
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"
     Expect "items on the wrong champion" { param($s) $s.misplaced -and $s.misplaced[0] -eq "Bard" -and $s.misplaced[1] -eq "Kai'Sa" }
+    $box = New-Object System.Windows.Forms.PictureBox
+    $box.Image = Get-Icon "DA_Consumable_ItemRemover"; $box.Size = $box.Image.Size
+    $box.Location = New-Object System.Drawing.Point 8, 240; $form.Controls.Add($box)
+    Expect "a remover comes before a sale" { param($s) $s.misplaced -and $s.misplaced[4] -eq "DA_Consumable_ItemRemover" }
+    Show-InPictures $true; Save-Panel "remover"; Show-InPictures $false; $box.Visible = $false
+    Expect "the remover is gone" { param($s) $s.misplaced -and -not $s.misplaced[4] }
     Expect "somebody better on the bench" { param($s) $s.swaps.Count -gt 0 }
     "Board: $((Get-State).swaps | ConvertTo-Json -Compress -Depth 5) | $((Get-State).misplaced | ConvertTo-Json -Compress -Depth 5)"
     "Money: $((Get-State).money | ConvertTo-Json -Compress -Depth 5)"

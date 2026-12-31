@@ -31,7 +31,7 @@ Riot n'autorise pas d'autres programmes à conseiller selon l'état de la partie
 **Conseils**
 
 - **Boutique** - une étiquette au-dessus des cartes à acheter, avec la raison : dans le plan, paire, étoile, débloque quelqu'un
-- **Objets** - quoi fabriquer et pour qui, plusieurs bons objets quand le meilleur est hors de portée, et le composant à chercher. La réduction des soins, de l'armure ou de la résistance magique n'est pas conseillée deux fois. Les objets portés par le mauvais champion sont signalés aussi
+- **Objets** - quoi fabriquer et pour qui, plusieurs bons objets quand le meilleur est hors de portée, et le composant à chercher. La réduction des soins, de l'armure ou de la résistance magique n'est pas conseillée deux fois. Les objets portés par le mauvais champion sont signalés aussi, et un suppresseur d'objet de votre banc passe avant la vente
 - **Artéfacts, objets radieux et emblèmes** - à qui donner ce qui attend sur votre banc
 - **Plateau** - qui, sur le banc ou dans la boutique, le rendrait meilleur : pour le palier suivant d'un trait, pour le plan ou comme champion à 5 PO en fin de partie
 - **PO** - quand monter de niveau, quand et pour qui relancer, jusqu'à trois champions à la fois, et la chance d'avoir la prochaine copie et toutes celles qui manquent
