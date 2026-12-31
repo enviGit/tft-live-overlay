@@ -76,6 +76,17 @@ Un `?` significa che un valore non è stato letto. Gli encounter vengono riconos
 
 Il programma legge due file che il client di TFT scrive da solo e poche piccole parti dello schermo. Non tocca la memoria del gioco, non inietta nulla, non intercetta la rete e non invia comandi al gioco. Non raccoglie niente: né rapporti, né statistiche, né account. I dettagli, in inglese: [How it works](docs/how-it-works.md).
 
+## Compilare
+
+Servono Rust e gli strumenti di compilazione MSVC.
+
+```sh
+cargo build --release
+cargo test
+```
+
+Per aggiungere una lingua, copia un file di [data/lang](data/lang), traducilo e aggiungi una riga a `LANGUAGES` in `src/lang.rs`. `python tools/check_texts.py` mostra cosa manca.
+
 ## Avvertenza
 
 Progetto amatoriale non ufficiale. Non è affiliato, approvato o sponsorizzato da Riot Games né dalle fonti dei suoi dati.

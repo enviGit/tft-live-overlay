@@ -21,8 +21,14 @@ const SWAPS: usize = 2;
 const WORTH: f64 = 1.04;
 /// What one more gold of interest in each round is worth next to the board, and
 /// one gold that is spent.
-const INTEREST: f64 = 1.05;
+const INTEREST: f64 = 1.04;
 const SPENT: f64 = 1.005;
+/// What it is worth that the shop is full of champions of a cost: the second
+/// star may come by chance.
+const LUCK: f64 = 0.1;
+/// What a step of a trait is worth on top of `strength`, because it is what a
+/// swap is mostly made for.
+const STEP: f64 = 0.02;
 /// A champion with less than this part of the strength does not take over items.
 const EQUAL: f64 = 0.8;
 /// Traits that are the point of a comp begin here.
@@ -139,6 +145,16 @@ pub fn played(comp: &Comp, names: &Names) -> Vec<Active> {
     found
 }
 
+/// A board with one champion more, or another one.
+struct Attempt {
+    gain: f64,
+    /// Where the new one waits.
+    place: usize,
+    out: Option<usize>,
+    board: Vec<Unit>,
+    is_weaker: bool,
+}
+
 /// Gold that comes for the gold that is kept.
 fn interest(gold: u32) -> u32 {
     (gold / 10).min(5)
@@ -199,6 +215,16 @@ impl Facts<'_> {
         gold + out.map_or(0, |at| self.names.price(at)) - price
     }
 
+    /// How much a champion with one star may still grow on this level.
+    fn hope(&self, unit: &Unit) -> f64 {
+        let odds = self.level.zip(self.champion_of(unit)).and_then(|(level, at)| {
+            let cost = self.names.champions[at].cost;
+            self.guide.odds(level, cost)
+        });
+        let odds = odds.filter(|_| unit.stars <= 1).unwrap_or(0.0);
+        1.0 + LUCK * f64::from(odds)
+    }
+
     /// Champions on a board that the locked ones of the plan still need.
     fn towards_unlocks(&self, known: &[usize], comp: Option<&Comp>) -> usize {
         let champions = &self.names.champions;
@@ -237,6 +263,8 @@ impl Facts<'_> {
             let step = self.names.reached(name, *count)?;
             (step >= LONG && !self.names.counts_stars(name)).then_some(0.03 * step as f64)
         });
+        let shared = traits.iter().filter(|(id, _)| !self.names.is_unique(id));
+        let steps: usize = shared.map(|(id, count)| self.names.steps(id, *count)).sum();
         let mut known: Vec<usize> = units
             .iter()
             .filter_map(|unit| self.champion_of(unit))
@@ -247,7 +275,11 @@ impl Facts<'_> {
         let double = units.len().saturating_sub(known.len()) as i32;
         let planned: usize = known.iter().map(|at| self.planned(comp, *at)).sum();
         let unlocks = self.towards_unlocks(&known, comp);
-        let more = 1.0 + long.sum::<f64>() + 0.05 * planned as f64 + 0.04 * unlocks as f64;
+        let more = 1.0
+            + long.sum::<f64>()
+            + STEP * steps as f64
+            + 0.05 * planned as f64
+            + 0.04 * unlocks as f64;
         strength(units, self.names) * more * 0.9_f64.powi(double)
     }
 
@@ -300,7 +332,7 @@ impl Facts<'_> {
         while found.len() < SWAPS {
             let now = self.value(&board, comp).max(0.1);
             let is_full = board.len() >= usize::from(level);
-            let mut best: Option<(f64, usize, Vec<Unit>, Option<usize>, bool)> = None;
+            let mut best: Option<Attempt> = None;
             for (place, (new, price)) in waiting.iter().enumerate() {
                 if price.is_some_and(|price| price > gold) {
                     continue;
@@ -323,14 +355,31 @@ impl Facts<'_> {
                     });
                     let steps = f64::from(interest(after)) - f64::from(interest(gold));
                     let more = f64::from(after) - f64::from(gold);
-                    let gain = bare * INTEREST.powf(steps) * SPENT.powf(more);
+                    let mut gain = bare * INTEREST.powf(steps) * SPENT.powf(more);
+                    // Copies on the bench were chosen for a reason.
+                    if let Some(out) = out.filter(|_| price.is_some()) {
+                        gain *= self.hope(new) / self.hope(&board[out]);
+                    }
                     let enough = !is_full || gain >= WORTH;
-                    if enough && best.as_ref().is_none_or(|(other, ..)| gain > *other) {
-                        best = Some((gain, place, next, out, bare < 0.995));
+                    if enough && best.as_ref().is_none_or(|other| gain > other.gain) {
+                        best = Some(Attempt {
+                            gain,
+                            place,
+                            out,
+                            board: next,
+                            is_weaker: bare < 0.995,
+                        });
                     }
                 }
             }
-            let Some((_, place, next, out, is_weaker)) = best else {
+            let Some(Attempt {
+                place,
+                out,
+                board: next,
+                is_weaker,
+                ..
+            }) = best
+            else {
                 break;
             };
             let (new, price) = waiting.remove(place);
@@ -765,8 +814,9 @@ mod tests {
         assert_eq!(game.facts().misplaced(&comp), None);
     }
 
-    /// From a real match: Annie costs less than Ekko, saves the interest and is
-    /// an Arcanist like Zoe.
+    /// From a real match: Annie is an Arcanist like Zoe, so she is better than
+    /// Ekko there, and she saves the interest. Without another Arcanist Ekko
+    /// stays.
     #[test]
     fn the_shop_may_have_somebody_better() {
         let mut game = Game::new();
@@ -783,20 +833,29 @@ mod tests {
             why: Gain::Step("Arcanist".into(), 2),
             price: Some(2),
         };
-        assert_eq!(game.facts().swaps(None), [swap]);
-        // Without the interest it is not worth the trouble.
+        assert_eq!(game.facts().swaps(None), [swap.clone()]);
         game.gold = 45;
-        assert!(game.facts().swaps(None).is_empty());
+        assert_eq!(game.facts().swaps(None), [swap]);
+        let mut other = Game::new();
+        let team = [("Jhin", 2), ("Taric", 2), ("Olaf", 2), ("Gragas", 2)];
+        field(&mut other, &team);
+        field(&mut other, &[("Ekko", 1)]);
+        other.level = 5;
+        other.shop[2] = Card::Champion(annie);
+        for gold in [45, 49] {
+            other.gold = gold;
+            assert!(other.facts().swaps(None).is_empty(), "{gold}");
+        }
         // Too expensive.
         game.gold = 1;
         assert!(game.facts().swaps(None).is_empty());
         // One that costs more is stronger, and a free place is for anybody.
-        let vi = at(&game, "Vi");
-        game.shop[2] = Card::Champion(vi);
+        let ahri = at(&game, "Ahri");
+        game.shop[2] = Card::Champion(ahri);
         game.gold = 9;
         let found = game.facts().swaps(None);
-        assert_eq!((found[0].new, found[0].price), (vi, Some(5)));
-        assert_eq!(found[0].out, Some(ekko));
+        assert_eq!((found[0].new, found[0].price), (ahri, Some(4)));
+        assert!(found[0].out.is_some());
         game.level = 6;
         assert_eq!(game.facts().swaps(None)[0].out, None);
     }

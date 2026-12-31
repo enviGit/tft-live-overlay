@@ -76,6 +76,17 @@ Ein `?` heißt, dass ein Wert nicht gelesen werden konnte. Encounter werden nur 
 
 Das Programm liest zwei Dateien, die der TFT-Client selbst schreibt, und wenige kleine Teile des Bildschirms. Es greift nicht auf den Speicher des Spiels zu, schleust nichts ein, hört das Netzwerk nicht ab und schickt dem Spiel keine Eingaben. Es sammelt nichts: keine Berichte, keine Statistik, keine Konten. Einzelheiten auf Englisch: [How it works](docs/how-it-works.md).
 
+## Bauen
+
+Braucht Rust und die MSVC-Buildtools.
+
+```sh
+cargo build --release
+cargo test
+```
+
+Für eine neue Sprache kopierst du eine Datei in [data/lang](data/lang), übersetzt sie und ergänzt eine Zeile in `LANGUAGES` in `src/lang.rs`. `python tools/check_texts.py` zeigt, was fehlt.
+
 ## Hinweis
 
 Ein inoffizielles Fanprojekt. Es ist weder mit Riot Games noch mit einer der Datenquellen verbunden, von ihnen gebilligt oder gesponsert.
