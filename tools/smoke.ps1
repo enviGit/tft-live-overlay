@@ -80,7 +80,10 @@ function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {
 $costs = @()
 # The way a player closes it: that also writes the report.
 function Close-Program([string]$When) {
-    [void][Native]::PostMessageW([Native]::FindWindowW("TftLiveOverlay", $null), 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    # A plain $null would become an empty title and find nothing.
+    $window = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
+    if ($window -eq [IntPtr]::Zero) { throw "The overlay's window was not found" }
+    [void][Native]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
     $watch = [Diagnostics.Stopwatch]::StartNew()
     if ($process.WaitForExit(5000)) { "OK    closed {0}: after {1:N1} s" -f $When, $watch.Elapsed.TotalSeconds; return }
     "FAIL  not closed ${When}: $($process.Threads | ForEach-Object { "$($_.ThreadState) $($_.WaitReason)" })"
