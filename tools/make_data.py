@@ -535,6 +535,59 @@ def roles(champions: list[dict], items: dict) -> dict[str, list[int]]:
     return found
 
 
+# What an augment asks for on the board, by the words of its description.
+PLACES = [
+    ("front", r"exactly (\d+) allies in your first row"),
+    ("center", r"starts combat in the center of the front row"),
+    ("pairs", r"isolated in pairs"),
+]
+# Items that an augment gives, with their worth in components.
+GIFTS = [
+    (1, r"(?:(\d+)|an?)( different)?( additional)?( random)?( item)? components?( anvils?)?"),
+    (2, r"(?:(\d+)|an?)( random)? (completed item|artifact|radiant item|radiant lucky item chest)s?( anvils?)?"),
+]
+MOST = 4
+
+
+def augment_effects() -> dict[str, dict]:
+    """What augments do to items and to places on the board, by id."""
+    if len(sys.argv) < 3:
+        old = json.loads((Path(__file__).parent.parent / "data/game.json").read_text(encoding="utf-8"))
+        return {a["id"]: {k: a[k] for k in ("gives", "place", "shuffles") if k in a} for a in old["augments"]}
+    data = json.loads((Path(sys.argv[2]) / "en_us.json").read_text(encoding="utf-8"))
+    found = {}
+    for one in data["items"]:
+        if not one.get("isAugment"):
+            continue
+        text = re.sub(r"<[^>]+>", " ", one.get("desc") or "")
+        for name, value in (one.get("effects") or {}).items():
+            text = text.replace(f"@{name}@", f"{value:g}" if isinstance(value, (int, float)) else str(value))
+        text = " ".join(text.lower().split())
+        effects = {}
+        if "items on your bench are randomized" in text:
+            effects["shuffles"] = True
+        for place, words in PLACES:
+            if match := re.search(words, text):
+                effects["place"] = {"kind": place, "count": int(match[1]) if match.groups() else 1}
+        worth = 0
+        # What has to be earned first, or is chosen instead of something, is not counted twice.
+        for sentence in re.split(r"(?<=[a-z)])\.", text):
+            verb = re.search(r"\b(gain|choose)\b", sentence)
+            if not verb or "whenever you would" in sentence:
+                continue
+            times = re.search(r"next (\d+) (times|rounds)", sentence)
+            worth += 2 * ("and another in" in sentence)
+            for each, words in GIFTS:
+                for gift in re.finditer(words, sentence[verb.start():]):
+                    count = 1 if re.search(r"choose 1 of", sentence) else int(gift[1] or 1)
+                    worth += each * count * (int(times[1]) if times else 1)
+        if worth:
+            effects["gives"] = min(worth, MOST)
+        if effects:
+            found[one["apiName"]] = effects
+    return found
+
+
 def official(file: Path, english: dict[str, str], ours: dict[str, str]) -> dict[str, str]:
     """The names of a language by id, from a file of CommunityDragon."""
     data = json.loads(file.read_text(encoding="utf-8"))
@@ -650,7 +703,7 @@ def main() -> None:
         for name in sources:
             found = [items[name]] if name in items else [c["id"] for c in by_name[name]]
             effects |= dict.fromkeys(found, effect)
-    looks = colours(traits)
+    looks, acts = colours(traits), augment_effects()
     known = {e["id"]: e for e in source["encounters"]}
     assert set(known) == set(ENCOUNTERS), f"encounters: {set(known) ^ set(ENCOUNTERS)}"
     out = {
@@ -693,6 +746,7 @@ def main() -> None:
                 **({"rarity": a["rarity"]} if a.get("rarity") else {}),
                 **({"pl": a["name_pl"]} if a.get("name_pl") and a["name_pl"] != a["name"] else {}),
                 **({"aliases": a["aliases"]} if a.get("aliases") else {}),
+                **acts.get(a["id"], {}),
             }
             for a in source["augments"]
         ],

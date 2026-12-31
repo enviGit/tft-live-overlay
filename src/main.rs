@@ -30,6 +30,7 @@ mod planner;
 mod rivals;
 mod screen;
 mod settings;
+mod stands;
 mod ui;
 mod update;
 mod web;

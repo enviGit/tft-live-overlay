@@ -1230,6 +1230,12 @@
   "Key that sells": "Taste zum Verkaufen",
   "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Wähle die Taste, die im Spiel einen Champion verkauft. Das Programm weiß dann sofort, dass jemand weg ist. Es achtet nur auf diese Taste und nur während eines Matches.",
   "Use {item} on {from}": "{item} auf {from} benutzen",
-  "Wait for: {item}. Sell {from} only as a last resort": "Warten auf: {item}. {from} nur im Notfall verkaufen"
+  "Wait for: {item}. Sell {from} only as a last resort": "Warten auf: {item}. {from} nur im Notfall verkaufen",
+  "Your augments": "Deine Augments",
+  "Which one did you take?": "Welches hast du genommen?",
+  "The program takes the card that your pointer was on. Choose another one if it is wrong.": "Das Programm nimmt die Karte, auf der dein Mauszeiger war. Wähle eine andere, falls es nicht stimmt.",
+  "Hold on to {item}": "{item} behalten",
+  "Put it on {name}.": "Gib es {name}.",
+  "What stays on the bench changes every round.": "Was auf der Bank bleibt, ändert sich jede Runde."
  }
 }

@@ -253,6 +253,12 @@ impl Names {
         })
     }
 
+    /// How much a champion is a tank, 0 to 2.
+    pub fn toughness(&self, champion: usize) -> u8 {
+        let role = self.roles.get(&self.champions[champion].id);
+        role.map_or(0, |role| role[0])
+    }
+
     /// How many steps of a trait this many champions switch on.
     pub fn steps(&self, id: &str, champions: usize) -> usize {
         let steps = self.traits.get(id).into_iter().flat_map(|t| &t.steps);

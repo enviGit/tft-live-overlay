@@ -314,6 +314,7 @@ impl App {
                 engine.set_encounter(at);
                 panel.back(&engine.settings, now);
             }
+            Action::Augment(at) => engine.set_augment(at),
             Action::CopyComp => engine.copy_comp(window),
             Action::Update if engine.take_update() => return Then::Quit,
             Action::Update => {}

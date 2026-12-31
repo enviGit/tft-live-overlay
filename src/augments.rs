@@ -10,6 +10,7 @@ use crate::{
     lang,
     names::{Names, embedded, spellings, texts},
     ocr::Line,
+    stands::Wish,
 };
 
 /// How alike a misread name has to be.
@@ -17,6 +18,9 @@ const MIN_SCORE: f64 = 0.80;
 /// What an augment gains when the guide of the comp names it.
 const FIRST_CHOICE: f32 = 1.0;
 const GOOD_CHOICE: f32 = 0.6;
+/// What each component that it gives adds when the bench is shuffled every
+/// round, because anything on it becomes what the comp needs.
+const WITH_SHUFFLES: f32 = 0.2;
 /// A smaller lead does not make a best one.
 const LEAD: f32 = 0.05;
 
@@ -30,6 +34,12 @@ struct Augment {
     spellings: Vec<String>,
     /// "Silver", "Gold" or "Prismatic".
     rarity: Option<String>,
+    /// Components that it gives. A finished item counts as two.
+    gives: u8,
+    /// Items on the bench become others in every round.
+    shuffles: bool,
+    /// Where it wants the champions to stand.
+    wish: Option<Wish>,
 }
 
 pub struct Augments {
@@ -58,6 +68,9 @@ impl Augments {
                 aliases: texts(&entry["aliases"]),
                 rarity: entry["rarity"].as_str().map(str::to_owned),
                 spellings: spellings(id, english, normalize),
+                gives: entry["gives"].as_u64().unwrap_or(0) as u8,
+                shuffles: entry["shuffles"] == true,
+                wish: Wish::of(&entry["place"]),
             })
         });
         Self {
@@ -82,6 +95,31 @@ impl Augments {
 
     pub fn rarity(&self, id: &str) -> Option<&str> {
         self.list[self.by_id(id)?].rarity.as_deref()
+    }
+
+    /// Whether one of these makes other items of those on the bench.
+    pub fn shuffles(&self, taken: &[usize]) -> bool {
+        let mut taken = taken.iter().filter_map(|at| self.list.get(*at));
+        taken.any(|augment| augment.shuffles)
+    }
+
+    /// Where these want the champions to stand.
+    pub fn wishes(&self, taken: &[usize]) -> Vec<Wish> {
+        let taken = taken.iter().filter_map(|at| self.list.get(*at)?.wish);
+        taken.collect()
+    }
+
+    /// What an augment gains from those that were taken before. Items and an
+    /// augment that shuffles them are good together, whichever comes first.
+    fn together(&self, at: usize, taken: &[usize]) -> f32 {
+        let gives = |at: &usize| self.list.get(*at).map_or(0, |augment| augment.gives);
+        let is_mixer = self.shuffles(&[at]);
+        let given: u8 = match (is_mixer, self.shuffles(taken)) {
+            (false, true) => gives(&at),
+            (true, false) => taken.iter().map(gives).sum(),
+            _ => 0,
+        };
+        WITH_SHUFFLES * f32::from(given.min(4))
     }
 
     pub fn set_scores(&mut self, scores: &BTreeMap<String, f32>) {
@@ -188,8 +226,15 @@ impl Augments {
         !about.is_empty() && about.into_iter().all(|one| have(one) < 2)
     }
 
-    /// The slot of the strongest augment. One that the comp wants counts more.
-    pub fn best(&self, cards: &Cards, comp: Option<&Comp>, names: &Names) -> Option<usize> {
+    /// The slot of the strongest augment. One that the comp wants counts more,
+    /// and so does one that goes well with those that were taken.
+    pub fn best(
+        &self,
+        cards: &Cards,
+        comp: Option<&Comp>,
+        names: &Names,
+        taken: &[usize],
+    ) -> Option<usize> {
         let fit = |at: usize| {
             let wanted = |ids: &[String]| ids.iter().any(|id| self.by_id(id) == Some(at));
             match comp {
@@ -203,7 +248,8 @@ impl Augments {
             .enumerate()
             .filter_map(|(slot, card)| Some((slot, (*card)?)))
             .filter(|(_, at)| !comp.is_some_and(|comp| self.is_for_others(*at, comp, names)))
-            .filter_map(|(slot, at)| Some((self.scores.get(&at)? + fit(at), slot)))
+            .filter_map(|(slot, at)| Some((at, slot, self.scores.get(&at)?)))
+            .map(|(at, slot, score)| (score + fit(at) + self.together(at, taken), slot))
             .collect();
         scores.sort_by(|a, b| b.0.total_cmp(&a.0));
         match scores[..] {
@@ -404,14 +450,35 @@ mod tests {
         assert_eq!(augments.grade(other), None);
 
         let cards = [Some(trade), Some(other), Some(solo)];
-        assert_eq!(augments.best(&cards, None, &names), Some(2));
+        assert_eq!(augments.best(&cards, None, &names, &[]), Some(2));
         // The comp turns it around.
         let comp = Comp {
             augments: vec!["DA_TradeSector".into()],
             ..Comp::default()
         };
-        assert_eq!(augments.best(&cards, Some(&comp), &names), Some(0));
-        assert_eq!(augments.best(&[Some(solo), None, None], None, &names), None);
+        assert_eq!(augments.best(&cards, Some(&comp), &names, &[]), Some(0));
+        assert_eq!(augments.best(&[Some(solo), None, None], None, &names, &[]), None);
         assert_eq!((grade(5.3), grade(1.0), grade(0.2)), ("S+", "D", "D-"));
+    }
+    #[test]
+    fn a_shuffled_bench_is_good_with_items() {
+        let names = Names::embedded();
+        let mut augments = Augments::embedded();
+        let at = |augments: &Augments, id: &str| augments.by_id(id).unwrap();
+        let ids = ["DA_BeltSmith2", "DA_TradeSector", "DA_TwinGuardians"];
+        let cards = ids.map(|id| Some(at(&augments, id)));
+        let pandora = at(&augments, "DA_PandorasItemsI");
+        augments.set_scores(&ids.iter().map(|id| ((*id).to_owned(), 3.0)).collect());
+        assert_eq!(augments.best(&cards, None, &names, &[]), None);
+        assert_eq!(augments.best(&cards, None, &names, &[pandora]), Some(0));
+        // The other way round.
+        let scores = ["DA_PandorasItemsI", "DA_TradeSector"];
+        augments.set_scores(&scores.iter().map(|id| ((*id).to_owned(), 3.0)).collect());
+        let cards = [Some(pandora), cards[1], None];
+        let belts = at(&augments, "DA_BeltSmith2");
+        assert_eq!(augments.best(&cards, None, &names, &[belts]), Some(0));
+        assert!(augments.shuffles(&[belts, pandora]) && !augments.shuffles(&[belts]));
+        let twins = at(&augments, "DA_TwinGuardians");
+        assert_eq!(augments.wishes(&[belts, twins]), [Wish::Front(2)]);
     }
 }

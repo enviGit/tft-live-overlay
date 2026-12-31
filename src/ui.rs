@@ -66,6 +66,8 @@ pub enum Screen {
     Sheets,
     /// What is special in this match.
     Encounters,
+    /// The augments that were on offer, and which were taken.
+    Augments,
     Languages,
     /// The key that sells.
     Keys,
@@ -102,6 +104,8 @@ pub enum Action {
     Ask(usize),
     /// Tells what is special in this match.
     Encounter(Option<usize>),
+    /// Tells that an augment was taken, or that it was not.
+    Augment(usize),
     CopyComp,
     /// Goes on with a newer version of the program.
     Update,

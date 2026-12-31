@@ -858,6 +858,29 @@ impl<'a> Facts<'a> {
         (now, waiting)
     }
 
+    /// The component on the bench that is worth keeping most, with a champion
+    /// at hand that can wear it until its other half comes.
+    pub fn to_keep(&self, comp: Option<&Comp>, builds: &[Build]) -> Option<(String, Option<usize>)> {
+        let is_used = |part: &String| {
+            let mut recipes = builds.iter().filter_map(|one| {
+                let recipe = self.names.recipes.get(&one.item)?;
+                (!one.ready).then_some(recipe)
+            });
+            recipes.any(|recipe| recipe.contains(part))
+        };
+        let held = self.items.into_iter().flat_map(Held::keys);
+        let held = held.filter(|id| is_part(id) && !is_used(id));
+        let all = held.filter_map(|part| {
+            let (_, waiting) = self.uses_of_part(comp, part);
+            let first = waiting.iter().map(|(_, place)| *place).min()?;
+            let mut owned = waiting.iter().map(|(champion, _)| *champion);
+            let owned = owned.find(|champion| self.hand.has(*champion));
+            Some(((waiting.len(), Reverse(first)), part, owned))
+        });
+        let best = all.max_by_key(|(worth, ..)| *worth);
+        best.map(|(_, part, champion)| (part.clone(), champion))
+    }
+
     /// Good items that the components at hand make for a champion that still
     /// lacks one.
     fn instead(&self, comp: Option<&Comp>, draft: &Draft) -> Option<Build> {

@@ -148,6 +148,7 @@ impl Pages<'_> {
             Screen::Languages => self.languages(head, body),
             Screen::Keys => self.keys(head, body),
             Screen::Encounters => self.encounters(head, body),
+            Screen::Augments => self.augments(head, body),
         }
         body.height += 2.0;
         scene
@@ -375,6 +376,19 @@ impl Pages<'_> {
                 .lead(Lead::Sign(sign::STAR, PURPLE))
                 .opens(Screen::Encounters)]);
         }
+        // They change the plan, so they have to be right.
+        if self.engine.settings.augments && live.offer.is_none() && !live.offered.is_empty() {
+            let names = live.augments.iter();
+            let names: Vec<&str> = names.map(|at| self.engine.augments.name(*at)).collect();
+            let sub = if names.is_empty() {
+                tr("Which one did you take?").to_owned()
+            } else {
+                names.join(", ")
+            };
+            body.card(&[Row::new(tr("Your augments"))
+                .sub(sub)
+                .opens(Screen::Augments)]);
+        }
     }
 
     /// A newer version of the program.
@@ -449,6 +463,22 @@ impl Pages<'_> {
         rows.extend(view.items.builds.iter().map(|one| self.to_build(one)));
         rows.extend(view.items.gives.iter().filter_map(|one| self.to_give(one)));
         rows.extend(view.misplaced.as_ref().map(|one| self.to_move(one)));
+        if let Some((part, champion)) = &view.keep {
+            let rest = tr("What stays on the bench changes every round.");
+            let sub = match champion {
+                Some(at) => {
+                    let on = fill("Put it on {name}.", &[("name", &self.name(*at))]);
+                    format!("{on} {rest}")
+                }
+                None => rest.to_owned(),
+            };
+            let name = engine.names.item(part);
+            rows.push(
+                Row::new(fill("Hold on to {item}", &[("item", &name)]))
+                    .sub(sub)
+                    .lead(Lead::Item(part.clone())),
+            );
+        }
         if !view.items.next.is_empty() {
             rows.push(
                 Row::new(tr("Components to look for")).trail(Trail::Items(view.items.next.clone())),
@@ -1399,6 +1429,28 @@ impl Pages<'_> {
         body.card(&rows.collect::<Vec<_>>());
     }
 
+    fn augments(&self, head: &mut Part, body: &mut Part) {
+        let engine = self.engine;
+        head.bar(tr("Your augments"));
+        body.height += 4.0;
+        body.note(
+            tr("The program takes the card that your pointer was on. Choose another one if it is wrong."),
+            SECOND,
+        );
+        let taken = &engine.live.augments;
+        let row = |at: &usize| {
+            let row = Row::new(engine.augments.name(*at)).action(Action::Augment(*at));
+            if taken.contains(at) {
+                row.trail(Trail::Check)
+            } else {
+                row
+            }
+        };
+        let others = engine.live.offered.iter();
+        let others = others.filter(|at| !taken.contains(at));
+        body.card(&taken.iter().chain(others).map(row).collect::<Vec<_>>());
+    }
+
     fn keys(&self, head: &mut Part, body: &mut Part) {
         head.bar(tr("Key that sells"));
         let chosen = self.engine.settings.sell_key;
@@ -1720,6 +1772,8 @@ mod tests {
         let parts = engine.names.recipes.values().flatten();
         let held = parts.chain(artifact).map(|id| (id.clone(), 2));
         engine.live.items = Some(held.collect());
+        engine.live.offered = (0..9).collect();
+        engine.live.augments = vec![2, 5];
         engine.set_encounter(Some(0));
         assert!(!engine.view.items.builds.is_empty());
         let knob = |_, on| f32::from(u8::from(on));
@@ -1730,6 +1784,7 @@ mod tests {
             Screen::Guide,
             Screen::Unlocks,
             Screen::Encounters,
+            Screen::Augments,
             Screen::Languages,
             Screen::Keys,
         ];

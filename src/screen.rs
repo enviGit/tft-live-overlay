@@ -18,9 +18,9 @@ use windows::{
             ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
         },
         UI::WindowsAndMessaging::{
-            FindWindowExW, FindWindowW, GWL_EXSTYLE, GetClientRect, GetForegroundWindow,
-            GetWindowLongPtrW, GetWindowTextW, SetWindowDisplayAffinity, SetWindowLongPtrW,
-            WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED,
+            FindWindowExW, FindWindowW, GWL_EXSTYLE, GetClientRect, GetCursorPos,
+            GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW, SetWindowDisplayAffinity,
+            SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED,
         },
     },
     core::{HSTRING, PCWSTR, w},
@@ -78,6 +78,9 @@ const OFFER: Part = part(0.18, 0.25, 0.64, 0.50);
 /// Middles of the cards, and how far their text goes to each side.
 pub const OFFER_CARDS: [f32; 3] = [0.2757, 0.5, 0.7236];
 const OFFER_TEXT: f32 = 0.066;
+/// Half the width of a card, and from where to where it can be clicked.
+const OFFER_HALF: f32 = 0.10;
+const OFFER_CLICKS: [f32; 2] = [0.20, 0.76];
 /// The names on the cards of an anvil or a chest, which take the place of the
 /// shop together with the bar above it. Nothing else is written on the cards.
 const ANVIL: Part = part(0.20, 0.898, 0.61, 0.039);
@@ -267,6 +270,24 @@ fn place(area: &RECT, part: Part) -> RECT {
         right: left + ((part.w * width) as i32).max(1),
         bottom: top + ((part.h * height) as i32).max(1),
     }
+}
+
+/// The card of an augment choice under the pointer.
+pub fn pointed_card(game: HWND) -> Option<usize> {
+    let area = area(game)?;
+    let mut point = POINT::default();
+    // SAFETY: the struct outlives the call.
+    unsafe { GetCursorPos(&mut point) }.ok()?;
+    let part = |at: i32, start: i32, end: i32| (at - start) as f32 / (end - start) as f32;
+    let (x, y) = (
+        part(point.x, area.left, area.right),
+        part(point.y, area.top, area.bottom),
+    );
+    let on_cards = (OFFER_CLICKS[0]..OFFER_CLICKS[1]).contains(&y);
+    let mut cards = OFFER_CARDS.iter();
+    cards
+        .position(|middle| (x - middle).abs() < OFFER_HALF)
+        .filter(|_| on_cards)
 }
 
 /// Takes a window out of every picture of the screen, so that the program sees

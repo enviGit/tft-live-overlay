@@ -35,6 +35,7 @@ use crate::{
     rivals::{self, Partner, Rival, Taken},
     screen::{self, CHEAPER, Card, Extras, Eyes, Round, Seen, Shop},
     settings::Settings,
+    stands,
     update::{self, Update},
     web::{ICON, Look, News, Web},
 };
@@ -83,6 +84,8 @@ pub struct Live {
     pub offer: Option<Cards>,
     /// All that were on offer in this match.
     pub offered: BTreeSet<usize>,
+    /// Those that the player has most likely taken.
+    pub augments: Vec<usize>,
     /// The items of an anvil or a chest to choose from right now.
     pub anvil: Option<Vec<anvils::Card>>,
     /// Items on the bench, once they were read.
@@ -106,6 +109,8 @@ pub struct View {
     pub best: Option<usize>,
     /// What the items of an anvil are good for, and the place of the best one.
     pub choices: Vec<Choice>,
+    /// A component to keep while the bench is shuffled, and who can wear it.
+    pub keep: Option<(String, Option<usize>)>,
     pub best_item: Option<usize>,
     pub items: Items,
     /// Who takes healing, armor and magic resist from the enemy.
@@ -121,6 +126,15 @@ pub struct View {
     pub plan_b: Option<Fit>,
     /// Name and reward of the hand that Twisted Fate would get.
     pub hand: Option<(String, String)>,
+}
+
+/// The offer is gone for so long at most when the program notices it.
+const POINTED_LASTS: Duration = Duration::from_millis(2500);
+
+/// Whether two offers are one and the same. A single reroll changes one card.
+fn is_same_offer(one: &Cards, other: &Cards) -> bool {
+    let same = one.iter().zip(other).filter(|(a, b)| a.is_some() && a == b);
+    same.count() > 1
 }
 
 /// A round as it was when the next one came.
@@ -254,6 +268,11 @@ pub struct Engine {
     pub augments: Augments,
     pub encounters: Encounters,
     anvils: Anvils,
+    /// The card under the pointer while augments are on offer, and since when
+    /// nothing newer is known.
+    pointed: Option<(usize, Instant)>,
+    /// The last offer that went away and what seems to have been taken.
+    closed: Option<(Cards, Option<usize>)>,
     /// XP for each level in this match.
     pub needed: Vec<u32>,
     /// How often a level was cheaper than usual.
@@ -331,6 +350,8 @@ impl Engine {
             augments,
             encounters: Encounters::embedded(),
             anvils,
+            pointed: None,
+            closed: None,
             cheap: 0,
             hidden: false,
             unfolded: false,
@@ -668,7 +689,12 @@ impl Engine {
             view.hand = hand.cloned();
         }
         if let Some(cards) = live.offer.as_ref().filter(|_| self.settings.advice) {
-            view.best = self.augments.best(cards, comp, &self.names);
+            view.best = self
+                .augments
+                .best(cards, comp, &self.names, &live.augments);
+        }
+        if self.settings.advice && self.augments.shuffles(&live.augments) {
+            view.keep = self.facts().to_keep(comp, &view.items.builds);
         }
         if let Some(cards) = &live.anvil {
             let advice = self.settings.advice;
@@ -762,9 +788,13 @@ impl Engine {
     }
 
     fn placed(&self) -> Vec<Placed> {
-        let spots = self.comp().into_iter().flat_map(|comp| &comp.board);
+        let spots = self.comp().map_or(&[][..], |comp| &comp.board);
+        let wishes = self.augments.wishes(&self.live.augments);
+        let hexes = stands::arrange(spots, &self.names, &wishes);
         spots
-            .map(|spot| {
+            .iter()
+            .zip(hexes)
+            .map(|(spot, [row, col])| {
                 let at = self.stands_on(spot);
                 let champion = &self.names.champions[at];
                 let state = if self.has(at) {
@@ -775,8 +805,8 @@ impl Engine {
                     State::Missing
                 };
                 Placed {
-                    row: spot.row,
-                    col: spot.col,
+                    row,
+                    col,
                     cost: champion.cost,
                     id: champion.id.clone(),
                     items: spot.items.clone(),
@@ -930,6 +960,7 @@ impl Engine {
             self.match_number = current.number;
             self.match_start = now;
             self.cheap = 0;
+            (self.pointed, self.closed) = (None, None);
             self.live = Live {
                 open: true,
                 in_front: self.live.in_front,
@@ -991,6 +1022,11 @@ impl Engine {
             bench: self.settings.advice.then_some(&mut self.bench),
             tockers: self.live.queue == Some(TOCKERS),
         };
+        if self.live.offer.is_some()
+            && let Some(slot) = screen::pointed_card(game)
+        {
+            self.pointed = Some((slot, now));
+        }
         let Some(eyes) = &mut self.eyes else { return };
         match eyes.look(game, own_window, &self.names, extras) {
             Ok(seen) => {
@@ -1079,10 +1115,7 @@ impl Engine {
             }
             Seen::Clear(clear) => self.live.clear = Some(clear),
             Seen::Shift(shift) => self.live.shift = shift,
-            Seen::Offer(offer) => {
-                self.live.offered.extend(offer.iter().flatten().flatten());
-                self.live.offer = offer;
-            }
+            Seen::Offer(offer) => self.see_offer(offer, now),
             Seen::Anvil(cards) => self.live.anvil = cards,
             Seen::Items(items) => {
                 let known = self.live.items.clone();
@@ -1132,6 +1165,39 @@ impl Engine {
                 self.live.xp = level.and_then(|(_, xp)| xp);
             }
         }
+    }
+
+    /// Notices which augment was taken. The game writes that nowhere, but the
+    /// pointer was on its card.
+    fn see_offer(&mut self, offer: Option<Cards>, now: Instant) {
+        if let Some(cards) = &offer {
+            self.live.offered.extend(cards.iter().flatten());
+            // Somebody who looks at the board in between has taken nothing.
+            if self.live.offer.is_none()
+                && let Some((before, guess)) = self.closed.take()
+                && is_same_offer(&before, cards)
+            {
+                self.live.augments.retain(|at| Some(*at) != guess);
+            }
+        } else if let Some(cards) = self.live.offer {
+            let pointed = self.pointed.take();
+            let pointed = pointed.filter(|(_, since)| now.duration_since(*since) < POINTED_LASTS);
+            let taken = pointed.and_then(|(slot, _)| cards[slot]);
+            let taken = taken.filter(|at| !self.live.augments.contains(at));
+            self.live.augments.extend(taken);
+            self.closed = Some((cards, taken));
+        }
+        self.live.offer = offer;
+    }
+
+    /// The player corrects what was taken.
+    pub fn set_augment(&mut self, at: usize) {
+        let known = self.live.augments.len();
+        self.live.augments.retain(|other| *other != at);
+        if self.live.augments.len() == known {
+            self.live.augments.push(at);
+        }
+        self.think();
     }
 
     /// Takes sold champions out of the hand. Tells whether there were any.
@@ -1187,6 +1253,11 @@ impl Engine {
                     card.map(|at| (self.augments.name(at), self.augments.grade(at)))
                 })),
                 "best": self.view.best,
+                "augments": live.augments.iter().map(|at| self.augments.name(*at))
+                    .collect::<Vec<_>>(),
+                "keep": self.view.keep,
+                "stands": self.placed().iter().map(|unit| [unit.row, unit.col])
+                    .collect::<Vec<_>>(),
                 "anvil": live.anvil.iter().flatten().zip(&self.view.choices).map(|(card, one)| {
                     let names = one.champions.iter();
                     let names = names.map(|at| &self.names.champions[*at].name);
