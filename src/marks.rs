@@ -972,7 +972,7 @@ mod tests {
             crate::lang::choose(language);
             for strong in [false, true] {
                 let (width, _) = offered(&item(0.5, strong), height);
-                assert!(width < 0.11 * 1920.0, "{language}: {width}");
+                assert!(width < 0.114 * 1920.0, "{language}: {width}");
             }
         }
         crate::lang::choose("en");

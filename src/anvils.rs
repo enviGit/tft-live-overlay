@@ -181,9 +181,8 @@ impl Facts<'_> {
             let mut worn = self.here().filter(same).flat_map(|unit| &unit.items);
             worn.any(|item| self.names.plain(item) == plain)
         };
-        let has_room = |champion: &usize| {
-            !advice || (self.room(comp, *champion) > 0 && !wears(*champion))
-        };
+        let has_room =
+            |champion: &usize| !advice || (self.room(comp, *champion) > 0 && !wears(*champion));
         let planned = comp.and_then(|comp| self.use_of(comp, id));
         let planned = planned.filter(|one| one.champion.is_none_or(|at| has_room(&at)));
         let mut champions: Vec<usize> = planned.iter().filter_map(|one| one.champion).collect();
@@ -366,7 +365,10 @@ mod tests {
             names.kind(id) == Some(Kind::Finished) && !fits
         });
         let nobody = nobody.unwrap().clone();
-        let tiers = [(kit[0].clone(), "A".to_owned()), (nobody.clone(), "S".into())];
+        let tiers = [
+            (kit[0].clone(), "A".to_owned()),
+            (nobody.clone(), "S".into()),
+        ];
         let mut guide = Guide::embedded(names);
         guide.set_item_tiers(tiers.into());
         game.guide = guide;
@@ -377,7 +379,11 @@ mod tests {
         assert_eq!(found[1].champions.first(), Some(&carry));
         assert_eq!(best(&found), Some(1), "{found:?}");
         // Once the carry is full, the item is for others.
-        let full = ["DA_Artifact_Mittens", "DA_Artifact_Fishbones", "DA_Artifact_LichBane"];
+        let full = [
+            "DA_Artifact_Mittens",
+            "DA_Artifact_Fishbones",
+            "DA_Artifact_LichBane",
+        ];
         game.field(carry, 2, &full);
         let found = game.facts().choices_of(Some(&comp), &offer, true);
         assert!(!found[1].champions.contains(&carry), "{found:?}");

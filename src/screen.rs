@@ -706,17 +706,16 @@ impl Eyes {
                 self.see_shop(&area, shift, names, &mut seen)?;
             }
         }
-        if self.clear != Some(false) {
-            if let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
-                && self.looks.is_multiple_of(ITEMS_EVERY)
-                && free(ITEMS)
-            {
-                let image = capture(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
-                let (now, watch) = (Instant::now(), &mut self.watches.items);
-                if watch.is_due(image.look(8), now) || watch.is_worth_a_second_look(now) {
-                    watch.done(true);
-                    seen.push(Seen::Items(bench.count(&image)));
-                }
+        if self.clear != Some(false)
+            && let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
+            && self.looks.is_multiple_of(ITEMS_EVERY)
+            && free(ITEMS)
+        {
+            let image = capture(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
+            let (now, watch) = (Instant::now(), &mut self.watches.items);
+            if watch.is_due(image.look(8), now) || watch.is_worth_a_second_look(now) {
+                watch.done(true);
+                seen.push(Seen::Items(bench.count(&image)));
             }
         }
         if let Some(encounters) = extras.encounters
