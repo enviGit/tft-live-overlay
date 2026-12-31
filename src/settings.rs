@@ -26,7 +26,6 @@ pub enum Switch {
     Animations,
     Transitions,
     Shots,
-    Readings,
     Updates,
 }
 
@@ -47,8 +46,6 @@ pub struct Settings {
     pub rivals: bool,
     /// Grades of the augments on offer.
     pub augments: bool,
-    /// Everything that was read, for tests.
-    pub readings: bool,
     /// New versions are installed without asking.
     pub updates: bool,
     /// The overlay shows up on screenshots. It then hides from itself what is
@@ -83,7 +80,6 @@ impl Default for Settings {
             advice: false,
             rivals: false,
             augments: true,
-            readings: false,
             updates: true,
             shots: false,
             transparency: true,
@@ -136,7 +132,6 @@ impl Settings {
             Switch::Animations => &mut self.animations,
             Switch::Transitions => &mut self.transitions,
             Switch::Shots => &mut self.shots,
-            Switch::Readings => &mut self.readings,
             Switch::Updates => &mut self.updates,
         }
     }
@@ -155,7 +150,6 @@ impl Settings {
             advice: switch("advice", default.advice),
             rivals: switch("rivals", default.rivals),
             augments: switch("augments", default.augments),
-            readings: switch("readings", default.readings),
             updates: switch("updates", default.updates),
             shots: switch("shots", default.shots),
             transparency: switch("transparency", default.transparency),
@@ -179,7 +173,6 @@ impl Settings {
             "advice": self.advice,
             "rivals": self.rivals,
             "augments": self.augments,
-            "readings": self.readings,
             "updates": self.updates,
             "shots": self.shots,
             "transparency": self.transparency,

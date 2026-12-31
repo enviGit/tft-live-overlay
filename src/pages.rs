@@ -216,9 +216,6 @@ impl Pages<'_> {
             self.plan(body);
             self.locked(body);
             self.chance(body);
-            if engine.settings.readings {
-                self.readings(body);
-            }
         } else {
             let sub = if live.open {
                 tr("TFT is open, no match", "TFT włączone, poza meczem")
@@ -707,28 +704,6 @@ impl Pages<'_> {
     }
 
     /// What was read, as it is.
-    fn readings(&self, body: &mut Part) {
-        let engine = self.engine;
-        let mut rows = Vec::new();
-        let shop = engine.shop_names();
-        if !shop.is_empty() {
-            rows.push(Row::new(tr("Shop", "Sklep")).sub(shop.join(", ")).wrap());
-        }
-        let board = engine.live.own.iter().flat_map(|own| &own.units);
-        rows.extend(board.map(|unit| {
-            let name = engine.names.champion(&unit.id);
-            Row::new(format!("{name} {}", stars(unit.stars)))
-                .trail(Trail::Items(unit.items.clone()))
-        }));
-        if !rows.is_empty() {
-            body.heading(tr(
-                "Readings and the board of the last fight",
-                "Odczyty i plansza z ostatniej walki",
-            ));
-            body.card(&rows);
-        }
-    }
-
     // -------------------------------------------------------------- settings
 
     fn switch(&self, title: &str, which: Switch) -> Row {
@@ -793,14 +768,10 @@ impl Pages<'_> {
                 ("English", !engine.settings.polish, Action::Polish(false)),
                 ("Polski", engine.settings.polish, Action::Polish(true)),
             ])),
-        ]);
-        body.heading(tr("For testing", "Do testów"));
-        body.card(&[
             self.switch(
                 tr("Visible in screenshots", "Widoczne na zrzutach"),
                 Switch::Shots,
             ),
-            self.switch(tr("Show readings", "Pokaż odczyty"), Switch::Readings),
         ]);
         body.note(
             tr(

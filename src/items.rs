@@ -498,34 +498,50 @@ impl<'a> Facts<'a> {
         // What only has to be put on takes no thinking.
         found.builds.sort_by_key(|build| !build.ready);
         found.builds.truncate(BUILDS);
-        // One that finishes something at once goes first.
-        let left = |id: &str| {
-            let places = [&stock.held, &stock.fresh, &stock.single];
-            places.iter().any(|from| count(from, id) > 0)
-        };
-        let mut next: Vec<&str> = Vec::new();
-        for ([first, second], _) in &missing {
-            match (left(first), left(second)) {
-                (true, false) => next.push(second),
-                (false, true) => next.push(first),
-                _ => {}
-            }
-        }
-        let needed = |id: &&String| missing.iter().any(|(recipe, _)| recipe.contains(id));
-        let carousel = comp.into_iter().flat_map(|comp| &comp.carousel);
-        next.extend(carousel.filter(needed).map(String::as_str));
-        next.extend(
-            missing
-                .iter()
-                .flat_map(|(recipe, _)| *recipe)
-                .map(|id| &**id),
-        );
-        for id in next {
-            if found.next.len() < COMPONENTS && !found.next.iter().any(|one| one == id) {
-                found.next.push(id.to_owned());
-            }
-        }
+        found.next = self.to_find(comp, &stock, &missing);
         found.gives = self.gives(comp, &stock);
+        found
+    }
+
+    /// Components to look for. Those at hand are not among them, unless
+    /// another one of the same kind finishes something.
+    fn to_find(
+        &self,
+        comp: Option<&Comp>,
+        stock: &Stock,
+        missing: &[(&[String; 2], usize)],
+    ) -> Vec<String> {
+        let mut left = Counts::new();
+        for from in [&stock.held, &stock.fresh, &stock.single] {
+            for (id, count) in from {
+                *left.entry(*id).or_default() += count;
+            }
+        }
+        let spare = left.clone();
+        // One that finishes something at once goes first.
+        let (mut last, mut open) = (Vec::new(), Vec::new());
+        for ([first, second], _) in missing {
+            match (take(&mut left, first), take(&mut left, second)) {
+                (true, false) => last.push(second),
+                (false, true) => last.push(first),
+                (false, false) => open.extend([first, second]),
+                (true, true) => {}
+            }
+        }
+        let carousel = comp.into_iter().flat_map(|comp| &comp.carousel);
+        let carousel: Vec<_> = carousel.filter(|id| open.contains(id)).collect();
+        let (new, more): (Vec<_>, Vec<_>) = carousel
+            .into_iter()
+            .chain(open)
+            .partition(|id| count(&spare, id) == 0);
+        // Without a comp nothing calls for a second one.
+        let more = more.into_iter().filter(|_| comp.is_some());
+        let mut found: Vec<String> = Vec::new();
+        for id in last.into_iter().chain(new).chain(more) {
+            if found.len() < COMPONENTS && !found.contains(id) {
+                found.push(id.clone());
+            }
+        }
         found
     }
 
@@ -1140,5 +1156,20 @@ mod tests {
             (&item, ahri)
         );
         assert_eq!(Game::new().facts().items(None), Items::default());
+    }
+
+    /// From a real match: Gargoyle Stoneplate was still missing, and with a
+    /// cloak on the bench the advice was a vest and one more cloak.
+    #[test]
+    fn a_component_at_hand_is_not_looked_for() {
+        let (vest, cloak) = ("DA_Component_ChainVest", "DA_Component_NegatronCloak");
+        let mut game = Game::new();
+        let olaf = game.names.by_id("DA_Olaf19").unwrap();
+        game.field(olaf, 2, &[]);
+        assert_eq!(game.facts().items(None).next, [vest, cloak]);
+        game.hold(&[cloak]);
+        let next = game.facts().items(None).next;
+        assert_eq!(next[0], vest);
+        assert!(!next.iter().any(|id| id == cloak));
     }
 }

@@ -1,6 +1,8 @@
 //! TFT Live Overlay: follows a running match by itself. Reads the files that the
 //! TFT client writes and small parts of its window, never the game's memory.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+// The trace for the tests is one long list.
+#![recursion_limit = "256"]
 
 mod advice;
 mod augments;
