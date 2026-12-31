@@ -10,9 +10,10 @@ As of 2026-12-31, set 19. Since November 2026 TFT has its own client on Unreal E
 | HP, boards of all players, stars, items | statistics file of the TFT client | when a combat starts |
 | Round, level, XP, gold, shop, augments, items on the bench | small parts of the screen | usually within a second |
 | Comps, grades of augments | [TFTAcademy](https://tftacademy.com/), guides from BunnyMuffins that come with the program | twice a day at most |
+| New versions | releases of this repository | twice a day at most |
 | Icons | [Riot Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | with a patch |
 
-Nothing about the player or the match is sent anywhere.
+Nothing about the player or the match is sent anywhere or written down.
 
 ### Files of the client
 
@@ -29,14 +30,26 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - Round and gold are read by the shape of their digits. The rest goes through the text recognition of Windows.
 - Items on the bench are found by comparing them with the icons.
 - The program's own window is left out of its pictures, so it can lie anywhere. That needs Windows 10 version 2004 or newer.
+- The encounter is read once, from the text in round 1-1.
 - When a menu, the Team Planner or a choice of augments covers the board, the drawings on the game go away.
 
 ## What is a guess
 
-- **Bench.** Champions that were bought are remembered from the shop, and sales from the price on the screen. One from a carousel stays unknown until it fights.
+- **Bench.** Champions that were bought are remembered from the shop, and sales from the price on the screen. While you roll, the program looks at the cards about eight times a second and compares them with your gold. One from a carousel stays unknown until it fights.
 - **Chance to win** comes from stars, items, costs and traits of both boards. The program does not know who is next.
 - **Double Up.** The partner is recognised by the shared HP.
+- **Effects.** Less healing, armor and magic resist do not add up, so the program knows which items and champions cause them. It cannot see effects from augments.
+- **Chance to hit** counts the gold, not the free rerolls, which the program does not see.
+- **Late game** comes from TFTAcademy. A guide that is silent about it borrows from the comp with the most champions in common, and the panel names it.
 - **Advice** follows plain rules from the guide of the comp, not statistics.
+
+## Languages
+
+English stands in the code. Every other language is a file in `data/lang` that is part of the program: texts by the English ones, and the official names of champions, traits, items and augments from [CommunityDragon](https://www.communitydragon.org/). Hints of the guides stay in the language of their source. Names on the screen are compared with all languages, so the game may use another one than the panel.
+
+## Updates
+
+The program asks GitHub for the newest release at the start and every 12 hours outside of a match. It compares the SHA-256 of the download with the one that GitHub gives, then puts the new file in place of its own. The running version goes on until the next start. "Update by itself" in the settings turns that into a click.
 
 ## Why not something else
 
@@ -51,7 +64,7 @@ The layout of the client's files was first described by other open projects: [Am
 
 ## Riot's rules
 
-[Riot's policy for TFT](https://developer.riotgames.com/docs/tft) allows fixed lists of comps, items and positions, also during a match. It does not allow advice that depends on the state of the game, nor showing what opponents do. The program does both when "Tips" and "Rivals and chance" are on, so using them is at your own risk. Riot's documents do not mention reading the client's files or the screen. That is not a permission.
+[Riot's policy for TFT](https://developer.riotgames.com/docs/tft) allows fixed lists of comps, items and positions, also during a match. It does not allow advice that depends on the state of the game, nor showing what opponents do. The program does both when "Tips" and "Rivals and chance" are on. Both are off at first, and using them is at your own risk. Riot's documents do not mention reading the client's files or the screen. That is not a permission.
 
 ## Tests
 

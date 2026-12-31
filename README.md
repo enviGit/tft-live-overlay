@@ -12,19 +12,34 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 
 ## Features
 
-- **Plan on the board** - where each champion of your comp stands and what it wears. On a taken hex only the items and stars stay
-- **Shop** - a label above the cards worth buying, and why: in plan, pair, star up, unlocks another champion
-- **Items** - what to build and for whom, which components to look for, and replacements when the best item is out of reach. It does not suggest a second item for an effect that you already have
-- **Augments** - a grade from S to D under each card and the best pick for your comp
-- **Gold** - when to level, when to roll, and the chance to hit
-- **Comps** - ones that fit what you have, with a plan B, items, augments and an early game
+- **Plan on the board** - where each champion of your comp stands and what it wears, drawn small enough to see the board. On a taken hex only the items and stars stay
+- **Augments** - a grade from S to D under each card. One that is about a trait you do not play says so instead
+- **Comps** - guides with items, replacements, emblems, augments, an early game, and what other variants do differently. Pin your favourites with the star
+- **Late game** - who joins on level 9 and 10, and who takes whose place
 - **Unlocks** - the rule for every locked champion, with your progress where the board can tell
-- **Rivals** - the chance to win against each opponent and who holds your champions
+- **Encounter** - what is special in this match, read from the screen
 - **Team Planner** - the code of your comp is copied when you choose it, ready to paste into the game
 - **Cheat sheets** - loot orbs, Twisted Fate hands, shop odds, hidden tricks, and the history of the match
-- English and Polish
+- **Updates** - a new version installs itself and starts the next time
 
-Made for Tocker's Trials, Ranked and Double Up.
+English, German, Spanish, French, Italian, Polish and Brazilian Portuguese. Made for Tocker's Trials, Ranked and Double Up.
+
+### Switched off at first
+
+Riot does not allow other programs to advise by the state of the game or to show opponents. These features do that, so they stay off until you switch them on in the settings, at your own risk.
+
+**Tips**
+
+- **Shop** - a label above the cards worth buying, and why: in plan, pair, star up, unlocks another champion
+- **Items** - what to build and for whom, a choice of good items when the best one is out of reach, and which component to look for next. Less healing, armor or magic resist is not suggested twice
+- **Artifacts, radiant items and emblems** - who should get what lies on your bench
+- **Gold** - when to level, when to roll, and the chance to hit the next copy and all that are missing
+- **Comps that fit** - by your champions, items, artifacts, emblems and the encounter, with a plan B
+- **Augments** - the best pick for your comp
+
+**Rivals and chance**
+
+- The chance to win against each opponent, and who holds your champions
 
 ## Light on resources
 
@@ -32,9 +47,10 @@ Made for Tocker's Trials, Ranked and Double Up.
 |---|---|---|
 | Waiting for the game | 0.01% | |
 | Calm part of a match | 0.5% | |
-| Gold and shop change all the time | 1.5% | |
-| Memory | | 57 MB |
-| Download | | 0.8 MB |
+| Gold and shop change all the time | 2% | |
+| Worst case, everything on the screen flickers | 7% | |
+| Memory | | 44 MB |
+| Download | | 1 MB |
 
 Measured in the automated test on a GitHub machine at 1920x1080. The program looks at a few small parts of the screen and reads one only after it changed. Animations, transparency and transitions can be switched off one by one.
 
@@ -42,24 +58,22 @@ Measured in the automated test on a GitHub machine at 1920x1080. The program loo
 
 1. Download the zip from [Releases](https://github.com/enviGit/tft-live-overlay/releases) and unpack it.
 2. Set the game to **Borderless**.
-3. Run `tft-live-overlay.exe`. It is not signed, so Windows may warn you.
+3. Run `tft-live-overlay.exe`. It is not signed, so Windows may warn you. Keep it in a folder of its own: settings, icons and updates go there.
 4. Choose a comp in the panel and play. Drag the panel anywhere: the program reads the game behind it.
 
-Needs 64-bit Windows 10 or 11; reading behind the panel needs version 2004 or newer. Icons and comps are downloaded on the first start.
+Needs 64-bit Windows 10 or 11; reading behind the panel needs version 2004 or newer. Icons and comps are downloaded on the first start. Updates come from the releases of this repository and can be switched off in the settings.
 
 **F8** hides and shows everything.
 
 ## Status
 
-An early version. It was checked on recorded games and on a simulated match; tests in real matches are only starting. If a number is wrong, open an issue with `tft-live-report.txt`, which lies next to the program after a match. It holds no names or IDs of players.
+An early version. It was checked on recorded games and on a simulated match; tests in real matches are only starting. If something is wrong, open an issue with a screenshot. "Visible in screenshots" in the settings makes the panel show up on it.
 
-A `?` means that a value could not be read.
+A `?` means that a value could not be read. Encounters are recognised in English and Polish games only; in other languages choose yours in the list. Hints in the guides stay in the language of their source, which is mostly English.
 
 ## How it works
 
-The program reads two files that the TFT client writes by itself, and a few small parts of the screen. It does not touch the memory of the game, inject anything, intercept the network or send input to the game. The details are in [How it works](docs/how-it-works.md).
-
-**Riot's rules.** Riot does not approve of third-party tools that advise by the state of the game or show opponents. Shop and item tips, the chance to win and rivals do that. You use them at your own risk. "Tips" and "Rivals and chance" in the settings switch them off.
+The program reads two files that the TFT client writes by itself, and a few small parts of the screen. It does not touch the memory of the game, inject anything, intercept the network or send input to the game. It collects nothing: no reports, no statistics, no accounts. The details are in [How it works](docs/how-it-works.md).
 
 ## Building
 
@@ -69,6 +83,8 @@ Requires Rust and the MSVC build tools.
 cargo build --release
 cargo test
 ```
+
+To add a language, copy a file in [data/lang](data/lang), translate it and add a line to `LANGUAGES` in `src/lang.rs`. `python tools/check_texts.py` lists what is missing.
 
 ## Disclaimer
 

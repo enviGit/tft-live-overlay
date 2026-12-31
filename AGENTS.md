@@ -9,7 +9,8 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 - Game files are opened read-only and shared, so the client can rename and delete them.
 - `TFT.log` also holds sign-in data and chat. Parse known lines only. Never store, print or send a raw line, a Riot ID, a PUUID or a game ID.
 - Live data and advice are separate modules. Showing data must work with advice switched off.
-- Tips and rivals go beyond Riot's policy for third-party tools. The owner wants them; each keeps its own switch in the settings.
+- Tips and rivals go beyond Riot's policy for third-party tools. The owner wants them; each keeps its own switch in the settings, and both are off until the player switches them on.
+- Nothing is collected: no reports, no logs of matches, no statistics.
 
 ## Performance
 
@@ -19,7 +20,9 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 
 ## Texts
 
-- English is the default language and Polish the second one. Every text on show needs both, side by side in `tr(...)`.
+- English is the default language and stands in the code: `tr("...")`, or `fill("... {name}", ...)` with values. Every other language is a file in `data/lang`. A new text of the program needs a line in each of them; `python tools/check_texts.py` lists what is missing, and CI fails without it.
+- Texts from the data are shown in English where a language has none. Hints of guides change with every patch and stay in the language of their source: do not translate them.
+- Names by the ids of the game and the lines of the cheat sheets are put there by `tools/make_data.py`.
 - Code, comments and documents are in English. `README.pl.md` is the only Polish document; change it together with `README.md`.
 
 ## Working here

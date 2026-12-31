@@ -525,7 +525,7 @@ try {
     $level.Text = "Lvl. 8"; $xp.Text = "10/68"; Expect "level 8" { param($s) $s.level -eq 8 }
     Expect "the late plan of a comp that is alike" { param($s) $s.late.Count -eq 2 -and $s.late[1][0] -eq "Yorick" }
     $shop[0].Text = "Yorick"; Expect "a late champion in the shop" { param($s) $s.buy -match "Yorick \(late game\)" }
-    Show-InPictures $true; Save-Panel "late"; Save-Screen "late"; Show-InPictures $false
+    Show-InPictures $true; Save-Panel "late"; Save-Screen "late"
     $level.Text = "Lvl. 5"; $xp.Text = "6/20"; Expect "level 5 again" { param($s) $s.level -eq 5 }
 
     # Without a comp, then the first one that fits what was bought.
