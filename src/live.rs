@@ -1307,6 +1307,7 @@ impl Engine {
                 "reads": self.eyes.as_ref().map(|eyes| eyes.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),
+                "drawn_things": self.things(&self.placed()).len(),
                 "things": self.guide.comps.iter().filter(|one| !one.things.is_empty()).count(),
                 "buy": self.buys(";"),
                 "unlock": self.view.unlocks.iter().map(|one| {

@@ -754,6 +754,14 @@ try {
     Close-Program "after the download"
     if (Test-Path (Join-Path $beside "tft-live-report.txt")) { $failed += "a report was written" }
 
+    # The comp that puts the most next to its champions, such as the idol of Rock.
+    $rich = (Get-Content $academy -Raw | ConvertFrom-Json).list | Sort-Object { @($_.things).Count } -Descending | Select-Object -First 1
+    @{ comp = "TFTAcademy/$($rich.name)"; shots = $true; updates = $false } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
+    $process = Start-Process $Exe -PassThru
+    Expect "a comp with things" { param($s) $s.comp -eq $rich.name -and $s.drawn_things -gt 0 -and (Test-Drawing "TFT Live board") } 20
+    "Things: $($rich.name) $($rich.things | ConvertTo-Json -Compress)"
+    Wait-Pumping 2500; Save-Screen "things"; Close-Program "after the things"
+
     # An old version puts the newest release in its place and starts it.
     $limit = (Invoke-WebRequest "https://api.github.com/repos/enviGit/tft-live-overlay/releases/latest" -SkipHttpErrorCheck).StatusCode
     if ($limit -ne 200) { "SKIP  update: GitHub answers $limit" }
