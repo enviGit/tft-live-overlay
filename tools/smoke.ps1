@@ -317,6 +317,7 @@ try {
     Set-Gold "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
     Set-Gold "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (in plan)" }
     $shop[0].Text = ""; Expect "another one was bought" { param($s) $s.held -eq 2 }
+    Show-InPictures $true; Save-Screen "bought"; Show-InPictures $false
     # One of them is dragged over the shop and sold.
     $cost = ((Get-Content (Join-Path $PSScriptRoot "../data/game.json") -Raw | ConvertFrom-Json).champions | Where-Object name -eq "Draven").cost
     $cards = $shop | ForEach-Object { $_.Text }

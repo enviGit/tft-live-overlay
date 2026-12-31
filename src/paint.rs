@@ -261,7 +261,9 @@ impl Surface {
     /// Puts the first `size` pixels of a picture over this one, moved to the
     /// right by `shift` and faded.
     pub fn lay(&mut self, from: &mut Self, size: [i32; 2], shift: i32, alpha: f32) {
-        let part = (alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
+        // In parts of 256, so that everything fits into 16 bits: the processor
+        // then works on many pixels at once.
+        let part = (alpha.clamp(0.0, 1.0) * 256.0).round() as u16;
         let (to_width, from_width) = (self.size[0] as usize, from.size[0] as usize);
         let rows = size[1].min(self.size[1]).min(from.size[1]).max(0) as usize;
         let (to_start, from_start) = (shift.max(0) as usize, (-shift).max(0) as usize);
@@ -277,9 +279,9 @@ impl Surface {
             let from = &from[start..start + columns * 4];
             let (to, from) = (to.as_chunks_mut::<4>().0, from.as_chunks::<4>().0);
             for (to, from) in to.iter_mut().zip(from) {
-                let keep = 255 - u32::from(from[3]) * part / 255;
+                let keep = 256 - (u16::from(from[3]) * part).div_ceil(256);
                 for (to, from) in to.iter_mut().zip(from) {
-                    *to = ((u32::from(*from) * part + u32::from(*to) * keep + 127) / 255) as u8;
+                    *to = ((u16::from(*from) * part + u16::from(*to) * keep) >> 8) as u8;
                 }
             }
         }
