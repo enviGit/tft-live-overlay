@@ -102,7 +102,10 @@ impl Names {
                     cost: entry["cost"].as_u64()? as u8,
                     traits: texts(&entry["traits"]),
                     unlock: entry.get("unlock").map(|unlock| Unlock {
-                        text: local(&unlock["text"]).as_str().unwrap_or_default().to_owned(),
+                        text: local(&unlock["text"])
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
                         level: unlock["level"].as_u64().map(|level| level as u8),
                         needs: Needs::parse(&unlock["needs"]),
                     }),

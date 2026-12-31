@@ -2,7 +2,7 @@
 //! colour otherwise only where it means something.
 
 use crate::{
-    paint::{self, Align, APP_ICON, Color, Font, Op, Rect, rgb},
+    paint::{self, APP_ICON, Align, Color, Font, Op, Rect, rgb},
     settings::Switch,
 };
 
@@ -291,15 +291,7 @@ impl Part {
         self.words(at, text, font, color, align, false);
     }
 
-    fn words(
-        &mut self,
-        at: Rect,
-        text: &str,
-        font: Font,
-        color: Color,
-        align: Align,
-        wrap: bool,
-    ) {
+    fn words(&mut self, at: Rect, text: &str, font: Font, color: Color, align: Align, wrap: bool) {
         self.ops.push(Op::Text {
             at,
             text: text.to_owned(),

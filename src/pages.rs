@@ -104,7 +104,13 @@ impl Pages<'_> {
     fn full_name(&self, at: usize) -> String {
         let names = &self.engine.names;
         let one = &names.champions[at];
-        if names.champions.iter().filter(|c| c.name == one.name).count() < 2 {
+        if names
+            .champions
+            .iter()
+            .filter(|c| c.name == one.name)
+            .count()
+            < 2
+        {
             return one.name.clone();
         }
         let traits = one.traits.iter().map(|id| names.trait_name(id));
@@ -131,7 +137,11 @@ impl Pages<'_> {
             pill.text(&gold.to_string(), Font::Title, YELLOW);
         }
         if let Some(level) = live.level {
-            pill.text(&tr(format!("Lvl {level}"), format!("Poz. {level}")), Font::Body, SECOND);
+            pill.text(
+                &tr(format!("Lvl {level}"), format!("Poz. {level}")),
+                Font::Body,
+                SECOND,
+            );
         }
         for buy in engine.view.buy.iter().filter(|buy| buy.affordable).take(3) {
             let champion = &engine.names.champions[buy.champion];
@@ -217,12 +227,21 @@ impl Pages<'_> {
     fn copy(&self) -> Row {
         let row = if self.engine.was_copied() {
             Row::new(tr("Copied", "Skopiowane"))
-                .sub(tr("Paste it in the game's Team Planner", "Wklej w Team Plannerze w grze"))
+                .sub(tr(
+                    "Paste it in the game's Team Planner",
+                    "Wklej w Team Plannerze w grze",
+                ))
                 .lead(Lead::Sign(sign::CHECK, GREEN))
         } else {
-            Row::new(tr("Copy the Team Planner code", "Kopiuj kod do Team Plannera"))
-                .sub(tr("The game then marks these champions in the shop", "Gra podświetli wtedy te postacie w sklepie"))
-                .lead(Lead::Sign(sign::COPY, BLUE))
+            Row::new(tr(
+                "Copy the Team Planner code",
+                "Kopiuj kod do Team Plannera",
+            ))
+            .sub(tr(
+                "The game then marks these champions in the shop",
+                "Gra podświetli wtedy te postacie w sklepie",
+            ))
+            .lead(Lead::Sign(sign::COPY, BLUE))
         };
         row.action(Action::CopyComp).wrap()
     }
@@ -285,13 +304,16 @@ impl Pages<'_> {
         let mut rows = Vec::new();
         if let Some((name, reward)) = &view.hand {
             rows.push(
-                Row::new(tr("Keep this shop until combat", "Zostaw ten sklep do walki"))
-                    .sub(tr(
-                        format!("{name}. Reward: {reward}"),
-                        format!("{name}. Nagroda: {reward}"),
-                    ))
-                    .lead(Lead::Sign(sign::STAR, PURPLE))
-                    .wrap(),
+                Row::new(tr(
+                    "Keep this shop until combat",
+                    "Zostaw ten sklep do walki",
+                ))
+                .sub(tr(
+                    format!("{name}. Reward: {reward}"),
+                    format!("{name}. Nagroda: {reward}"),
+                ))
+                .lead(Lead::Sign(sign::STAR, PURPLE))
+                .wrap(),
             );
         }
         for buy in view.buy.iter().filter(|buy| buy.affordable).take(BUYS) {
@@ -320,9 +342,9 @@ impl Pages<'_> {
                     format!("Go to level {level}"),
                     format!("Wbij {level}. poziom"),
                 ))
-                    .sub(sub)
-                    .lead(Lead::Sign(sign::LEVEL, BLUE))
-                    .trail(Trail::Value(gold(price), WHITE)),
+                .sub(sub)
+                .lead(Lead::Sign(sign::LEVEL, BLUE))
+                .trail(Trail::Value(gold(price), WHITE)),
             );
         }
         match &view.money {
@@ -338,21 +360,21 @@ impl Pages<'_> {
             }) => {
                 if let Some((price, chance)) = level {
                     rows.push(
-                        Row::new(tr("Level up first, then roll", "Najpierw poziom, potem roll"))
-                            .sub(tr(
-                                format!("The chance grows to {chance}%"),
-                                format!("Szansa rośnie do {chance}%"),
-                            ))
-                            .lead(Lead::Sign(sign::LEVEL, BLUE))
-                            .trail(Trail::Value(gold(price), WHITE)),
+                        Row::new(tr(
+                            "Level up first, then roll",
+                            "Najpierw poziom, potem roll",
+                        ))
+                        .sub(tr(
+                            format!("The chance grows to {chance}%"),
+                            format!("Szansa rośnie do {chance}%"),
+                        ))
+                        .lead(Lead::Sign(sign::LEVEL, BLUE))
+                        .trail(Trail::Value(gold(price), WHITE)),
                     );
                 }
                 let keep = match keep {
                     0 => String::new(),
-                    keep => tr(
-                        format!(", keep {keep} gold"),
-                        format!(", zostaw {keep} zł"),
-                    ),
+                    keep => tr(format!(", keep {keep} gold"), format!(", zostaw {keep} zł")),
                 };
                 rows.push(
                     Row::new(format!(
@@ -361,12 +383,12 @@ impl Pages<'_> {
                         self.name(*champion),
                         stars(*goal)
                     ))
-                        .sub(tr(
-                            format!("Chance about {chance}%{keep}"),
-                            format!("Szansa ok. {chance}%{keep}"),
-                        ))
-                        .lead(Lead::Sign(sign::ROLL, GREEN))
-                        .trail(Trail::Value(gold(spend), WHITE)),
+                    .sub(tr(
+                        format!("Chance about {chance}%{keep}"),
+                        format!("Szansa ok. {chance}%{keep}"),
+                    ))
+                    .lead(Lead::Sign(sign::ROLL, GREEN))
+                    .trail(Trail::Value(gold(spend), WHITE)),
                 );
             }
             Some(Money::Save(missing)) => rows.push(
@@ -380,7 +402,11 @@ impl Pages<'_> {
             None => {}
         }
         for one in &view.items.builds {
-            let what = if one.ready { tr("Put on", "Załóż") } else { tr("Build", "Zbuduj") };
+            let what = if one.ready {
+                tr("Put on", "Załóż")
+            } else {
+                tr("Build", "Zbuduj")
+            };
             let who = self.name(one.champion);
             let sub = if one.instead {
                 format!("{who} \u{b7} {}", tr("replacement", "zamiennik"))
@@ -395,7 +421,8 @@ impl Pages<'_> {
         }
         if !view.items.next.is_empty() {
             rows.push(
-                Row::new(tr("Components to look for", "Szukaj komponentów")).trail(Trail::Items(view.items.next.clone())),
+                Row::new(tr("Components to look for", "Szukaj komponentów"))
+                    .trail(Trail::Items(view.items.next.clone())),
             );
         }
         if rows.is_empty() {
@@ -426,14 +453,19 @@ impl Pages<'_> {
         }
         body.close_card(card);
         if engine.was_copied() {
-            body.note(tr("Code copied. Paste it in the Team Planner.", "Kod skopiowany. Wklej go w Team Plannerze."), GREEN);
+            body.note(
+                tr(
+                    "Code copied. Paste it in the Team Planner.",
+                    "Kod skopiowany. Wklej go w Team Plannerze.",
+                ),
+                GREEN,
+            );
         }
     }
 
     fn fitting(&self, fit: &coach::Fit) -> Row {
         let comp = &self.engine.guide.comps[fit.comp];
-        self.comp_row(fit.comp, comp)
-            .sub(have_of(fit))
+        self.comp_row(fit.comp, comp).sub(have_of(fit))
     }
 
     fn comp_row(&self, at: usize, comp: &Comp) -> Row {
@@ -472,7 +504,10 @@ impl Pages<'_> {
                     .lead(self.champion(one.champion))
                     .wrap();
                 match one.level {
-                    Some(level) => row.trail(Trail::Text(tr(format!("Lvl {level}"), format!("Poz. {level}")))),
+                    Some(level) => row.trail(Trail::Text(tr(
+                        format!("Lvl {level}"),
+                        format!("Poz. {level}"),
+                    ))),
                     None => row,
                 }
             })
@@ -519,7 +554,9 @@ impl Pages<'_> {
                 .map(|one| format!("{} {}/{}", self.name(one.champion), one.copies, one.of))
                 .collect();
             if !taken.is_empty() {
-                let row = Row::new(tr("Taken by others", "Zajęte przez rywali")).sub(taken.join(", ")).wrap();
+                let row = Row::new(tr("Taken by others", "Zajęte przez rywali"))
+                    .sub(taken.join(", "))
+                    .wrap();
                 body.row(&mut card, &row);
             }
         }
@@ -541,7 +578,10 @@ impl Pages<'_> {
                 .trail(Trail::Items(unit.items.clone()))
         }));
         if !rows.is_empty() {
-            body.heading(tr("Readings and the board of the last fight", "Odczyty i plansza z ostatniej walki"));
+            body.heading(tr(
+                "Readings and the board of the last fight",
+                "Odczyty i plansza z ostatniej walki",
+            ));
             body.card(&rows);
         }
     }
@@ -591,7 +631,10 @@ impl Pages<'_> {
         body.card(&[
             self.switch(tr("Transparency", "Przezroczystość"), Switch::Transparency),
             self.switch(tr("Animations", "Animacje"), Switch::Animations),
-            self.switch(tr("Transitions", "Przejścia między ekranami"), Switch::Transitions),
+            self.switch(
+                tr("Transitions", "Przejścia między ekranami"),
+                Switch::Transitions,
+            ),
             Row::new(tr("Size", "Rozmiar")).trail(Trail::Choice(sizes.collect())),
             Row::new(tr("Language", "Język")).trail(Trail::Choice(vec![
                 ("English", !engine.settings.polish, Action::Polish(false)),
@@ -600,18 +643,32 @@ impl Pages<'_> {
         ]);
         body.heading(tr("For testing", "Do testów"));
         body.card(&[
-            self.switch(tr("Visible in screenshots", "Widoczne na zrzutach"), Switch::Shots),
+            self.switch(
+                tr("Visible in screenshots", "Widoczne na zrzutach"),
+                Switch::Shots,
+            ),
             self.switch(tr("Show readings", "Pokaż odczyty"), Switch::Readings),
         ]);
         body.note(
-            tr("While screenshots show the panel, the program cannot read what lies under it.", "Gdy okienko widać na zrzutach, program nie czyta tego, co pod nim leży."),
+            tr(
+                "While screenshots show the panel, the program cannot read what lies under it.",
+                "Gdy okienko widać na zrzutach, program nie czyta tego, co pod nim leży.",
+            ),
             THIRD,
         );
-        body.card(&[Row::new(tr("Quit", "Zakończ program")).color(RED).action(Action::Quit)]);
+        body.card(&[Row::new(tr("Quit", "Zakończ program"))
+            .color(RED)
+            .action(Action::Quit)]);
         let key = if self.has_key {
-            tr("F8 hides and shows everything.", "F8 chowa i pokazuje wszystko.")
+            tr(
+                "F8 hides and shows everything.",
+                "F8 chowa i pokazuje wszystko.",
+            )
         } else {
-            tr("Another program uses F8.", "F8 jest zajęty przez inny program.")
+            tr(
+                "Another program uses F8.",
+                "F8 jest zajęty przez inny program.",
+            )
         };
         let about = format!(
             "{key}\nTFT Live {} \u{b7} {}",
@@ -629,7 +686,11 @@ impl Pages<'_> {
             .tab
             .unwrap_or(if fits.is_empty() { Tab::Own } else { Tab::Fits });
         body.tabs(&[
-            (tr("Fitting", "Pasujące"), tab == Tab::Fits, Action::Tab(Tab::Fits)),
+            (
+                tr("Fitting", "Pasujące"),
+                tab == Tab::Fits,
+                Action::Tab(Tab::Fits),
+            ),
             (OWN, tab == Tab::Own, Action::Tab(Tab::Own)),
             (ACADEMY, tab == Tab::Academy, Action::Tab(Tab::Academy)),
         ]);
@@ -645,14 +706,21 @@ impl Pages<'_> {
         };
         if rows.is_empty() {
             let text = match tab {
-                Tab::Fits => tr("Comps that fit your champions show up here during a match.", "Tu pojawią się kompozycje pasujące do Twoich postaci w meczu."),
-                _ => tr("The list is still on its way.", "Lista jeszcze się pobiera."),
+                Tab::Fits => tr(
+                    "Comps that fit your champions show up here during a match.",
+                    "Tu pojawią się kompozycje pasujące do Twoich postaci w meczu.",
+                ),
+                _ => tr(
+                    "The list is still on its way.",
+                    "Lista jeszcze się pobiera.",
+                ),
             };
             body.card(&[Row::new(text).color(SECOND).wrap()]);
         }
         body.card(&rows);
         if engine.comp().is_some() {
-            body.card(&[Row::new(tr("Play without a comp", "Graj bez kompozycji")).action(Action::Comp(None))]);
+            body.card(&[Row::new(tr("Play without a comp", "Graj bez kompozycji"))
+                .action(Action::Comp(None))]);
         }
     }
 
@@ -715,19 +783,28 @@ impl Pages<'_> {
             })
             .filter(|kit| !kit.items.is_empty())
             .collect();
-        let carousel = comp.carousel.iter().map(|id| {
-            Row::new(engine.names.item(id))
-                .lead(Lead::Item(id.clone()))
-        });
+        let carousel = comp
+            .carousel
+            .iter()
+            .map(|id| Row::new(engine.names.item(id)).lead(Lead::Item(id.clone())));
         let parts = [
             (tr("Stages", "Etapy"), text(engine.guide.hints(comp))),
             (tr("Hints", "Wskazówki"), text(&comp.tips)),
             (tr("Best items", "Najlepsze itemy"), kits(&best)),
-            (tr("Good replacements", "Zamienniki, gdy nie siądą"), kits(&instead)),
+            (
+                tr("Good replacements", "Zamienniki, gdy nie siądą"),
+                kits(&instead),
+            ),
             (tr("Early game", "Na start"), kits(&comp.early)),
             (tr("From the carousel", "Z karuzeli"), carousel.collect()),
-            (tr("Best augments", "Najlepsze augmenty"), augments(&comp.augments)),
-            (tr("Good augments", "Dobre augmenty"), augments(&comp.good_augments)),
+            (
+                tr("Best augments", "Najlepsze augmenty"),
+                augments(&comp.augments),
+            ),
+            (
+                tr("Good augments", "Dobre augmenty"),
+                augments(&comp.good_augments),
+            ),
         ];
         for (title, rows) in parts {
             if !rows.is_empty() {
@@ -735,14 +812,24 @@ impl Pages<'_> {
                 body.card(&rows);
             }
         }
-        body.small(&format!("{}: {}", tr("Source", "Źródło"), comp.source), THIRD, Align::Center);
+        body.small(
+            &format!("{}: {}", tr("Source", "Źródło"), comp.source),
+            THIRD,
+            Align::Center,
+        );
     }
 
     fn unlocks(&self, head: &mut Part, body: &mut Part) {
         let engine = self.engine;
         head.bar(tr("How to unlock", "Jak odblokować"));
         body.height += 4.0;
-        body.note(tr("Choose a champion to see your progress during a match.", "Zaznacz postać, a w meczu zobaczysz swój postęp."), SECOND);
+        body.note(
+            tr(
+                "Choose a champion to see your progress during a match.",
+                "Zaznacz postać, a w meczu zobaczysz swój postęp.",
+            ),
+            SECOND,
+        );
         let locked = engine.names.champions.iter().enumerate();
         let mut locked: Vec<_> = locked
             .filter_map(|(at, one)| Some((at, one, one.unlock.as_ref()?)))
@@ -751,9 +838,9 @@ impl Pages<'_> {
         let rows: Vec<Row> = locked
             .into_iter()
             .map(|(at, one, unlock)| {
-                let level = unlock.level.map(|level| {
-                    tr(format!("Level {level}. "), format!("{level}. poziom. "))
-                });
+                let level = unlock
+                    .level
+                    .map(|level| tr(format!("Level {level}. "), format!("{level}. poziom. ")));
                 let row = Row::new(self.full_name(at))
                     .sub(format!("{}{}", level.unwrap_or_default(), unlock.text))
                     .lead(self.champion(at))
@@ -818,13 +905,14 @@ impl Pages<'_> {
             .iter()
             .rev()
             .map(|past| {
-                let row = Row::new(format!("{} {}", tr("Round", "Runda"), past.round)).sub(format!(
-                    "{} {} \u{b7} {} \u{b7} HP {}",
-                    tr("Level", "Poziom"),
-                    known(number(past.level)),
-                    gold(known(number(past.gold))),
-                    known(number(past.hp)),
-                ));
+                let row =
+                    Row::new(format!("{} {}", tr("Round", "Runda"), past.round)).sub(format!(
+                        "{} {} \u{b7} {} \u{b7} HP {}",
+                        tr("Level", "Poziom"),
+                        known(number(past.level)),
+                        gold(known(number(past.gold))),
+                        known(number(past.hp)),
+                    ));
                 match past.chance {
                     Some(chance) => {
                         row.trail(Trail::Value(format!("{chance}%"), chance_color(chance)))
@@ -834,7 +922,10 @@ impl Pages<'_> {
             })
             .collect();
         if rows.is_empty() {
-            let text = tr("Every round of the match adds a line.", "Wpis dochodzi po każdej rundzie meczu.");
+            let text = tr(
+                "Every round of the match adds a line.",
+                "Wpis dochodzi po każdej rundzie meczu.",
+            );
             body.card(&[Row::new(text).color(SECOND).wrap()]);
         }
         body.card(&rows);

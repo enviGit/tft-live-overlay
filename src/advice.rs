@@ -96,7 +96,8 @@ impl Hand {
         let mut found: Vec<(u8, usize, u32)> = Vec::new();
         for (at, held) in &self.copies {
             let champion = &names.champions[*at];
-            let planned = comp.is_some_and(|comp| comp.board.iter().any(|spot| spot.champion == *at));
+            let planned =
+                comp.is_some_and(|comp| comp.board.iter().any(|spot| spot.champion == *at));
             // Without the price it can be gold from anywhere, and champions of
             // the plan are not what a player sells.
             if planned && price.is_none() {

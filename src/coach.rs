@@ -208,7 +208,9 @@ impl Placed {
             return;
         }
         let item = self.finished.iter().rposition(|(item, parts, since)| {
-            let from = parts.as_ref().is_some_and(|parts| parts.iter().any(|one| one == id));
+            let from = parts
+                .as_ref()
+                .is_some_and(|parts| parts.iter().any(|one| one == id));
             recent(since) && (item == id || from)
         });
         let Some(at) = item else { return };
@@ -376,7 +378,9 @@ impl Facts<'_> {
         }
         // Nothing of the best fits together: a good one may.
         if found.builds.is_empty() {
-            found.builds.extend(self.instead(comp, &missing, &held, &effects));
+            found
+                .builds
+                .extend(self.instead(comp, &missing, &held, &effects));
         }
         found.builds.truncate(BUILDS);
         // One that finishes something at once goes first.
@@ -395,7 +399,12 @@ impl Facts<'_> {
         let needed = |id: &&String| missing.iter().any(|(recipe, _)| recipe.contains(id));
         let carousel = comp.into_iter().flat_map(|comp| &comp.carousel);
         next.extend(carousel.filter(needed).map(String::as_str));
-        next.extend(missing.iter().flat_map(|(recipe, _)| *recipe).map(|id| &**id));
+        next.extend(
+            missing
+                .iter()
+                .flat_map(|(recipe, _)| *recipe)
+                .map(|id| &**id),
+        );
         for id in next {
             if found.next.len() < COMPONENTS && !found.next.iter().any(|one| one == id) {
                 found.next.push(id.to_owned());
@@ -806,7 +815,11 @@ mod tests {
         let mut game = Game::new();
         let comp = game.comp("reroll2");
         let carry = comp.carry.unwrap();
-        let kit = comp.board.iter().find(|spot| spot.champion == carry).unwrap();
+        let kit = comp
+            .board
+            .iter()
+            .find(|spot| spot.champion == carry)
+            .unwrap();
         let time = Instant::now();
         let mut bench = Held::new();
         for item in &kit.items {
@@ -878,7 +891,12 @@ mod tests {
         // Somebody burns already.
         game.field(0, 1, &["DA_RedBuff"]);
         let found = game.facts().items(Some(&comp));
-        assert!(found.builds.iter().all(|one| one.item != "DA_Morellonomicon"));
+        assert!(
+            found
+                .builds
+                .iter()
+                .all(|one| one.item != "DA_Morellonomicon")
+        );
         let other = replacements(&game.names, Some(&comp), ahri);
         let other = other.iter().find(|id| effect(id) != Some(0)).unwrap();
         let parts = &game.names.recipes[other];

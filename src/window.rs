@@ -160,11 +160,7 @@ impl App {
         let layers: Vec<Layer> = frame.sheets.iter().map(|sheet| sheet.layer()).collect();
         paint::paint(surface, size, scale, &layers).ok()?;
         let [x, y] = self.shown;
-        let (place, source, size) = (
-            POINT { x, y },
-            POINT::default(),
-            Surface::raw_size(size),
-        );
+        let (place, source, size) = (POINT { x, y }, POINT::default(), Surface::raw_size(size));
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -315,7 +311,14 @@ fn small_icon(instance: HINSTANCE) -> HICON {
     // SAFETY: a number instead of a name is allowed. The icon stays loaded.
     let icon = unsafe {
         let (width, height) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
-        LoadImageW(Some(instance), name, IMAGE_ICON, width, height, LR_DEFAULTCOLOR)
+        LoadImageW(
+            Some(instance),
+            name,
+            IMAGE_ICON,
+            width,
+            height,
+            LR_DEFAULTCOLOR,
+        )
     };
     icon.map(|icon| HICON(icon.0)).unwrap_or_default()
 }
@@ -381,9 +384,8 @@ pub fn run() -> Result<()> {
             moving: false,
             icon,
         };
-        app.place = place.unwrap_or_else(|| {
-            first_place(&monitor([0; 2]), crate::ui::WIDTH * app.scale())
-        });
+        app.place =
+            place.unwrap_or_else(|| first_place(&monitor([0; 2]), crate::ui::WIDTH * app.scale()));
         APP.with(|known| *known.borrow_mut() = Some(app));
         tick(window);
         refresh(window);

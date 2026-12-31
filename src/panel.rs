@@ -155,7 +155,11 @@ impl Panel {
     fn zone(&self, [x, y]: [f32; 2], now: Instant) -> Option<Zone> {
         let find = |zones: &[Zone], y: f32| {
             // Those on top come last.
-            zones.iter().rev().find(|zone| zone.at.contains(x, y)).copied()
+            zones
+                .iter()
+                .rev()
+                .find(|zone| zone.at.contains(x, y))
+                .copied()
         };
         let head = self.scene.head.height;
         if y < head {
@@ -242,7 +246,13 @@ impl Panel {
         (self.tab, self.scroll) = (Some(tab), 0.0);
     }
 
-    pub fn turn(&mut self, which: crate::settings::Switch, on: bool, settings: &Settings, now: Instant) {
+    pub fn turn(
+        &mut self,
+        which: crate::settings::Switch,
+        on: bool,
+        settings: &Settings,
+        now: Instant,
+    ) {
         if settings.animations {
             let to = f32::from(u8::from(on));
             self.motions
@@ -296,12 +306,26 @@ impl Panel {
             way = old.way;
             let alpha = (1.0 - 1.8 * part).max(0.0);
             let shift = -way * GLIDE * part;
-            put(&mut sheets, &old.scene, old.scroll, [width, height], shift, alpha);
+            put(
+                &mut sheets,
+                &old.scene,
+                old.scroll,
+                [width, height],
+                shift,
+                alpha,
+            );
         }
         let scroll = self.scrolled(now);
         let shift = way * GLIDE * (1.0 - part);
         self.lights(&mut sheets, scroll, [width, height], [shift, part], now);
-        put(&mut sheets, &self.scene, scroll, [width, height], shift, part);
+        put(
+            &mut sheets,
+            &self.scene,
+            scroll,
+            [width, height],
+            shift,
+            part,
+        );
         self.bar(&mut sheets, scroll, height, part);
         Frame {
             size: [width, height],

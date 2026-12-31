@@ -97,9 +97,8 @@ fn windows_animates() -> bool {
     let mut on = BOOL::from(true);
     let answer = Some((&raw mut on).cast());
     // SAFETY: `on` outlives the call, which writes a BOOL.
-    let asked = unsafe {
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, answer, Default::default())
-    };
+    let asked =
+        unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, answer, Default::default()) };
     asked.is_err() || on.as_bool()
 }
 
@@ -155,7 +154,9 @@ impl Settings {
             animations: switch("animations", default.animations),
             transitions: switch("transitions", default.transitions),
             polish: switch("polish", default.polish),
-            size: data["size"].as_u64().map_or(default.size, |size| size as usize),
+            size: data["size"]
+                .as_u64()
+                .map_or(default.size, |size| size as usize),
             small: switch("small", default.small),
             every_rival: switch("every_rival", default.every_rival),
             place: place(0).zip(place(1)).map(<[i32; 2]>::from),

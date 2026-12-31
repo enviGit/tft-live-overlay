@@ -1133,7 +1133,15 @@ mod tests {
     #[test]
     fn numbers_count_once_two_looks_agree() {
         let mut gold = Steady::default();
-        let seen = [Some(12), Some(11), Some(11), None, Some(11), Some(1), Some(10)];
+        let seen = [
+            Some(12),
+            Some(11),
+            Some(11),
+            None,
+            Some(11),
+            Some(1),
+            Some(10),
+        ];
         let new: Vec<Option<u32>> = seen.into_iter().map(|one| gold.see(one)).collect();
         assert_eq!(new, [None, None, Some(11), None, None, None, None]);
         assert_eq!((gold.see(Some(10)), gold.misses), (Some(10), 0));

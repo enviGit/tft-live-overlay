@@ -81,9 +81,8 @@ impl Plane {
         let y = (y - 0.5).clamp(0.0, self.height as f32 - 1.001);
         let (column, row) = (x as usize, y as usize);
         let (right, down) = (x.fract(), y.fract());
-        let across = |row: usize| {
-            self.at(column, row) * (1.0 - right) + self.at(column + 1, row) * right
-        };
+        let across =
+            |row: usize| self.at(column, row) * (1.0 - right) + self.at(column + 1, row) * right;
         across(row) * (1.0 - down) + across(row + 1) * down
     }
 
@@ -248,10 +247,7 @@ fn glyphs(plane: &Plane, height: f32) -> Vec<Glyph> {
             let [left, top, right, bottom] = shape;
             let (wide, tall) = ((right - left) as f32, (bottom - top) as f32);
             let whole = left > 0 && top > 0 && right < plane.width && bottom < plane.height;
-            if !whole
-                || wide.max(tall) > 1.6 * height
-                || tall < 0.1 * height
-                || wide < 0.2 * height
+            if !whole || wide.max(tall) > 1.6 * height || tall < 0.1 * height || wide < 0.2 * height
             {
                 continue;
             }
@@ -376,10 +372,7 @@ pub fn stage(image: &Image, height: f32) -> Option<Stage> {
         };
         let tall = first.at.height();
         let middle = (dash.at.top + dash.at.bottom) / 2.0 - first.at.top;
-        let gaps = [
-            dash.at.left - first.at.right,
-            next.at.left - dash.at.right,
-        ];
+        let gaps = [dash.at.left - first.at.right, next.at.left - dash.at.right];
         if stage == 0
             || !first.at.is_level(&next.at)
             || !(0.4 * tall..0.85 * tall).contains(&middle)
@@ -498,14 +491,18 @@ mod tests {
     #[test]
     fn the_middle_of_the_gold_does_not_depend_on_the_number() {
         let samples = samples();
-        let gold = samples.iter().filter(|sample| sample.label.starts_with('g'));
+        let gold = samples
+            .iter()
+            .filter(|sample| sample.label.starts_with('g'));
         let small = gold.filter(|sample| sample.image.width <= 100);
         let middles: Vec<f32> = small
             .filter_map(|sample| Some(gold_middle(sample)))
             .collect();
         let (low, high) = middles
             .iter()
-            .fold((f32::MAX, f32::MIN), |(low, high), at| (low.min(*at), high.max(*at)));
+            .fold((f32::MAX, f32::MIN), |(low, high), at| {
+                (low.min(*at), high.max(*at))
+            });
         assert!(middles.len() == 7 && high - low < 3.0, "{middles:?}");
     }
 

@@ -819,7 +819,14 @@ impl Engine {
         if live.clear != before.clear
             && let Some(clear) = live.clear
         {
-            notes.push(if clear { "board clear" } else { "board covered" }.into());
+            notes.push(
+                if clear {
+                    "board clear"
+                } else {
+                    "board covered"
+                }
+                .into(),
+            );
         }
         if live.shift != before.shift {
             notes.push(format!("interface moved by {:+.4}", live.shift));
@@ -988,7 +995,11 @@ impl Engine {
                 now.percent_since(start)
             );
         }
-        let spent = self.eyes.as_ref().map(|eyes| eyes.spent).unwrap_or_default();
+        let spent = self
+            .eyes
+            .as_ref()
+            .map(|eyes| eyes.spent)
+            .unwrap_or_default();
         text += &format!(
             "RAM: {} MB\nPictures of the screen: {}, {} ms\nTexts read: {}, {} ms\nDigits: {} ms, bench: {} ms\nDrawn on the game: {} times, {} ms\nLast problem: {}\n\n",
             memory(),
