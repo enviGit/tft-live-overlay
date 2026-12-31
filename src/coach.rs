@@ -19,6 +19,8 @@ use crate::{
 const BANK: u32 = 50;
 /// XP bought at once, which is also its price.
 const XP_STEP: u32 = 4;
+/// XP that every round brings by itself.
+const ROUND_XP: u32 = 2;
 /// Champions to roll for at the same time. More would only hide the rest.
 const AIMS: usize = 3;
 /// A higher level has to make rolling better by this much.
@@ -93,10 +95,14 @@ pub enum Money {
     /// Gold that rolling has no use for buys XP.
     Push {
         level: u8,
-        /// What is missing to that level.
+        /// What is missing to that level, or to the point from which the XP of
+        /// the next round does the rest.
         price: u32,
         /// The part of it that costs no interest.
         spend: u32,
+        /// Whether the next round does the rest. Buying the last few XP would
+        /// waste gold when there is no hurry.
+        waits: bool,
         /// The comp has everything that can be rolled for on this level.
         done: bool,
     },
@@ -259,11 +265,26 @@ impl Facts<'_> {
         (chance.next > 0.0).then_some((aim, pool))
     }
 
-    /// What is missing to the next level. None on the last one.
-    fn next_level(&self, level: u8) -> Option<u32> {
+    /// XP to the next level. None on the last one.
+    fn missing(&self, level: u8) -> Option<u32> {
         let needed = self.needed.get(usize::from(level).checked_sub(1)?)?;
-        let missing = needed.saturating_sub(self.xp.unwrap_or(0));
-        Some(missing.div_ceil(XP_STEP) * XP_STEP)
+        Some(needed.saturating_sub(self.xp.unwrap_or(0)))
+    }
+
+    /// What the next level costs right now.
+    fn next_level(&self, level: u8) -> Option<u32> {
+        Some(self.missing(level)?.div_ceil(XP_STEP) * XP_STEP)
+    }
+
+    /// What the next level costs without a hurry, and whether the next round
+    /// brings the last XP.
+    fn slow_level(&self, level: u8) -> Option<(u32, bool)> {
+        let missing = self.missing(level)?;
+        let last = missing % XP_STEP;
+        if self.xp.is_some() && (1..=ROUND_XP).contains(&last) {
+            return Some((missing - last, true));
+        }
+        Some((self.next_level(level)?, false))
     }
 
     /// Rerolls spend what is above the highest interest from their level on;
@@ -280,11 +301,12 @@ impl Facts<'_> {
         let save = || (gold < BANK).then(|| Money::Save(BANK - gold));
         let push = |done| {
             let spare = gold.checked_sub(BANK)? / XP_STEP * XP_STEP;
-            let price = self.next_level(level)?;
-            (spare > 0).then_some(Money::Push {
+            let (price, waits) = self.slow_level(level)?;
+            (spare > 0 || price == 0).then_some(Money::Push {
                 level: level + 1,
                 price,
                 spend: spare.min(price),
+                waits,
                 done,
             })
         };
@@ -899,6 +921,7 @@ mod tests {
             level,
             price: price.div_ceil(4) * 4,
             spend,
+            waits: false,
             done,
         };
         assert_eq!(
@@ -932,6 +955,39 @@ mod tests {
         // There is nothing above the last level.
         (game.level, game.gold) = (10, 90);
         assert_eq!(game.facts().money(&comp), None);
+    }
+
+    /// Without a hurry the 2 XP of a round are not bought.
+    #[test]
+    fn the_next_round_brings_the_last_xp() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll2");
+        (game.level, game.gold) = (5, 63);
+        let needed = game.needed[4];
+        let push = |missing| {
+            let mut facts = game.facts();
+            facts.xp = Some(needed - missing);
+            match facts.money(&comp) {
+                Some(Money::Push {
+                    price,
+                    spend,
+                    waits,
+                    ..
+                }) => (price, spend, waits),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(push(8), (8, 8, false));
+        assert_eq!(push(7), (8, 8, false));
+        assert_eq!(push(6), (4, 4, true));
+        assert_eq!(push(5), (4, 4, true));
+        assert_eq!(push(2), (0, 0, true));
+        assert_eq!(push(14), (12, 12, true));
+        // An unknown number of XP promises nothing.
+        let mut facts = game.facts();
+        facts.xp = None;
+        let found = facts.money(&comp);
+        assert!(matches!(found, Some(Money::Push { waits: false, .. })));
     }
 
     /// Seven copies of a 4-cost that the plan wants at two stars only.

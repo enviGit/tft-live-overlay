@@ -1221,6 +1221,8 @@
   "Up to date": "À jour",
   "checked just now": "vérifié à l'instant",
   "checked {count} min ago": "vérifié il y a {count} min",
-  "checked {count} h ago": "vérifié il y a {count} h"
+  "checked {count} h ago": "vérifié il y a {count} h",
+  "Level {level} comes by itself": "Le niveau {level} arrive tout seul",
+  "The next round brings the last XP": "La prochaine manche apporte les derniers XP"
  }
 }

@@ -1233,6 +1233,8 @@
   "Up to date": "Al día",
   "checked just now": "comprobado ahora mismo",
   "checked {count} min ago": "comprobado hace {count} min",
-  "checked {count} h ago": "comprobado hace {count} h"
+  "checked {count} h ago": "comprobado hace {count} h",
+  "Level {level} comes by itself": "El nivel {level} llega solo",
+  "The next round brings the last XP": "La próxima ronda da la XP que falta"
  }
 }

@@ -1171,6 +1171,8 @@
   "Up to date": "Aktualna wersja",
   "checked just now": "sprawdzone przed chwilą",
   "checked {count} min ago": "sprawdzone {count} min temu",
-  "checked {count} h ago": "sprawdzone {count} godz. temu"
+  "checked {count} h ago": "sprawdzone {count} godz. temu",
+  "Level {level} comes by itself": "Poziom {level} wpadnie sam",
+  "The next round brings the last XP": "Brakujące XP da następna runda"
  }
 }

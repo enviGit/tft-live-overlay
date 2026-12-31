@@ -552,8 +552,16 @@ impl Pages<'_> {
                 level,
                 price,
                 spend,
+                waits,
                 done,
             } => {
+                if *price == 0 {
+                    return Some(
+                        Row::new(fill("Level {level} comes by itself", &[("level", level)]))
+                            .sub(tr("The next round brings the last XP"))
+                            .lead(Lead::Sign(sign::LEVEL, BLUE)),
+                    );
+                }
                 let why = if *done {
                     tr("Nothing left to roll for on this level")
                 } else {
@@ -562,6 +570,8 @@ impl Pages<'_> {
                 let sub = if spend < price {
                     let price = fill("{price} gold to the level", &[("price", price)]);
                     format!("{why}\n{price}")
+                } else if *waits {
+                    format!("{why}\n{}", tr("The next round brings the last XP"))
                 } else {
                     why.to_owned()
                 };

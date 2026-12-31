@@ -128,8 +128,8 @@ pub struct Past {
 struct Till {
     /// What the shop offered for the champion that was dragged over it.
     price: Option<(u32, Instant)>,
-    /// Gold from an unknown source.
-    income: Option<(u32, Instant)>,
+    /// Gold from an unknown source, the oldest first.
+    income: Vec<(u32, Instant)>,
     /// Start of the round, which brings gold by itself.
     planning: Option<Instant>,
 }
@@ -142,28 +142,35 @@ impl Till {
 
     /// Remembers gold that came in.
     fn earn(&mut self, gold: u32, now: Instant) {
-        self.income = Some((gold, now));
+        self.income.push((gold, now));
     }
 
     /// Gold that is worth a look, with the price when it is known. Without one
     /// it has to be clear first that no round has just begun.
     fn sold(&mut self, now: Instant) -> Option<(u32, Option<u32>)> {
-        let (gold, at) = self.income?;
-        let price = self
-            .price
-            .filter(|(price, seen)| *price <= gold && at.duration_since(*seen) < Self::PRICE_LASTS);
-        if let Some((price, _)) = price {
-            (self.price, self.income) = (None, None);
-            return Some((gold, Some(price)));
+        if let Some((price, seen)) = self.price {
+            let fits = |(gold, at): &(u32, Instant)| {
+                price <= *gold && at.duration_since(seen) < Self::PRICE_LASTS
+            };
+            if let Some(at) = self.income.iter().position(fits) {
+                self.price = None;
+                return Some((self.income.remove(at).0, Some(price)));
+            }
         }
-        if now.duration_since(at) < Self::ROUND_PAYS / 2 {
-            return None;
+        // Several champions may be sold in a row.
+        while let Some(&(gold, at)) = self.income.first() {
+            if now.duration_since(at) < Self::ROUND_PAYS / 2 {
+                break;
+            }
+            self.income.remove(0);
+            let calm = self
+                .planning
+                .is_some_and(|start| start < at && at.duration_since(start) >= Self::ROUND_PAYS);
+            if calm {
+                return Some((gold, None));
+            }
         }
-        self.income = None;
-        let calm = self
-            .planning
-            .is_some_and(|start| start < at && at.duration_since(start) >= Self::ROUND_PAYS);
-        calm.then_some((gold, None))
+        None
     }
 }
 
@@ -448,7 +455,8 @@ impl Engine {
         lang::choose(self.settings.language);
         self.names = Names::embedded();
         self.guide = Guide::embedded(&self.names);
-        self.guide.set_academy(self.web.comps(self.guide.set, false));
+        self.guide
+            .set_academy(self.web.comps(self.guide.set, false));
         let tiers = self.web.emblems(self.guide.set, false);
         self.guide.set_emblem_tiers(tiers);
         self.encounters = Encounters::embedded();
@@ -1081,8 +1089,9 @@ impl Engine {
                 "next": self.view.items.next,
                 "money": self.view.money.as_ref().map(|money| match money {
                     Money::Save(missing) => json!({ "save": missing }),
-                    Money::Push { level, price, spend, done } => json!({
-                        "push": level, "price": price, "spend": spend, "done": done,
+                    Money::Push { level, price, spend, waits, done } => json!({
+                        "push": level, "price": price, "spend": spend, "waits": waits,
+                        "done": done,
                     }),
                     Money::Roll { aims, any, rolls, spend, .. } => json!({
                         "roll": self.names.champions[aims[0].champion].name,
@@ -1193,6 +1202,13 @@ mod tests {
         till.earn(3, at(42));
         assert_eq!(till.sold(at(42)), Some((3, Some(3))));
         assert_eq!(till.sold(at(50)), None);
+        // Two in a row are two sales.
+        till.earn(3, at(51));
+        till.earn(4, at(52));
+        assert_eq!(till.sold(at(53)), None);
+        assert_eq!(till.sold(at(54)), Some((3, None)));
+        assert_eq!(till.sold(at(54)), None);
+        assert_eq!(till.sold(at(55)), Some((4, None)));
     }
 
     #[test]

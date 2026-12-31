@@ -31,8 +31,12 @@ const LUCK: f64 = 0.1;
 const STEP: f64 = 0.02;
 /// A champion with less than this part of the strength does not take over items.
 const EQUAL: f64 = 0.8;
-/// Traits that are the point of a comp begin here.
+/// Traits that are the point of a comp begin here, and what each champion of
+/// them adds to the board.
 const LONG: usize = 5;
+const LONG_WORTH: f64 = 0.05;
+/// Two changes at once have to be better by this much than one after the other.
+const TOGETHER: f64 = 1.02;
 /// Changes for an unlock, and how many boards are followed on the way.
 const CHANGES: usize = 4;
 const BOARDS: usize = 6;
@@ -145,14 +149,27 @@ pub fn played(comp: &Comp, names: &Names) -> Vec<Active> {
     found
 }
 
-/// A board with one champion more, or another one.
+/// Somebody who waits: the place in that list, and whose place on the board it
+/// would be. None is a free one.
+type Change = (usize, Option<usize>);
+
+/// Who waits, and the price in the shop.
+type Waiting = (Unit, Option<u32>);
+
+/// A board after one change or two.
 struct Attempt {
     gain: f64,
-    /// Where the new one waits.
-    place: usize,
-    out: Option<usize>,
+    changes: Vec<Change>,
     board: Vec<Unit>,
+    gold: u32,
     is_weaker: bool,
+}
+
+/// Places of champions without items.
+fn places(board: &[Unit]) -> impl Iterator<Item = usize> {
+    let bare = board.iter().enumerate();
+    bare.filter(|(_, unit)| unit.items.is_empty())
+        .map(|(at, _)| at)
 }
 
 /// Gold that comes for the gold that is kept.
@@ -190,7 +207,7 @@ impl Facts<'_> {
 
     /// Champions that wait on the bench, as far as it is known, and those in
     /// the shop with their prices.
-    fn waiting(&self) -> Vec<(Unit, Option<u32>)> {
+    fn waiting(&self) -> Vec<Waiting> {
         let held = self.hand.all().filter(|(_, copies)| *copies > 0);
         let held = held.filter(|(at, _)| !self.fights(*at));
         let mut all: Vec<_> = held
@@ -199,7 +216,7 @@ impl Facts<'_> {
         for card in self.shop {
             let Card::Champion(at) = *card else { continue };
             let new = self.unit(at, self.hand.copies(at) + 1);
-            let as_good = |(one, _): &(Unit, _)| one.id == new.id && one.stars >= new.stars;
+            let as_good = |(one, _): &Waiting| one.id == new.id && one.stars >= new.stars;
             if !self.fights(at) && !all.iter().any(as_good) {
                 all.push((new, Some(self.names.price(at))));
             }
@@ -264,7 +281,8 @@ impl Facts<'_> {
         let traits = traits(units, self.names);
         let long = traits.iter().filter_map(|(name, count)| {
             let step = self.names.reached(name, *count)?;
-            (step >= LONG && !self.names.counts_stars(name)).then_some(0.03 * step as f64)
+            let is_long = step >= LONG && !self.names.counts_stars(name);
+            is_long.then_some(LONG_WORTH * step as f64)
         });
         let shared = traits.iter().filter(|(id, _)| !self.names.is_unique(id));
         let steps: usize = shared.map(|(id, count)| self.names.steps(id, *count)).sum();
@@ -318,99 +336,172 @@ impl Facts<'_> {
         }
     }
 
+    /// The board after some changes, if there is enough gold for them.
+    fn attempt(
+        &self,
+        comp: Option<&Comp>,
+        (board, gold): (&[Unit], u32),
+        waiting: &[Waiting],
+        changes: Vec<Change>,
+    ) -> Option<Attempt> {
+        let mut next = board.to_vec();
+        let (mut after, mut hope) = (gold, 1.0);
+        for &(place, out) in &changes {
+            let (new, price) = &waiting[place];
+            if let Some(price) = *price {
+                if price > after {
+                    return None;
+                }
+                let out = out.map(|out| &board[out]);
+                after = self.gold_after(after, price, comp, out);
+                // Copies on the bench were chosen for a reason.
+                hope *= out.map_or(1.0, |out| self.hope(new) / self.hope(out));
+            }
+            match out {
+                Some(out) => next[out] = new.clone(),
+                None => next.push(new.clone()),
+            }
+        }
+        let bare = self.value(&next, comp) / self.value(board, comp).max(0.1);
+        let steps = f64::from(interest(after)) - f64::from(interest(gold));
+        let more = f64::from(after) - f64::from(gold);
+        Some(Attempt {
+            gain: bare * INTEREST.powf(steps) * SPENT.powf(more) * hope,
+            changes,
+            board: next,
+            gold: after,
+            is_weaker: bare < 0.995,
+        })
+    }
+
+    /// Two champions with the same trait, when only both of them together make
+    /// the board better.
+    fn pair(
+        &self,
+        comp: Option<&Comp>,
+        start: (&[Unit], u32),
+        waiting: &[Waiting],
+        free: usize,
+    ) -> Option<Attempt> {
+        let bare: Vec<Option<usize>> = places(start.0).map(Some).collect();
+        let outs: Vec<[Option<usize>; 2]> = match free {
+            0 => (0..bare.len())
+                .flat_map(|at| bare[at + 1..].iter().map(move |other| (at, *other)))
+                .map(|(at, other)| [bare[at], other])
+                .collect(),
+            1 => bare.iter().map(|out| [None, *out]).collect(),
+            _ => vec![[None, None]],
+        };
+        let traits = |unit: &Unit| {
+            let known = self.champion_of(unit).into_iter();
+            known.flat_map(|at| &self.names.champions[at].traits)
+        };
+        let mut best: Option<Attempt> = None;
+        for (at, (one, _)) in waiting.iter().enumerate() {
+            for (other, (two, _)) in waiting.iter().enumerate().skip(at + 1) {
+                let shared = traits(one).any(|id| traits(two).any(|same| same == id));
+                if one.id == two.id || !shared {
+                    continue;
+                }
+                for [first, second] in &outs {
+                    let changes = vec![(at, *first), (other, *second)];
+                    let found = self.attempt(comp, start, waiting, changes);
+                    let found = found.filter(|found| !found.is_weaker);
+                    let top = best.as_ref().map_or(0.0, |best| best.gain);
+                    best = found.filter(|found| found.gain > top).or(best);
+                }
+            }
+        }
+        best
+    }
+
+    /// The best single change.
+    fn single(
+        &self,
+        comp: Option<&Comp>,
+        start: (&[Unit], u32),
+        waiting: &[Waiting],
+        free: usize,
+    ) -> Option<Attempt> {
+        let outs: Vec<Option<usize>> = if free > 0 {
+            vec![None]
+        } else {
+            places(start.0).map(Some).collect()
+        };
+        let all = (0..waiting.len()).flat_map(|at| outs.iter().map(move |out| (at, *out)));
+        let all = all.filter_map(|change| self.attempt(comp, start, waiting, vec![change]));
+        let good = all.filter(|one| free > 0 || one.gain >= WORTH);
+        good.reduce(|best, one| if one.gain > best.gain { one } else { best })
+    }
+
     /// Champions on the bench and in the shop that would make the board better.
     /// Nobody with items makes way, because taking them off costs something.
     pub fn swaps(&self, comp: Option<&Comp>) -> Vec<Swap> {
-        let mut found = Vec::new();
         let Some(level) = self.level.filter(|_| !self.units.is_empty()) else {
-            return found;
+            return Vec::new();
         };
         // Those that were sold since the last fight have left a free place.
         let is_there = |unit: &&Unit| {
             let known = self.champion_of(unit);
             known.is_none_or(|at| self.hand.has(at))
         };
-        let mut board: Vec<Unit> = self.units.iter().filter(is_there).cloned().collect();
-        let (mut waiting, mut gold) = (self.waiting(), self.gold.unwrap_or(0));
+        let board: Vec<Unit> = self.units.iter().filter(is_there).cloned().collect();
+        let (all, gold) = (self.waiting(), self.gold.unwrap_or(0));
+        let free = |board: &[Unit]| usize::from(level).saturating_sub(board.len());
+        let mut found = Vec::new();
+        let (mut now, mut purse, mut waiting) = (board.clone(), gold, all.clone());
+        let mut whole = 1.0;
         while found.len() < SWAPS {
-            let now = self.value(&board, comp).max(0.1);
-            let is_full = board.len() >= usize::from(level);
-            let mut best: Option<Attempt> = None;
-            for (place, (new, price)) in waiting.iter().enumerate() {
-                if price.is_some_and(|price| price > gold) {
-                    continue;
-                }
-                let outs: Vec<Option<usize>> = if is_full {
-                    let bare = |at: &usize| board[*at].items.is_empty();
-                    (0..board.len()).filter(bare).map(Some).collect()
-                } else {
-                    vec![None]
-                };
-                for out in outs {
-                    let mut next = board.clone();
-                    match out {
-                        Some(out) => next[out] = new.clone(),
-                        None => next.push(new.clone()),
-                    }
-                    let bare = self.value(&next, comp) / now;
-                    let after = price.map_or(gold, |price| {
-                        self.gold_after(gold, price, comp, out.map(|out| &board[out]))
-                    });
-                    let steps = f64::from(interest(after)) - f64::from(interest(gold));
-                    let more = f64::from(after) - f64::from(gold);
-                    let mut gain = bare * INTEREST.powf(steps) * SPENT.powf(more);
-                    // Copies on the bench were chosen for a reason.
-                    if let Some(out) = out.filter(|_| price.is_some()) {
-                        gain *= self.hope(new) / self.hope(&board[out]);
-                    }
-                    let enough = !is_full || gain >= WORTH;
-                    if enough && best.as_ref().is_none_or(|other| gain > other.gain) {
-                        best = Some(Attempt {
-                            gain,
-                            place,
-                            out,
-                            board: next,
-                            is_weaker: bare < 0.995,
-                        });
-                    }
-                }
-            }
-            let Some(Attempt {
-                place,
-                out,
-                board: next,
-                is_weaker,
-                ..
-            }) = best
-            else {
+            let start = (&now[..], purse);
+            let Some(best) = self.single(comp, start, &waiting, free(&now)) else {
                 break;
             };
-            let (new, price) = waiting.remove(place);
-            if let Some(price) = price {
-                gold = self.gold_after(gold, price, comp, out.map(|out| &board[out]));
-            }
-            let out = out.map(|out| self.champion_of(&board[out]));
-            // Somebody unknown has no name to tell.
-            let (Some(new), Some(out)) = (
-                self.champion_of(&new),
-                out.map_or(Some(None), |o| o.map(Some)),
-            ) else {
+            let Some(swaps) = self.explain(comp, &now, &waiting, &best) else {
                 break;
             };
-            let why = if is_weaker {
-                Gain::Interest(gold)
+            found.extend(swaps);
+            whole *= best.gain;
+            for (place, _) in best.changes {
+                waiting.remove(place);
+            }
+            (now, purse) = (best.board, best.gold);
+        }
+        let start = (&board[..], gold);
+        let pair = self.pair(comp, start, &all, free(&board));
+        let pair = pair.filter(|pair| pair.gain >= WORTH && pair.gain > whole * TOGETHER);
+        let pair = pair.and_then(|pair| self.explain(comp, &board, &all, &pair));
+        pair.unwrap_or(found)
+    }
+
+    /// The changes in words. None when somebody unknown is part of them, who
+    /// has no name to tell.
+    fn explain(
+        &self,
+        comp: Option<&Comp>,
+        board: &[Unit],
+        waiting: &[Waiting],
+        done: &Attempt,
+    ) -> Option<Vec<Swap>> {
+        let changes = done.changes.iter().map(|&(place, out)| {
+            let (new, price) = &waiting[place];
+            let new = self.champion_of(new)?;
+            let out = match out {
+                Some(out) => Some(self.champion_of(&board[out])?),
+                None => None,
+            };
+            let why = if done.is_weaker {
+                Gain::Interest(done.gold)
             } else {
-                self.gain(comp, (&board, &next), out, new)
+                self.gain(comp, (board, &done.board), out, new)
             };
-            found.push(Swap {
+            Some(Swap {
                 out,
                 new,
                 why,
-                price,
-            });
-            board = next;
-        }
-        found
+                price: *price,
+            })
+        });
+        changes.collect()
     }
 
     /// Items of the plan that somebody else wears while the right champion is
@@ -861,6 +952,36 @@ mod tests {
         assert!(found[0].out.is_some());
         game.level = 6;
         assert_eq!(game.facts().swaps(None)[0].out, None);
+    }
+
+    /// From a real match: Viego and Garen fight, and then Annie comes. Only
+    /// together with Briar from the bench she makes five Ionic Spark.
+    #[test]
+    fn two_may_be_better_than_one_after_the_other() {
+        let mut game = Game::new();
+        (game.level, game.gold) = (5, 20);
+        let team = ["Elise", "Viego", "Garen"];
+        field(&mut game, &team.map(|name| (name, 1)));
+        let (sett, yunara) = (at(&game, "Sett"), at(&game, "Yunara"));
+        game.field(sett, 1, &["DA_IonicSpark19_Emblem"]);
+        game.field(yunara, 2, &["DA_Deathblade", "DA_LastWhisper"]);
+        hold(&mut game, "Briar", 1);
+        let before = game.facts().swaps(None);
+        assert!(before.iter().all(|one| one.price.is_none()), "{before:?}");
+        game.shop[1] = Card::Champion(at(&game, "Annie"));
+        let swaps = game.facts().swaps(None);
+        let five = Gain::Step("Ionic Spark".into(), 5);
+        assert_eq!(swaps.len(), 2, "{swaps:?}");
+        assert!(swaps.iter().all(|one| one.why == five), "{swaps:?}");
+        let mut outs: Vec<usize> = swaps.iter().filter_map(|one| one.out).collect();
+        outs.sort_unstable();
+        let mut gone = ["Viego", "Garen"].map(|name| at(&game, name));
+        gone.sort_unstable();
+        assert_eq!(outs, gone);
+        // Without the gold for her everything stays.
+        game.gold = 0;
+        let poor = game.facts().swaps(None);
+        assert!(poor.iter().all(|one| one.why != five), "{poor:?}");
     }
 
     #[test]

@@ -195,7 +195,10 @@ impl Hand {
             }
         }
         let Some(first) = found.iter().map(|(order, ..)| *order).min() else {
-            return Vec::new();
+            return match price {
+                Some(_) => Vec::new(),
+                None => self.see_sales(gold, comp, names),
+            };
         };
         found.retain(|(order, ..)| *order == first);
         // A wrong tip is worse than a missing one, so all that fit are gone. The
@@ -205,6 +208,36 @@ impl Hand {
             *held = held.saturating_sub(*copies);
         }
         found.into_iter().map(|(_, at, _)| at).collect()
+    }
+
+    /// Two different champions that were sold between two looks. Only when no
+    /// other two are worth as much.
+    fn see_sales(&mut self, gold: u32, comp: Option<&Comp>, names: &Names) -> Vec<usize> {
+        let planned = |at: usize| {
+            let mut spots = comp.into_iter().flat_map(|comp| &comp.board);
+            spots.any(|spot| spot.champion == at)
+        };
+        let mut single = Vec::new();
+        for (at, held) in self.copies.iter().filter(|(at, _)| !planned(**at)) {
+            for stars in 1..=3_u8 {
+                let size = copies_for(stars);
+                if held / size % 3 > 0 {
+                    single.push((*at, size, worth(names.champions[*at].cost, stars)));
+                }
+            }
+        }
+        let mut pairs = Vec::new();
+        for (place, one) in single.iter().enumerate() {
+            let others = single[place + 1..].iter();
+            let fits = others.filter(|other| other.0 != one.0 && other.2 + one.2 == gold);
+            pairs.extend(fits.map(|other| [*one, *other]));
+        }
+        let [pair] = pairs[..] else { return Vec::new() };
+        for (at, size, _) in pair {
+            let held = self.copies.entry(at).or_default();
+            *held = held.saturating_sub(size);
+        }
+        pair.map(|(at, ..)| at).to_vec()
     }
 
     pub fn see_board(&mut self, units: &[Unit], names: &Names) {
@@ -1020,6 +1053,16 @@ mod tests {
         assert_eq!(sell(&mut game, 3, Some(3)), [elise]);
         assert_eq!(game.hand.copies(elise), 1);
         assert!(sell(&mut game, 77, None).is_empty());
+        // Two different ones between two looks, a 3-cost and a 4-cost.
+        let (viego, garen) = (game.at("Viego"), game.at("Garen"));
+        game.hold("Viego", 1);
+        game.hold("Garen", 1);
+        let mut gone = sell(&mut game, 7, None);
+        gone.sort_unstable();
+        let mut both = [viego, garen];
+        both.sort_unstable();
+        assert_eq!(gone, both);
+        assert_eq!((game.hand.copies(viego), game.hand.copies(garen)), (0, 0));
     }
 
     #[test]
