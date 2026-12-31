@@ -1206,6 +1206,7 @@
   "{new} does the same as {old} and brings you to {gold} gold": "{new} fait la même chose que {old} et vous amène à {gold} PO",
   "Buy and field {name}": "Achetez et alignez {name}",
   "better board": "meilleur plateau",
-  "brings you to {gold} gold": "vous amène à {gold} PO"
+  "brings you to {gold} gold": "vous amène à {gold} PO",
+  "best here, but no room": "mieux ici, mais plus de place"
  }
 }

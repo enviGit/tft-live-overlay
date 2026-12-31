@@ -1208,6 +1208,7 @@
   "{new} does the same as {old} and brings you to {gold} gold": "{new} vale quanto {old} e ti porta a {gold} oro",
   "Buy and field {name}": "Compra e schiera {name}",
   "better board": "scacchiera migliore",
-  "brings you to {gold} gold": "ti porta a {gold} oro"
+  "brings you to {gold} gold": "ti porta a {gold} oro",
+  "best here, but no room": "meglio qui, ma non c'è posto"
  }
 }

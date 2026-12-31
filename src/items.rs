@@ -74,6 +74,8 @@ pub enum Cause {
     Suits,
     /// Better on this champion than on the bench.
     Room,
+    /// Made for this champion, who wears three items already.
+    Full,
     /// The emblem switches on this step of a trait.
     Step(String, usize),
     /// The comp has many champions of the trait.
@@ -713,17 +715,46 @@ impl<'a> Facts<'a> {
             found.champion = found.champion.or_else(|| self.idle(comp, id));
             found.champion.is_some_and(&mut has_room).then_some(found)
         });
-        // Nobody in the comp, but somebody who fights now.
+        // An artifact is made for a few champions and wasted on the others, so
+        // it waits for its owner. Anything else is better worn than kept.
+        let is_artifact = self.names.trait_of(id).is_none()
+            && !self.names.recipes.contains_key(self.names.plain(id));
+        let owner = || {
+            let best = comp.and_then(|comp| self.use_of(comp, id)?.champion);
+            let mut own = self.units.iter();
+            best.or_else(|| {
+                own.find_map(|unit| {
+                    let champion = self.names.by_id(&unit.id)?;
+                    self.suits(champion, id).then_some(champion)
+                })
+            })
+        };
+        let owner = is_artifact.then(owner).flatten();
+        // Nobody in the comp, but somebody who fights now, or who will.
         let one = planned.or_else(|| {
+            let board = || comp.into_iter().flat_map(|comp| &comp.board);
             let own = self.units.iter().filter_map(|unit| {
                 let champion = self.names.by_id(&unit.id)?;
+                Some((champion, unit.stars, unit.items.len()))
+            });
+            let later = board().map(|spot| (spot.champion, 0, 0));
+            let all = own.chain(later).filter_map(|(champion, stars, worn)| {
                 let fit = self.fit_of(champion, id);
-                (fit > 0 && has_room(champion)).then(|| {
+                let is_planned = board().any(|spot| spot.champion == champion);
+                let fits = if owner.is_some() {
+                    self.suits(champion, id)
+                } else {
+                    fit > 0
+                };
+                (fits && has_room(champion)).then(|| {
                     let cost = self.names.champions[champion].cost;
-                    (fit, unit.stars, cost, champion)
+                    let here = (stars > 0, fit, is_planned, Reverse(worn), stars, cost);
+                    (here, champion)
                 })
             });
-            let (_, _, _, champion) = own.max()?;
+            let Some((_, champion)) = all.max() else {
+                return Some(found(owner?, Cause::Full, 0.4));
+            };
             let cause = if self.suits(champion, id) {
                 Cause::Suits
             } else {
@@ -732,7 +763,8 @@ impl<'a> Facts<'a> {
             Some(found(champion, cause, 0.5))
         })?;
         let left = one.champion.and_then(|champion| room.get_mut(&champion));
-        left.into_iter().for_each(|left| *left -= 1);
+        left.into_iter()
+            .for_each(|left| *left = left.saturating_sub(1));
         Some(one)
     }
 
@@ -744,12 +776,14 @@ impl<'a> Facts<'a> {
         }
         let one = &self.names.champions[champion];
         let recipes = &self.names.recipes;
-        let Some(recipe) = recipes.get(self.names.plain(id)) else {
-            return usize::from(!self.has_trait_of(one, id));
-        };
-        if self.has_trait_of(one, id) {
+        // Armor is wasted on a carry, however much room there is.
+        let role = self.names.role_fit(champion, id);
+        if role == Some(0) || self.has_trait_of(one, id) {
             return 0;
         }
+        let Some(recipe) = recipes.get(self.names.plain(id)) else {
+            return role.map_or(1, usize::from);
+        };
         let good = one.good.iter().filter_map(|good| recipes.get(good));
         good.flatten().filter(|part| recipe.contains(part)).count()
     }
@@ -1092,6 +1126,63 @@ mod tests {
         game.units.clear();
         game.field(carry, 2, &["DA_ThiefsGlovesRadiant"]);
         assert_eq!(game.facts().room(Some(&comp), carry), 0);
+    }
+
+    /// From a real match: an artifact for tanks went to Twisted Fate, because
+    /// he had room and nobody was known to like it.
+    #[test]
+    fn an_artifact_goes_to_somebody_with_the_right_stats() {
+        let mut game = Game::new();
+        let at = |game: &Game, name: &str| {
+            let mut all = game.names.champions.iter();
+            all.position(|one| one.name == name).unwrap()
+        };
+        let (fate, zac) = (at(&game, "Twisted Fate"), at(&game, "Zac"));
+        let yorick = at(&game, "Yorick");
+        let full = ["DA_WarmogsArmor", "DA_BrambleVest", "DA_DragonsClaw"];
+        game.field(fate, 2, &[]);
+        game.field(yorick, 2, &full);
+        game.hold(&["DA_Artifact_AegisOfDawn"]);
+        // Better nobody than a carry.
+        assert!(game.facts().items(None).gives.is_empty());
+        game.field(zac, 1, &[]);
+        let gives = game.facts().items(None).gives;
+        assert_eq!(gives[0].champion, Some(zac));
+        let fit = |one, item| game.names.role_fit(one, item);
+        assert_eq!(fit(fate, "DA_Artifact_LichBane"), Some(4));
+        assert_eq!(fit(zac, "DA_Artifact_LichBane"), Some(0));
+        assert_eq!(fit(zac, "DA_Bloodthirster"), Some(1));
+        assert_eq!(fit(zac, "DA_ThiefsGloves"), None);
+    }
+
+    /// Dawncore is made for Jax. When he is full, it is not for Seraphine.
+    #[test]
+    fn an_artifact_waits_for_its_owner() {
+        let mut game = Game::new();
+        let at = |game: &Game, name: &str| {
+            let mut all = game.names.champions.iter();
+            all.position(|one| one.name == name).unwrap()
+        };
+        let (jax, seraphine) = (at(&game, "Jax"), at(&game, "Seraphine"));
+        game.field(seraphine, 2, &[]);
+        game.field(
+            jax,
+            2,
+            &["DA_Deathblade", "DA_Bloodthirster", "DA_LastWhisper"],
+        );
+        game.hold(&["DA_Artifact_Dawncore"]);
+        let gives = game.facts().items(None).gives;
+        assert_eq!(gives[0].champion, Some(jax));
+        assert_eq!(gives[0].cause, Cause::Full);
+        game.units.last_mut().unwrap().items.pop();
+        let gives = game.facts().items(None).gives;
+        assert_eq!(gives[0].champion, Some(jax));
+        assert_eq!(gives[0].cause, Cause::Suits);
+        // Without him it is better on her than on the bench.
+        game.units.pop();
+        let gives = game.facts().items(None).gives;
+        assert_eq!(gives[0].champion, Some(seraphine));
+        assert_eq!(gives[0].cause, Cause::Room);
     }
 
     /// The case from the first match: all three items of the carry are built,

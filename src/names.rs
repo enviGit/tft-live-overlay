@@ -131,6 +131,9 @@ pub struct Names {
     pub recipes: BTreeMap<String, [String; 2]>,
     /// Of items and champions by id.
     effects: BTreeMap<String, Effect>,
+    /// How much champions and finished items are about tanking, attack and
+    /// magic, 0 to 2 each.
+    roles: BTreeMap<String, [u8; 3]>,
     /// The trait that each emblem gives.
     emblems: BTreeMap<String, String>,
     /// XP needed to leave level 1, 2 and so on.
@@ -167,6 +170,11 @@ impl Names {
             let parts: [String; 2] = texts(parts).try_into().ok()?;
             Some((id.clone(), parts))
         };
+        let roles = data["roles"].as_object().into_iter().flatten();
+        let role = |(id, parts): (&String, &Value)| {
+            let part = |at: usize| Some(parts[at].as_u64()? as u8);
+            Some((id.clone(), [part(0)?, part(1)?, part(2)?]))
+        };
         let traits = data["traits"].as_object().into_iter().flatten();
         let traits = traits.map(|(id, data)| {
             let steps = data["steps"].as_array().into_iter().flatten();
@@ -200,6 +208,7 @@ impl Names {
                 .filter_map(|(id, english)| Some((id.clone(), name(id, english.as_str()?))))
                 .collect(),
             recipes: recipes.filter_map(recipe).collect(),
+            roles: roles.filter_map(role).collect(),
             xp: list("xp")
                 .iter()
                 .filter_map(|need| Some(need.as_u64()? as u32))
@@ -223,6 +232,22 @@ impl Names {
 
     pub fn trait_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.traits.get(id).map_or(id, |found| &found.name)
+    }
+
+    /// How well the stats of an item go with a champion. 0 when they are wasted,
+    /// None when the item has none.
+    pub fn role_fit(&self, champion: usize, item: &str) -> Option<u8> {
+        let own = self.roles.get(&self.champions[champion].id)?;
+        let given = self.roles.get(item)?;
+        let meets = |at: usize| given[at] == 2 && own[at] > 0;
+        Some(if !(0..3).any(meets) {
+            0
+        } else if own[0] == 2 && (given[1] == 2 || given[2] == 2) {
+            // A tank has no use for half of it.
+            1
+        } else {
+            own.iter().zip(given).map(|(own, given)| own * given).sum()
+        })
     }
 
     /// How many steps of a trait this many champions switch on.

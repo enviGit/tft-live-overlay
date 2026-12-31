@@ -1214,6 +1214,7 @@
   "{new} does the same as {old} and brings you to {gold} gold": "{new} faz o mesmo que {old} e deixa você com {gold} de ouro",
   "Buy and field {name}": "Compre e coloque {name}",
   "better board": "tabuleiro melhor",
-  "brings you to {gold} gold": "deixa você com {gold} de ouro"
+  "brings you to {gold} gold": "deixa você com {gold} de ouro",
+  "best here, but no room": "melhor aqui, mas sem espaço"
  }
 }

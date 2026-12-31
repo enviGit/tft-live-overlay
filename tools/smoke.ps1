@@ -96,9 +96,17 @@ function Write-Stats([int]$Hp, [string[]]$Units) {
 }
 function Get-State { if (Test-Path $trace) { Get-Content $trace -Tail 1 | ConvertFrom-Json } }
 $failed = @()
+# The machines of GitHub sometimes complain about their paging file, in a window
+# in the middle of the screen.
+function Close-Complaint {
+    if (-not $env:GITHUB_ACTIONS) { return }
+    $window = [Native]::FindWindowW("#32770", "System Properties")
+    if ($window -ne [IntPtr]::Zero) { [void][Native]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+}
 function Expect([string]$What, [scriptblock]$Check, [int]$Seconds = 8) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
+        Close-Complaint
         $state = Get-State
         if ($state -and (& $Check $state)) { "OK    {0}: after {1:N1} s" -f $What, $watch.Elapsed.TotalSeconds; return }
         Wait-Pumping 50

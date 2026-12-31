@@ -625,6 +625,7 @@ impl Pages<'_> {
             Cause::Guide => tr("from the guide").into(),
             Cause::Suits => tr("a good item here").into(),
             Cause::Room => tr("has room for items").into(),
+            Cause::Full => tr("best here, but no room").into(),
             Cause::Step(id, step) => {
                 let name = name(id);
                 fill(
@@ -668,7 +669,7 @@ impl Pages<'_> {
     fn to_give(&self, one: &Use) -> Option<Row> {
         let names = &self.engine.names;
         let what = match names.kind(&one.item) {
-            Some(Kind::Duplicator(_)) if matches!(one.cause, Cause::Last(_)) => tr("Keep"),
+            _ if matches!(one.cause, Cause::Last(_) | Cause::Full) => tr("Keep"),
             Some(Kind::Duplicator(_)) => tr("Use"),
             _ => tr("Put on"),
         };

@@ -40,6 +40,7 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - **Double Up.** The partner is recognised by the shared HP.
 - **Effects.** Less healing, armor and magic resist do not add up, so the program knows which items and champions cause them. It cannot see effects from augments.
 - **Chance to hit** is for the next copy and for the whole goal of the advice, such as all copies that three stars still need. With several champions to roll for, the panel also gives the chance to see any of them. Free rerolls count, and so does a duplicator when it makes the last copy. Copies that rivals hold on their benches are not known.
+- **Who gets an item** follows the guide, then the lists of good items. Without either, the stats of the item have to fit the role that the game gives the champion. An artifact waits for the champion whose list has it, even when that one is full.
 - **A better board** compares strength from stars, items, costs and traits, with the comp as a goal. Champions from the shop are weighed against the gold and the interest that they cost. It is a rule of thumb, not statistics. It never tells anybody to take items off, and it does not know what your augments change.
 - **Many traits at once**, as Smeech needs, are searched among the champions you hold, those in the shop and cheap ones. A board like that may lose the fight.
 - **Places for items.** Nobody gets a fourth item. What went from the bench to a champion since the last fight is a guess until the next fight begins.

@@ -1156,6 +1156,7 @@
   "{new} does the same as {old} and brings you to {gold} gold": "{new} zastąpi postać {old} i da Ci {gold} golda",
   "Buy and field {name}": "Kup i wystaw: {name}",
   "better board": "lepsza plansza",
-  "brings you to {gold} gold": "da Ci {gold} golda"
+  "brings you to {gold} gold": "da Ci {gold} golda",
+  "best here, but no room": "tu pasuje najlepiej, ale nie ma miejsca"
  }
 }

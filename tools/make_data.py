@@ -14,6 +14,7 @@ What the board has to show for an unlock is written down here by hand, from the
 unlock texts. Conditions that no file or screen part tells are left as text.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -482,6 +483,58 @@ def colours(traits: dict[str, dict]) -> dict[str, dict]:
     return found
 
 
+# What a stat is good for: tanks, attack or magic, and how much of it counts as one.
+STATS = [
+    (0, 20, r"(base)?(armor|mr|magicresist)(base)?"),
+    (0, 150, r"(base|max)?(health|hp)(max)?(base|bonus)?"),
+    (0, 0.06, r"(max)?health(max)?multiplierminusone|healthmaxpercentminusone"),
+    (1, 0.1, r"(base)?(attackdamage|ad)(base|bonus)?"),
+    (1, 0.15, r"(base)?(attackspeed|as)(base)?minusone"),
+    (1, 0.2, r"(base)?(critchance|criticalstrikechance)(base)?"),
+    (2, 0.1, r"(base)?(abilitypower|ap)(base|bonus)?"),
+]
+# Its attack speed depends on the missing health, and gloves are for anybody.
+ROLES = {"DA_Artifact_HellfireHatchet": [1, 2, 0], "DA_ThiefsGloves": None, "DA_ThiefsGlovesRadiant": None}
+
+
+def item_role(effects: dict) -> list[int] | None:
+    """How much an item is for tanks, attack and magic, 0 to 2 each."""
+    points = [0.0, 0.0, 0.0]
+    for key, value in effects.items():
+        key = key.replace("_", "").lower()
+        for kind, unit, stat in STATS:
+            if isinstance(value, (int, float)) and re.fullmatch(stat, key):
+                points[kind] += value / unit
+    most = max(points)
+    return [2 if p >= 0.6 * most else int(p >= 0.25 * most) for p in points] if most else None
+
+
+def champion_role(role: str) -> list[int]:
+    """The same for a champion, from words such as "ADCarry"."""
+    school = [int(role.startswith("AD")), int(role.startswith("AP"))]
+    if role.endswith("Tank"):
+        return [2, 0, 0]
+    tough = int(role.endswith("Fighter") or not any(school))
+    return [tough, *(2 * one if any(school) else 1 for one in school)]
+
+
+def roles(champions: list[dict], items: dict) -> dict[str, list[int]]:
+    """What champions and finished items are for, by id."""
+    if len(sys.argv) < 3:
+        old = json.loads((Path(__file__).parent.parent / "data/game.json").read_text(encoding="utf-8"))
+        return old["roles"]
+    data = json.loads((Path(sys.argv[2]) / "en_us.json").read_text(encoding="utf-8"))
+    known = {one["apiName"]: one.get("role") for part in data["setData"] for one in part["champions"]}
+    found = {c["id"]: champion_role(known[c["id"]]) for c in champions if known.get(c["id"])}
+    for one in data["items"]:
+        ident = one["apiName"]
+        if ident in items and ident not in found and "_Component_" not in ident and "_Emblem" not in ident:
+            role = ROLES[ident] if ident in ROLES else item_role(one.get("effects") or {})
+            if role:
+                found[ident] = role
+    return found
+
+
 def official(file: Path, english: dict[str, str], ours: dict[str, str]) -> dict[str, str]:
     """The names of a language by id, from a file of CommunityDragon."""
     data = json.loads(file.read_text(encoding="utf-8"))
@@ -632,6 +685,7 @@ def main() -> None:
         ],
         "items": {i["id"]: both(i["name"], i.get("name_pl")) for i in source["items"]},
         "recipes": {i["id"]: i["recipe"] for i in source["items"] if i.get("recipe")},
+        "roles": roles(champions, {i["id"] for i in source["items"]}),
         "augments": [
             {
                 "id": a["id"],
