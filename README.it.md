@@ -21,6 +21,7 @@ Un compagno per Teamfight Tactics che segue la partita da solo. Un unico `.exe` 
 - **Sblocchi** - la regola di ogni campione bloccato, i tuoi progressi quando la scacchiera li mostra e chi schierare per riuscirci. Per Smeech anche chi scambiare per uno scontro
 - **Encounter** - cosa ha di speciale questa partita, letto dallo schermo. In Tocker's Trials non c'è, quindi lì non viene chiesto
 - **Team Planner** - il codice della composizione viene copiato quando la scegli, pronto da incollare nel gioco
+- **Double Up** - una lista di composizioni a parte, secondo la posizione media in quella modalità. Durante una partita così anche i voti la seguono
 - **Schede rapide** - probabilità del negozio, mani di Twisted Fate, sfere, trucchi nascosti e cronologia della partita, in schede e con immagini
 - **Aggiornamenti** - una nuova versione si installa da sola e parte la volta dopo
 
@@ -34,15 +35,21 @@ Riot non permette ad altri programmi di dare consigli in base allo stato della p
 
 - **Negozio** - un'etichetta sopra le carte che vale la pena comprare, con il motivo: nel piano, coppia, stella, sblocca qualcuno
 - **Oggetti** - cosa costruire e per chi, più oggetti validi se il migliore non è possibile e quale componente cercare. Riduzione di cure, armatura o resistenza magica non viene consigliata due volte. Segnala anche gli oggetti sul campione sbagliato, e una rimozione oggetti in panchina viene prima della vendita
-- **Artefatti, oggetti radiosi ed emblemi** - a chi dare ciò che hai in panchina. Un emblema può anche liberare un posto: il pannello dice chi non serve più e chi è meglio
+- **Artefatti, oggetti radiosi ed emblemi** - a chi dare ciò che hai in panchina, in base a come sono finite le partite con quegli oggetti. Un emblema può anche liberare un posto: il pannello dice chi non serve più e chi è meglio
 - **Scacchiera** - chi dalla panchina o dal negozio la migliorerebbe: per il livello successivo di un tratto, per il piano o come campione da 5 a fine partita
 - **Oro** - quando salire di livello, quando e per chi cercare, fino a tre campioni insieme, e la probabilità della prossima copia e di tutte quelle che mancano
+- **Tre stelle di un campione da 4 o 5** - quante copie mancano, quante ne hanno gli altri e la probabilità con tutto il tuo oro. Contro altri solo quando quasi tutta la lobby è al livello 7 o 8
 - **Composizioni adatte** - in base a campioni, oggetti, artefatti, emblemi ed encounter, con un piano B
 - **Impianti e scelta degli oggetti** - la scelta migliore per la tua composizione. Con Pandora's Items contano di più gli impianti che danno oggetti, e il pannello dice quale componente tenere
 
 **Avversari e probabilità**
 
-- La probabilità di battere ogni avversario e chi ha i tuoi campioni
+- La probabilità di battere ogni avversario, cosa gioca, AD o AP, e chi ha i tuoi campioni
+- Un avviso quando qualcuno è vicino alle tre stelle su un campione da 4 o 5, e quante copie devi tenere per impedirlo
+
+**Chi c'è nella lobby**
+
+- Rango, posizione media, carry preferiti e one-trick tra gli altri giocatori all'inizio della partita, e chi vorrà probabilmente i tuoi campioni. Per questo i nomi degli altri giocatori vanno a [tactics.tools](https://tactics.tools/), che ha i loro profili pubblici
 
 ## Leggero
 
@@ -78,7 +85,7 @@ Un `?` significa che un valore non è stato letto. Gli encounter vengono riconos
 
 ## Come funziona
 
-Il programma legge due file che il client di TFT scrive da solo e poche piccole parti dello schermo. Non tocca la memoria del gioco, non inietta nulla, non intercetta la rete e non invia comandi al gioco. Non raccoglie niente: né rapporti, né statistiche, né account. I dettagli, in inglese: [How it works](docs/how-it-works.md).
+Il programma legge due file che il client di TFT scrive da solo, la tua regione dalle impostazioni del client Riot e poche piccole parti dello schermo. Non tocca la memoria del gioco, non inietta nulla, non intercetta la rete e non invia comandi al gioco. Non raccoglie niente: né rapporti, né statistiche, né account. Niente di una partita lascia il tuo computer, tranne i nomi degli altri se attivi la lobby. I dettagli, in inglese: [How it works](docs/how-it-works.md).
 
 ## Compilare
 

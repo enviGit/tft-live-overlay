@@ -2,7 +2,7 @@
 
 use std::cmp::Reverse;
 
-use crate::{client::PLACES, coach::Facts, guide::Comp};
+use crate::{client::PLACES, coach::Facts, guide::Comp, names::Kind};
 
 /// Champions to take instead.
 const INSTEAD: usize = 3;
@@ -56,9 +56,36 @@ impl Facts<'_> {
         champions.iter().filter(has).count()
     }
 
+    /// Champions of the comp that something on the bench is for, which the plan
+    /// does not mention: nobody else would wear it as well.
+    pub fn waited_for(&self, comp: &Comp) -> Vec<usize> {
+        let held = self.items.into_iter().flatten();
+        let held = held.filter(|(id, count)| {
+            let kind = self.names.kind(id);
+            let is_worn = matches!(
+                kind,
+                Some(Kind::Finished | Kind::Artifact | Kind::Radiant)
+            );
+            **count > 0 && is_worn
+        });
+        let best = held.filter_map(|(id, _)| {
+            let known = self.use_of(comp, id).and_then(|one| one.champion);
+            known.or_else(|| {
+                let open = comp.board.iter().filter(|spot| spot.items.len() < PLACES);
+                let all = open.map(|spot| (self.fit_of(spot.champion, id), spot.champion));
+                let best = all.max_by_key(|(fit, at)| (*fit, Reverse(*at)))?;
+                (best.0 > 0).then_some(best.1)
+            })
+        });
+        best.collect()
+    }
+
     pub fn spare(&self, comp: &Comp) -> Option<Spare> {
         let all = &self.names.champions;
         let board = comp.champions();
+        let mut busy = self.waited_for(comp);
+        let geared = self.units.iter().filter(|unit| !unit.items.is_empty());
+        busy.extend(geared.filter_map(|unit| self.names.by_id(&unit.id)));
         let found = self.extra_emblems(comp).into_iter().filter_map(|emblem| {
             let given = self.names.trait_of(emblem)?;
             let has = |at: usize| all[at].traits.iter().any(|own| own == given);
@@ -80,7 +107,11 @@ impl Facts<'_> {
                 spots.map(|spot| spot.items.len()).sum::<usize>()
             };
             let needless = board.iter().copied().filter(|at| {
-                has(*at) && comp.carry != Some(*at) && holds(*at) < 2 && is_needless(*at)
+                has(*at)
+                    && comp.carry != Some(*at)
+                    && holds(*at) < 2
+                    && !busy.contains(at)
+                    && is_needless(*at)
             });
             let options = needless.filter_map(|champion| {
                 let left: Vec<usize> = board.iter().copied().filter(|at| *at != champion).collect();
@@ -170,6 +201,30 @@ mod tests {
         game.hold(&["DA_InfinityEdge"]);
         let builds = game.facts().items(Some(&left)).builds;
         assert!(builds.iter().all(|one| one.champion != spare.champion));
+    }
+
+    /// From a real match: with a Renegade emblem Graves is only one more
+    /// Renegade, but nobody else has a use for the Titanic Hydra on the bench.
+    #[test]
+    fn whoever_an_item_waits_for_is_needed() {
+        let mut game = Game::new();
+        let mut comps = game.guide.comps.iter();
+        let comp = comps.find(|comp| comp.name.starts_with("Qiyana Evelynn"));
+        let comp = comp.unwrap().clone();
+        let mut all = game.names.champions.iter();
+        let graves = all.position(|one| one.name == "Graves").unwrap();
+        let emblem = emblem_of(&game, "Renegade");
+        game.hold(&[&emblem]);
+        let freed = |game: &Game| game.facts().spare(&comp).map(|one| one.champion);
+        let before = freed(&game);
+        game.hold(&["DA_Artifact_TitanicHydra"]);
+        assert_eq!(game.facts().waited_for(&comp), [graves]);
+        assert_ne!(freed(&game), Some(graves), "{before:?}");
+        // The same when he wears it already.
+        game.items.clear();
+        game.hold(&[&emblem]);
+        game.field(graves, 1, &["DA_Artifact_TitanicHydra"]);
+        assert_ne!(freed(&game), Some(graves));
     }
 
     #[test]

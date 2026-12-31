@@ -124,6 +124,8 @@ struct Trait {
     varies: bool,
     /// The stars of the champions count, not the champions.
     stars: bool,
+    /// It pays out over several rounds, and only while it is switched on.
+    gathers: bool,
 }
 
 pub struct Names {
@@ -193,6 +195,7 @@ impl Names {
                     .collect(),
                 varies: data["varies"] == true,
                 stars: data["stars"] == true,
+                gathers: data["gathers"] == true,
             };
             (id.clone(), one)
         });
@@ -300,6 +303,12 @@ impl Names {
     /// Whether the stars of the champions switch a trait on.
     pub fn counts_stars(&self, id: &str) -> bool {
         self.traits.get(id).is_some_and(|found| found.stars)
+    }
+
+    /// Whether a trait collects something from round to round, such as the
+    /// Bling of True Damage. Whoever breaks it up loses more than one fight.
+    pub fn gathers(&self, id: &str) -> bool {
+        self.traits.get(id).is_some_and(|found| found.gathers)
     }
 
     /// Whether one champion is all that a trait ever takes.
@@ -538,6 +547,8 @@ mod tests {
             [true, true, false, false, false, false]
         );
         assert!(names.counts_stars("K/DA") && !names.counts_stars("Beach Pop"));
+        assert!(names.gathers("True Damage") && names.gathers("Hyperpop"));
+        assert!(!names.gathers("Bodyguard") && !names.gathers("Ionic Spark"));
         // One more champion can bring up to three stars.
         assert_eq!(
             (names.next_step("K/DA", 2), names.next_step("Beach Pop", 2)),

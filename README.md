@@ -21,6 +21,7 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 - **Unlocks** - the rule for every locked champion, your progress where the board can tell, and who to field for it. For Smeech that includes whom to swap for one fight
 - **Encounter** - what is special in this match, read from the screen. Tocker's Trials has none, so nobody is asked there
 - **Team Planner** - the code of your comp is copied when you choose it, ready to paste into the game
+- **Double Up** - its own list of comps, sorted by the average place there. During such a match the grades follow it as well
 - **Cheat sheets** - shop odds, Twisted Fate hands, loot orbs, hidden tricks and the history of the match, on tabs and with pictures
 - **Updates** - a new version installs itself and starts the next time
 
@@ -34,15 +35,21 @@ Riot does not allow other programs to advise by the state of the game or to show
 
 - **Shop** - a label above the cards worth buying, and why: in plan, pair, star up, unlocks another champion
 - **Items** - what to build and for whom, a choice of good items when the best one is out of reach, and which component to look for next. Less healing, armor or magic resist is not suggested twice. Items that sit on the wrong champion are pointed out as well, and a remover from your bench comes before selling anybody
-- **Artifacts, radiant items and emblems** - who should get what lies on your bench. An emblem can also free a place: the panel says who is not needed any more and who is better
+- **Artifacts, radiant items and emblems** - who should get what lies on your bench, by how matches ended with it. An emblem can also free a place: the panel says who is not needed any more and who is better
 - **Board** - who on the bench or in the shop would make it better: for the next step of a trait, for the plan, or a 5-cost late in the match
 - **Gold** - when to level, when to roll and for whom, up to three champions at once, and the chance to hit the next copy and all that are missing
+- **Three stars of a 4- or 5-cost** - how many copies are missing, how many others hold and the chance with all of your gold. Against others only once most of the lobby is on level 7 or 8
 - **Comps that fit** - by your champions, items, artifacts, emblems and the encounter, with a plan B
 - **Augments and item choices** - the best pick for your comp. With Pandora's Items, augments that give items count more, and the panel names the component to hold on to
 
 **Rivals and chance**
 
-- The chance to win against each opponent, and who holds your champions
+- The chance to win against each opponent, what they play, AD or AP, and who holds your champions
+- A warning when somebody is close to three stars on a 4- or 5-cost, and how many copies you have to hold to stop it
+
+**Who is in the lobby**
+
+- Rank, average place, favourite carries and one-tricks among the other players at the start of a match, and who is likely to want your champions. For this the names of the other players go to [tactics.tools](https://tactics.tools/), which has their public profiles
 
 ## Light on resources
 
@@ -78,7 +85,7 @@ A `?` means that a value could not be read. Encounters are recognised in English
 
 ## How it works
 
-The program reads two files that the TFT client writes by itself, and a few small parts of the screen. It does not touch the memory of the game, inject anything, intercept the network or send input to the game. It collects nothing: no reports, no statistics, no accounts. The details are in [How it works](docs/how-it-works.md).
+The program reads two files that the TFT client writes by itself, your region from the settings of the Riot Client, and a few small parts of the screen. It does not touch the memory of the game, inject anything, intercept the network or send input to the game. It collects nothing: no reports, no statistics, no accounts. Nothing about a match leaves your computer, except for the names of the others when you switch the lobby on. The details are in [How it works](docs/how-it-works.md).
 
 ## Building
 

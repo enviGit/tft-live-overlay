@@ -750,17 +750,19 @@ try {
     # Two copies of two stars each, for the player and for a rival.
     $small = "DA_Vi19", "DA_Braum19", "DA_Olaf19"; $big = $small + "DA_Swain19", "DA_Illaoi19", "DA_Lux19", "DA_Zoe19"
     $mine = "DA_Jhin19", "DA_Jhin19:", "DA_Olaf19:", "DA_Sett19:", "DA_Lux19:", "DA_Jax19:"
-    $boards = 1..7 | ForEach-Object { , $small }; $boards[2] = $small + "DA_19_Ahri", "DA_19_Ahri"
+    $boards = 1..7 | ForEach-Object { , $small }; $boards[2] = $small + "DA_Xayah19", "DA_Xayah19"
+    $level.Text = "Lvl. 8"; $xp.Text = "10/68"; Set-Gold "90"
+    Expect "level 8 in Double Up" { param($s) $s.level -eq 8 -and $s.gold -eq 90 }
     Write-Stats 60 $mine $boards
     Expect "too early for three stars of expensive champions" { param($s) $s.units -eq 6 -and $s.copies.Jhin -ge 6 -and $null -eq $s.chase -and @($s.threats).Count -eq 0 }
-    $boards = 1..7 | ForEach-Object { , $big }; $boards[2] = $big + "DA_19_Ahri", "DA_19_Ahri"
+    $boards = 1..7 | ForEach-Object { , $big }; $boards[2] = $big + "DA_Xayah19", "DA_Xayah19"
     Write-Stats 60 $mine $boards
-    Expect "close to three stars" { param($s) $s.chase -and $s.chase[0] -eq "Jhin" -and $s.chase[2] -eq 0 -and $s.chase[3] -eq 10 }
-    Expect "a rival who is close as well" { param($s) @($s.threats).Count -eq 1 -and $s.threats[0][0] -eq "Ahri" -and $s.threats[0][1] -eq 6 }
+    Expect "close to three stars" { param($s) $s.chase -and $s.chase[0] -eq "Jhin" -and $s.chase[2] -eq 0 -and $s.chase[3] -eq 10 -and $s.chase[5] -gt 0.01 }
+    Expect "a rival who is close as well" { param($s) @($s.threats).Count -eq 1 -and $s.threats[0][0] -eq "Xayah" -and $s.threats[0][1] -eq 6 }
     "Chase: $((Get-State).chase | ConvertTo-Json -Compress), threats: $((Get-State).threats | ConvertTo-Json -Compress -Depth 4), rivals: $((Get-State).rivals | ConvertTo-Json -Compress -Depth 4)"
     Show-InPictures $true; Save-Panel "duo"
     Push "Open(Lobby)"; Save-Panel "lobby"; Save-Scrolled "lobby-2"; Push "Back"
-    Save-Scrolled "duo-2"; Save-Scrolled "duo-3"
+    Push "EveryRival"; Save-Scrolled "duo-2"; Save-Scrolled "duo-3"
     Push "Open(Settings)"; Push "Open(Regions)"; Save-Panel "regions"; Push "Region(None)"
     Expect "back in the settings" { param($s) $s.panel.screen -eq "Settings" }
     Push "Open(Regions)"; Push "Region(Some(1))"; Expect "EUNE again" { param($s) $s.home -eq "eune" }

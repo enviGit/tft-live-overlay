@@ -21,6 +21,7 @@ Um companheiro para Teamfight Tactics que acompanha a partida sozinho. Um único
 - **Desbloqueios** - a regra de cada campeão bloqueado, seu progresso quando o tabuleiro mostra e quem colocar para conseguir. No caso do Smeech, também quem trocar por um combate
 - **Encounter** - o que esta partida tem de especial, lido da tela. Em Tocker's Trials não existe, então lá o programa não pergunta
 - **Team Planner** - o código da composição é copiado quando você a escolhe, pronto para colar no jogo
+- **Double Up** - uma lista própria de composições, pela posição média nesse modo. Durante uma partida assim, as notas também seguem isso
 - **Guias rápidos** - chances da loja, mãos do Twisted Fate, orbes, truques escondidos e histórico da partida, em abas e com imagens
 - **Atualizações** - uma versão nova se instala sozinha e abre na próxima vez
 
@@ -34,15 +35,21 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 
 - **Loja** - uma etiqueta sobre as cartas que valem a compra, com o motivo: no plano, par, estrela, desbloqueia alguém
 - **Itens** - o que montar e para quem, várias opções boas quando a melhor não dá e qual componente procurar. Reduzir cura, armadura ou resistência mágica não é sugerido duas vezes. Também aponta itens no campeão errado, e um removedor de item do seu banco vem antes da venda
-- **Artefatos, itens radiantes e emblemas** - quem deve receber o que está no seu banco. Um emblema também pode liberar um lugar: o painel diz quem não é mais necessário e quem é melhor
+- **Artefatos, itens radiantes e emblemas** - quem deve receber o que está no seu banco, conforme as partidas com isso terminaram. Um emblema também pode liberar um lugar: o painel diz quem não é mais necessário e quem é melhor
 - **Tabuleiro** - quem do banco ou da loja o deixaria melhor: para o próximo nível de uma característica, para o plano ou como custo 5 no fim do jogo
 - **Ouro** - quando subir de nível, quando e por quem rolar, até três campeões de uma vez, e a chance da próxima cópia e de todas as que faltam
+- **Três estrelas de um campeão de 4 ou 5 de ouro** - quantas cópias faltam, quantas os outros têm e a chance com todo o seu ouro. Contra outros, só quando quase todo o lobby está no nível 7 ou 8
 - **Composições que combinam** - por campeões, itens, artefatos, emblemas e encounter, com um plano B
 - **Aprimoramentos e escolha de itens** - a melhor escolha para a sua composição. Com Pandora's Items, aprimoramentos que dão itens contam mais, e o painel diz qual componente guardar
 
 **Adversários e chance**
 
-- A chance de vencer cada adversário e quem está com os seus campeões
+- A chance de vencer cada adversário, o que ele joga, AD ou AP, e quem está com os seus campeões
+- Um aviso quando alguém está perto de três estrelas em um campeão de 4 ou 5 de ouro, e quantas cópias você precisa segurar para impedir
+
+**Quem está no lobby**
+
+- Elo, posição média, carries favoritos e one-tricks entre os outros jogadores no início da partida, e quem deve querer os seus campeões. Para isso, os nomes dos outros jogadores vão para o [tactics.tools](https://tactics.tools/), que tem os perfis públicos deles
 
 ## Bem leve
 
@@ -78,7 +85,7 @@ Um `?` quer dizer que um valor não pôde ser lido. Os encounters só são recon
 
 ## Como funciona
 
-O programa lê dois arquivos que o próprio cliente do TFT escreve e poucas partes pequenas da tela. Ele não mexe na memória do jogo, não injeta nada, não intercepta a rede e não envia comandos ao jogo. Não coleta nada: nem relatórios, nem estatísticas, nem contas. Os detalhes, em inglês: [How it works](docs/how-it-works.md).
+O programa lê dois arquivos que o próprio cliente do TFT escreve, a sua região nas configurações do cliente da Riot e poucas partes pequenas da tela. Ele não mexe na memória do jogo, não injeta nada, não intercepta a rede e não envia comandos ao jogo. Não coleta nada: nem relatórios, nem estatísticas, nem contas. Nada de uma partida sai do seu computador, a não ser os nomes dos outros se você ativar o lobby. Os detalhes, em inglês: [How it works](docs/how-it-works.md).
 
 ## Compilar
 

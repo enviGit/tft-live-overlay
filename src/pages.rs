@@ -272,6 +272,11 @@ impl Pages<'_> {
                 self.now(body);
             }
             self.threats(body);
+            // Who the others are matters most before the first decisions.
+            let is_new = engine.live.round.is_none_or(|round| round < NEWS);
+            if is_new {
+                self.table(body);
+            }
             self.plan(body);
             self.start(body);
             if live.level.is_some_and(|level| level >= LATE) {
@@ -284,7 +289,9 @@ impl Pages<'_> {
             }
             self.locked(body);
             self.chance(body);
-            self.table(body);
+            if !is_new {
+                self.table(body);
+            }
         } else {
             let sub = if live.open {
                 tr("TFT is open, no match")
@@ -637,6 +644,10 @@ impl Pages<'_> {
             && view.hand.is_none()
             && aims.iter().any(|aim| chase.is(aim))
         {
+            return None;
+        }
+        // Too far away to do anything about it now.
+        if chase.is_open && chase.chance < 0.01 {
             return None;
         }
         let need = match chase.need {

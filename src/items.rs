@@ -1089,7 +1089,7 @@ impl<'a> Facts<'a> {
 
     /// How well an item suits a champion: the good ones share components with
     /// each other. 0 for an emblem of a trait that the champion has.
-    fn fit_of(&self, champion: usize, id: &str) -> usize {
+    pub fn fit_of(&self, champion: usize, id: &str) -> usize {
         if self.suits(champion, id) {
             return usize::MAX;
         }

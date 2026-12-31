@@ -21,6 +21,7 @@ Un compagnon pour Teamfight Tactics qui suit la partie tout seul. Un seul `.exe`
 - **Déblocages** - la règle de chaque champion verrouillé, votre progression quand le plateau la montre et qui aligner pour y arriver. Pour Smeech, aussi qui échanger le temps d'un combat
 - **Encounter** - ce que cette partie a de spécial, lu à l'écran. Il n'y en a pas dans Tocker's Trials, le programme ne pose donc pas la question
 - **Team Planner** - le code de la composition est copié dès que vous la choisissez, prêt à coller dans le jeu
+- **Double Up** - une liste de compositions à part, selon la place moyenne dans ce mode. Pendant une telle partie, les notes la suivent aussi
 - **Antisèches** - chances de la boutique, mains de Twisted Fate, orbes, astuces cachées et historique de la partie, en onglets et en images
 - **Mises à jour** - une nouvelle version s'installe seule et démarre la fois suivante
 
@@ -37,12 +38,18 @@ Riot n'autorise pas d'autres programmes à conseiller selon l'état de la partie
 - **Artéfacts, objets radieux et emblèmes** - à qui donner ce qui attend sur votre banc. Un emblème peut aussi libérer une place : le panneau dit qui n'est plus nécessaire et qui est meilleur
 - **Plateau** - qui, sur le banc ou dans la boutique, le rendrait meilleur : pour le palier suivant d'un trait, pour le plan ou comme champion à 5 PO en fin de partie
 - **PO** - quand monter de niveau, quand et pour qui relancer, jusqu'à trois champions à la fois, et la chance d'avoir la prochaine copie et toutes celles qui manquent
+- **Trois étoiles d'un champion à 4 ou 5 PO** - combien de copies manquent, combien les autres en ont et la chance avec tout votre or. Contre d'autres joueurs, seulement quand presque tout le lobby est au niveau 7 ou 8
 - **Compositions adaptées** - selon vos champions, objets, artéfacts, emblèmes et l'encounter, avec un plan B
 - **Optimisations et choix d'objets** - le meilleur choix pour votre composition. Avec Pandora's Items, les optimisations qui donnent des objets comptent plus, et le panneau nomme le composant à garder
 
 **Adversaires et chances**
 
-- La chance de battre chaque adversaire et qui détient vos champions
+- La chance de battre chaque adversaire, ce qu'il joue, AD ou AP, et qui détient vos champions
+- Un avertissement quand quelqu'un est proche des trois étoiles sur un champion à 4 ou 5 PO, et combien de copies garder pour l'en empêcher
+
+**Qui est dans le lobby**
+
+- Rang, place moyenne, carrys préférés et one-tricks parmi les autres joueurs au début de la partie, et qui voudra sans doute vos champions. Pour cela, les noms des autres joueurs vont à [tactics.tools](https://tactics.tools/), qui a leurs profils publics
 
 ## Très léger
 
@@ -78,7 +85,7 @@ Un `?` signifie qu'une valeur n'a pas pu être lue. Les encounters ne sont recon
 
 ## Comment ça marche
 
-Le programme lit deux fichiers que le client de TFT écrit lui-même et quelques petites zones de l'écran. Il ne touche pas à la mémoire du jeu, n'injecte rien, n'intercepte pas le réseau et n'envoie aucune action au jeu. Il ne collecte rien : ni rapport, ni statistique, ni compte. Les détails, en anglais : [How it works](docs/how-it-works.md).
+Le programme lit deux fichiers que le client de TFT écrit lui-même, votre région dans les réglages du client Riot et quelques petites zones de l'écran. Il ne touche pas à la mémoire du jeu, n'injecte rien, n'intercepte pas le réseau et n'envoie aucune action au jeu. Il ne collecte rien : ni rapport, ni statistique, ni compte. Rien sur une partie ne quitte votre ordinateur, sauf les noms des autres si vous activez le lobby. Les détails, en anglais : [How it works](docs/how-it-works.md).
 
 ## Compiler
 

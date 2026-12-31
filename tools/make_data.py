@@ -465,11 +465,16 @@ def hand(step: dict, names: dict[str, str], language) -> list[str]:
     return [pick(HANDS[step["hand"]], language)[0], ", ".join(rewards(step, names, language))]
 
 
+# Said of traits that gather something over the rounds and pay it out later.
+GATHERS = r"player combat|after combat|permanent|high score|Rounds\w*@ rounds"
+
+
 def colours(traits: dict[str, dict]) -> dict[str, dict]:
-    """How the game colours each step of a trait: 1 bronze, 3 silver, 5 gold, 6 prismatic."""
+    """How the game colours each step of a trait: 1 bronze, 3 silver, 5 gold, 6 prismatic.
+    And whether the trait gathers something, which the text before the steps tells."""
     if len(sys.argv) < 3:
         old = json.loads((Path(__file__).parent.parent / "data/game.json").read_text(encoding="utf-8"))
-        return {name: {"looks": t["looks"]} for name, t in old["traits"].items() if "looks" in t}
+        return {name: {k: t[k] for k in ("looks", "gathers") if k in t} for name, t in old["traits"].items()}
     data = json.loads((Path(sys.argv[2]) / "en_us.json").read_text(encoding="utf-8"))
     ids = {t["id"]: name for name, t in traits.items()}
     found = {}
@@ -480,6 +485,9 @@ def colours(traits: dict[str, dict]) -> dict[str, dict]:
                 # Some steps have a second colour that a special condition brings.
                 known = {effect["minUnits"]: effect["style"] for effect in reversed(one["effects"])}
                 found[name] = {"looks": [known[step] for step in steps]}
+                about = re.split(r"\(\d", re.sub(r"<[^>]+>", " ", one.get("desc") or ""))[0]
+                if re.search(GATHERS, about, re.IGNORECASE):
+                    found[name]["gathers"] = True
     return found
 
 

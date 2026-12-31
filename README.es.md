@@ -21,6 +21,7 @@ Un compañero para Teamfight Tactics que sigue la partida por sí solo. Un únic
 - **Desbloqueos** - la regla de cada campeón bloqueado, tu progreso cuando el tablero lo muestra y a quién poner para lograrlo. Con Smeech, también a quién cambiar durante un combate
 - **Encounter** - lo especial de esta partida, leído de la pantalla. En Tocker's Trials no hay, así que allí no pregunta
 - **Team Planner** - el código de tu composición se copia al elegirla, listo para pegarlo en el juego
+- **Double Up** - una lista propia de composiciones, según el puesto medio en ese modo. Durante una partida así, las notas también lo siguen
 - **Chuletas** - probabilidades de la tienda, manos de Twisted Fate, orbes, trucos ocultos e historial de la partida, en pestañas y con imágenes
 - **Actualizaciones** - la nueva versión se instala sola y se abre la próxima vez
 
@@ -34,15 +35,21 @@ Riot no permite que otros programas aconsejen según el estado de la partida ni 
 
 - **Tienda** - una etiqueta sobre las cartas que merece la pena comprar, con el motivo: en el plan, pareja, estrella, desbloquea a otro
 - **Objetos** - qué construir y para quién, varias opciones buenas si la mejor no es posible y qué componente buscar. No recomienda dos veces reducir curación, armadura o resistencia mágica. También señala los objetos que lleva quien no debe, y un limpiador magnético de tu banquillo va antes que vender
-- **Artefactos, objetos radiantes y emblemas** - a quién dar lo que tienes en el banquillo. Un emblema también puede liberar un sitio: el panel dice quién ya no hace falta y quién es mejor
+- **Artefactos, objetos radiantes y emblemas** - a quién dar lo que tienes en el banquillo, según cómo acabaron las partidas con ello. Un emblema también puede liberar un sitio: el panel dice quién ya no hace falta y quién es mejor
 - **Tablero** - quién del banquillo o de la tienda lo mejoraría: para el siguiente nivel de un atributo, para el plan o como coste 5 al final
 - **Oro** - cuándo subir de nivel, cuándo y por quién tirar, hasta tres campeones a la vez, y la probabilidad de la próxima copia y de todas las que faltan
+- **Tres estrellas de un campeón de 4 o 5 de oro** - cuántas copias faltan, cuántas tienen otros y la probabilidad con todo tu oro. Contra otros, solo cuando la mayoría de la sala está en el nivel 7 u 8
 - **Composiciones que encajan** - según campeones, objetos, artefactos, emblemas y encounter, con un plan B
 - **Aumentos y elección de objetos** - lo mejor para tu composición. Con Pandora's Items cuentan más los aumentos que dan objetos, y el panel dice qué componente guardar
 
 **Rivales y probabilidad**
 
-- La probabilidad de ganar a cada rival y quién tiene tus campeones
+- La probabilidad de ganar a cada rival, qué juega, AD o AP, y quién tiene tus campeones
+- Un aviso cuando alguien está cerca de tres estrellas en un campeón de 4 o 5 de oro, y cuántas copias debes guardar para impedirlo
+
+**Quién está en la sala**
+
+- Rango, puesto medio, carries favoritos y one-tricks entre los otros jugadores al empezar la partida, y quién querrá seguramente tus campeones. Para ello, los nombres de los otros jugadores van a [tactics.tools](https://tactics.tools/), que tiene sus perfiles públicos
 
 ## Consumo mínimo
 
@@ -78,7 +85,7 @@ Un `?` significa que no se pudo leer un valor. Los encounters solo se reconocen 
 
 ## Cómo funciona
 
-El programa lee dos archivos que el cliente de TFT escribe por sí mismo y unas pocas zonas pequeñas de la pantalla. No toca la memoria del juego, no inyecta nada, no intercepta la red y no envía acciones al juego. No recoge nada: ni informes, ni estadísticas, ni cuentas. Los detalles, en inglés: [How it works](docs/how-it-works.md).
+El programa lee dos archivos que el cliente de TFT escribe por sí mismo, tu región de los ajustes del cliente de Riot y unas pocas zonas pequeñas de la pantalla. No toca la memoria del juego, no inyecta nada, no intercepta la red y no envía acciones al juego. No recoge nada: ni informes, ni estadísticas, ni cuentas. Nada de una partida sale de tu ordenador, salvo los nombres de los demás si activas la sala. Los detalles, en inglés: [How it works](docs/how-it-works.md).
 
 ## Compilar
 

@@ -167,13 +167,6 @@ struct Attempt {
     is_weaker: bool,
 }
 
-/// Places of champions without items.
-fn places(board: &[Unit]) -> impl Iterator<Item = usize> {
-    let bare = board.iter().enumerate();
-    bare.filter(|(_, unit)| unit.items.is_empty())
-        .map(|(at, _)| at)
-}
-
 /// Gold that comes for the gold that is kept.
 fn interest(gold: u32) -> u32 {
     (gold / 10).min(5)
@@ -197,6 +190,32 @@ impl Facts<'_> {
         let champions = &self.names.champions;
         let mut known = self.units.iter().filter_map(|unit| self.champion_of(unit));
         known.any(|other| champions[other].name == champions[champion].name)
+    }
+
+    /// Places of champions without items, and without any that wait for them.
+    fn places(&self, comp: Option<&Comp>, board: &[Unit]) -> Vec<Option<usize>> {
+        let kept = comp.map_or_else(Vec::new, |comp| self.waited_for(comp));
+        let bare = board.iter().enumerate().filter(|(_, unit)| {
+            let known = self.champion_of(unit);
+            unit.items.is_empty() && known.is_none_or(|at| !kept.contains(&at))
+        });
+        bare.map(|(at, _)| Some(at)).collect()
+    }
+
+    /// Whether a change breaks up a trait that collects something for later,
+    /// such as the Bling of True Damage. The guides do that late in a match.
+    fn breaks_up(&self, comp: Option<&Comp>, before: &[Unit], after: &[Unit]) -> bool {
+        let new = after.iter().filter(|unit| !before.contains(unit));
+        let mut new = new.filter_map(|unit| self.champion_of(unit));
+        if new.all(|at| self.planned(comp, at) > 1) {
+            return false;
+        }
+        let left = traits(after, self.names);
+        let mut had = traits(before, self.names).into_iter();
+        had.any(|(id, count)| {
+            let left = left.get(id).copied().unwrap_or(0);
+            self.names.gathers(id) && self.names.steps(id, left) < self.names.steps(id, count)
+        })
     }
 
     fn unit(&self, champion: usize, copies: u32) -> Unit {
@@ -364,6 +383,9 @@ impl Facts<'_> {
                 None => next.push(new.clone()),
             }
         }
+        if self.breaks_up(comp, board, &next) {
+            return None;
+        }
         let bare = self.value(&next, comp) / self.value(board, comp).max(0.1);
         let steps = f64::from(interest(after)) - f64::from(interest(gold));
         let more = f64::from(after) - f64::from(gold);
@@ -385,7 +407,7 @@ impl Facts<'_> {
         waiting: &[Waiting],
         free: usize,
     ) -> Option<Attempt> {
-        let bare: Vec<Option<usize>> = places(start.0).map(Some).collect();
+        let bare = self.places(comp, start.0);
         let outs: Vec<[Option<usize>; 2]> = match free {
             0 => (0..bare.len())
                 .flat_map(|at| bare[at + 1..].iter().map(move |other| (at, *other)))
@@ -428,7 +450,7 @@ impl Facts<'_> {
         let outs: Vec<Option<usize>> = if free > 0 {
             vec![None]
         } else {
-            places(start.0).map(Some).collect()
+            self.places(comp, start.0)
         };
         let all = (0..waiting.len()).flat_map(|at| outs.iter().map(move |out| (at, *out)));
         let all = all.filter_map(|change| self.attempt(comp, start, waiting, vec![change]));
@@ -1031,6 +1053,30 @@ mod tests {
         assert!(found[0].out.is_some());
         game.level = 6;
         assert_eq!(game.facts().swaps(None)[0].out, None);
+    }
+
+    /// From a real match: Aurora costs more than Kennen, but without him True
+    /// Damage collects nothing any more. Somebody else may make way.
+    #[test]
+    fn a_trait_that_pays_out_later_stays_whole() {
+        let mut game = Game::new();
+        let team = [("Qiyana", 2), ("Ekko", 2), ("Kennen", 1), ("K'Sante", 1)];
+        let [_, _, kennen, ksante] = team.map(|(name, _)| at(&game, name));
+        field(&mut game, &team);
+        game.level = 4;
+        game.gold = 50;
+        let aurora = at(&game, "Aurora");
+        game.shop[2] = Card::Champion(aurora);
+        let outs = |game: &Game| -> Vec<_> {
+            let found = game.facts().swaps(None);
+            found.iter().map(|one| (one.out, one.new)).collect()
+        };
+        assert_eq!(outs(&game), [(Some(ksante), aurora)]);
+        // Two of them never collected anything.
+        game.units.remove(0);
+        game.level = 3;
+        assert_eq!(outs(&game)[0].1, aurora);
+        assert!(outs(&game)[0].0 == Some(kennen) || outs(&game)[0].0 == Some(ksante));
     }
 
     /// From a real match: Viego and Garen fight, and then Annie comes. Only

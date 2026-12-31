@@ -21,6 +21,7 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 - **Odblokowania** - zasada dla każdej zablokowanej postaci, Twój postęp tam, gdzie widać go na planszy, i kogo wystawić. Przy Smeechu także kogo podmienić na jedną walkę
 - **Encounter** - co jest wyjątkowego w tym meczu, odczytane z ekranu. W Tocker's Trials go nie ma, więc program o niego nie pyta
 - **Team Planner** - kod kompozycji kopiuje się po jej wybraniu, wystarczy wkleić go w grze
+- **Double Up** - osobna lista kompozycji według średniego miejsca w tym trybie. W trakcie takiego meczu oceny też się do niego dopasowują
 - **Ściągi** - szanse w sklepie, układy Twisted Fate, kule z łupem, sekrety i historia meczu, w zakładkach i z obrazkami
 - **Aktualizacje** - nowa wersja instaluje się sama i włącza przy następnym uruchomieniu
 
@@ -34,15 +35,21 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 
 - **Sklep** - etykieta nad kartami wartymi kupienia, z powodem: do planu, para, gwiazdka, odblokowuje inną postać
 - **Itemy** - co zbudować i dla kogo, kilka dobrych itemów do wyboru, gdy nie da się złożyć najlepszego, i jakiego komponentu szukać. Nie poleca drugi raz zmniejszania leczenia, pancerza ani odporności na magię. Pokazuje też itemy, które nosi nie ta postać, a usuwacz przedmiotów z Twojej ławki proponuje przed sprzedażą
-- **Artefakty, radianty i emblematy** - komu dać to, co leży na ławce. Emblemat potrafi też zwolnić miejsce: panel mówi, kto nie jest już potrzebny i kto będzie lepszy
+- **Artefakty, radianty i emblematy** - komu dać to, co leży na ławce, według tego, jak kończyły się mecze z tym itemem. Emblemat potrafi też zwolnić miejsce: panel mówi, kto nie jest już potrzebny i kto będzie lepszy
 - **Plansza** - kto z ławki albo ze sklepu by ją poprawił: pod następny próg cechy, pod plan albo jako 5-cost w późnej grze
 - **Złoto** - kiedy wbić poziom, kiedy rollować i za kim, nawet za trzema postaciami naraz, oraz jaka jest szansa na następną kopię i na wszystkie brakujące
+- **Trzy gwiazdki 4- i 5-costa** - ilu kopii brakuje, ile trzymają inni i jaka jest szansa za całe Twoje złoto. W meczach z innymi dopiero, gdy większość lobby ma 7 lub 8 poziom
 - **Pasujące kompozycje** - według postaci, itemów, artefaktów, emblematów i encountera, z planem B
 - **Augmenty i wybór itemów** - najlepszy wybór dla kompozycji. Przy Pandora's Items augmenty dające itemy liczą się bardziej, a panel mówi, który komponent zachować
 
 **Rywale i szansa**
 
-- Szansa na wygraną z każdym przeciwnikiem i kto trzyma Twoje postacie
+- Szansa na wygraną z każdym przeciwnikiem, co gra, AD czy AP, i kto trzyma Twoje postacie
+- Ostrzeżenie, gdy ktoś jest blisko trzech gwiazdek na 4- lub 5-coście, i ile kopii musisz trzymać, żeby go zablokować
+
+**Kto jest w lobby**
+
+- Ranga, średnie miejsce, ulubione carry i to, kto gra w kółko to samo, od początku meczu, oraz kto pewnie sięgnie po Twoje postacie. Nicki pozostałych graczy trafiają w tym celu do [tactics.tools](https://tactics.tools/), gdzie są ich publiczne profile
 
 ## Ile zużywa
 
@@ -78,7 +85,7 @@ To wczesna wersja. Sprawdzona na nagraniach i udawanym meczu, testy w prawdziwyc
 
 ## Jak to działa
 
-Program czyta dwa pliki, które klient TFT sam zapisuje, i kilka małych fragmentów ekranu. Nie dotyka pamięci gry, niczego nie wstrzykuje, nie podsłuchuje sieci i nie wysyła do gry kliknięć. Niczego nie zbiera: żadnych raportów, statystyk ani kont. Szczegóły po angielsku: [How it works](docs/how-it-works.md).
+Program czyta dwa pliki, które klient TFT sam zapisuje, Twój region z ustawień klienta Riot i kilka małych fragmentów ekranu. Nie dotyka pamięci gry, niczego nie wstrzykuje, nie podsłuchuje sieci i nie wysyła do gry kliknięć. Niczego nie zbiera: żadnych raportów, statystyk ani kont. Nic o meczu nie opuszcza Twojego komputera, poza nickami pozostałych graczy, jeśli włączysz analizę lobby. Szczegóły po angielsku: [How it works](docs/how-it-works.md).
 
 ## Budowanie
 

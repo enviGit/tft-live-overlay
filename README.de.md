@@ -21,6 +21,7 @@ Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine nativ
 - **Freischalten** - die Regel für jeden gesperrten Champion, dein Fortschritt, soweit das Feld ihn zeigt, und wen du dafür aufstellst. Bei Smeech auch, wen du für einen Kampf tauschst
 - **Encounter** - was in diesem Match besonders ist, vom Bildschirm gelesen. In Tocker's Trials gibt es keinen, dort fragt das Programm nicht danach
 - **Team Planner** - der Code deiner Aufstellung wird bei der Wahl kopiert, du fügst ihn nur noch im Spiel ein
+- **Double Up** - eine eigene Liste der Aufstellungen, nach dem durchschnittlichen Platz dort. In so einem Spiel richten sich auch die Noten danach
 - **Spickzettel** - Chancen im Shop, Hände von Twisted Fate, Beutekugeln, Geheimnisse und der Verlauf des Matches, in Tabs und mit Bildern
 - **Updates** - eine neue Version installiert sich selbst und startet beim nächsten Mal
 
@@ -34,15 +35,21 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 
 - **Shop** - ein Schild über den Karten, die sich lohnen, mit Grund: im Plan, Paar, Stern, schaltet jemanden frei
 - **Items** - was du für wen baust, mehrere gute Items, wenn das beste nicht möglich ist, und welche Komponente du als nächste suchst. Weniger Heilung, Rüstung oder Magieresistenz wird nicht doppelt empfohlen. Auch Items am falschen Champion werden gezeigt, und ein Gegenstandsentferner von deiner Bank kommt vor dem Verkauf
-- **Artefakte, strahlende Items und Embleme** - wer bekommen soll, was auf deiner Bank liegt. Ein Emblem kann auch einen Platz frei machen: Das Fenster zeigt, wer nicht mehr gebraucht wird und wer besser ist
+- **Artefakte, strahlende Items und Embleme** - wer bekommen soll, was auf deiner Bank liegt, danach, wie Spiele damit ausgingen. Ein Emblem kann auch einen Platz frei machen: Das Fenster zeigt, wer nicht mehr gebraucht wird und wer besser ist
 - **Feld** - wer von der Bank oder aus dem Shop es besser macht: für die nächste Stufe eines Attributs, für den Plan oder als 5er spät im Match
 - **Gold** - wann du levelst, wann und für wen du rollst, für bis zu drei Champions zugleich, und die Chance auf die nächste Kopie und auf alle, die fehlen
+- **Drei Sterne bei 4 oder 5 Gold** - wie viele Kopien fehlen, wie viele andere halten und die Chance mit deinem ganzen Gold. Gegen andere erst, wenn die meisten in der Lobby Stufe 7 oder 8 haben
 - **Passende Aufstellungen** - nach Champions, Items, Artefakten, Emblemen und Encounter, mit Plan B
 - **Augmentierungen und Itemauswahl** - die beste Wahl für deine Aufstellung. Mit Pandora's Items zählen Augmentierungen, die Items geben, mehr, und das Fenster nennt die Komponente, die du behalten solltest
 
 **Gegner und Chance**
 
-- Die Chance gegen jeden Gegner und wer deine Champions hält
+- Die Chance gegen jeden Gegner, was er spielt, AD oder AP, und wer deine Champions hält
+- Eine Warnung, wenn jemand bei einem Champion für 4 oder 5 Gold kurz vor drei Sternen steht, und wie viele Kopien du halten musst, um es zu verhindern
+
+**Wer in der Lobby ist**
+
+- Rang, durchschnittlicher Platz, liebste Carrys und One-Tricks unter den anderen Spielern am Anfang eines Spiels, und wer wohl deine Champions will. Dafür gehen die Namen der anderen Spieler an [tactics.tools](https://tactics.tools/), wo ihre öffentlichen Profile stehen
 
 ## Schont den PC
 
@@ -78,7 +85,7 @@ Ein `?` heißt, dass ein Wert nicht gelesen werden konnte. Encounter werden nur 
 
 ## So funktioniert es
 
-Das Programm liest zwei Dateien, die der TFT-Client selbst schreibt, und wenige kleine Teile des Bildschirms. Es greift nicht auf den Speicher des Spiels zu, schleust nichts ein, hört das Netzwerk nicht ab und schickt dem Spiel keine Eingaben. Es sammelt nichts: keine Berichte, keine Statistik, keine Konten. Einzelheiten auf Englisch: [How it works](docs/how-it-works.md).
+Das Programm liest zwei Dateien, die der TFT-Client selbst schreibt, deine Region aus den Einstellungen des Riot Clients und wenige kleine Teile des Bildschirms. Es greift nicht auf den Speicher des Spiels zu, schleust nichts ein, hört das Netzwerk nicht ab und schickt dem Spiel keine Eingaben. Es sammelt nichts: keine Berichte, keine Statistik, keine Konten. Nichts über ein Spiel verlässt deinen Computer, außer den Namen der anderen, wenn du die Lobby einschaltest. Einzelheiten auf Englisch: [How it works](docs/how-it-works.md).
 
 ## Bauen
 
