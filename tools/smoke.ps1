@@ -263,7 +263,7 @@ try {
         $label.Padding = 0; $label.Margin = 0
         $form.Controls.Add($label); $label
     }
-    $roundBox, $goldBox = 1..2 | ForEach-Object {
+    $roundBox, $goldBox, $priceBox, $freeBox = 1..4 | ForEach-Object {
         $box = New-Object System.Windows.Forms.PictureBox; $box.SizeMode = "AutoSize"; $form.Controls.Add($box); $box
     }
     function Set-Round([string]$Text) {
@@ -275,9 +275,15 @@ try {
         $script:goldText = $Text; $goldBox.Image = New-Number $Text 16 $true
         $goldBox.Location = New-Object System.Drawing.Point ([int](0.477 * $area.Width - $goldBox.Image.Width / 2)), 889
     }
+    # The button for new cards: what it costs, and how many times it is free.
+    function Set-Rerolls([string]$Price, [string]$Free) {
+        $priceBox.Image = New-Number $Price 13 $true; $priceBox.Location = New-Object System.Drawing.Point 293, 1046
+        $freeBox.Visible = $Free -ne ""
+        if ($Free) { $freeBox.Image = New-Number $Free 12 $false; $freeBox.Location = New-Object System.Drawing.Point ([int](402 - $freeBox.Image.Width / 2)), 1018 }
+    }
     # A menu over the game makes everything darker.
     function Set-Dark([bool]$Dark) { $script:bright = if ($Dark) { 0.4 } else { 1.0 }; Set-Round $roundText; Set-Gold $goldText }
-    Set-Round "1-1"; Set-Gold "12"
+    Set-Round "1-1"; Set-Gold "12"; Set-Rerolls "2"
     $box = @("Ahri changes the first augment to be gold this", "game.")
     $box = 0..1 | ForEach-Object { Add-Text $box[$_] 0.395 (0.083 + 0.024 * $_) }
     $level = Add-Text "Lvl. 4" 0.1272 0.818
@@ -519,6 +525,14 @@ try {
     }
     Expect "rolled three times" { param($s) $s.gold -eq 19 }
     Wait-Pumping 1200; Expect "nothing was bought" { param($s) ($s.copies | ConvertTo-Json -Compress) -eq $all }
+    # Free cards cost nothing, so only the price of the champion is gone.
+    Set-Rerolls "0" "8"; Expect "free rerolls" { param($s) $s.free -eq 8 }
+    Set-Shop "Zoe", "Lux", "Swain", "Olaf", "Sett"; Expect "another shop to roll in" { param($s) $s.shop[2] -eq "Swain" }
+    Wait-Pumping 600; $shop[2].Text = ""; Set-Gold "16"; Wait-Pumping 250
+    Set-Shop "Olaf", "Sett", "Lux", "Zoe", "Jax"; Set-Rerolls "0" "7"
+    Expect "bought and rolled for free" { param($s) $s.copies.Swain -eq $swain + 4 -and $s.free -eq 7 }
+    Set-Rerolls "0" "12"; Expect "a dozen free rerolls" { param($s) $s.free -eq 12 }
+    Set-Rerolls "2"; Expect "no free rerolls" { param($s) $s.free -eq 0 }
     Set-Gold "48"; Expect "gold 48 again" { param($s) $s.gold -eq 48 }
 
     # A finished comp gets better on a high level.

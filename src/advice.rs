@@ -22,6 +22,8 @@ const WAYS: usize = 3;
 #[derive(Default)]
 pub struct Hand {
     copies: BTreeMap<usize, u32>,
+    /// Copies among them that a duplicator has probably made.
+    guessed: BTreeMap<usize, u32>,
     /// Locked champions that have been in the shop or on the board.
     unlocked: BTreeSet<usize>,
     offer: Offer,
@@ -127,6 +129,21 @@ impl Hand {
         any
     }
 
+    /// A duplicator is used up, most likely on this champion.
+    pub fn copy(&mut self, champion: usize) {
+        *self.copies.entry(champion).or_default() += 1;
+        *self.guessed.entry(champion).or_default() += 1;
+    }
+
+    /// It was only moved around.
+    pub fn undo_copy(&mut self, champion: usize) {
+        if let Some(guess) = self.guessed.get_mut(&champion).filter(|guess| **guess > 0) {
+            *guess -= 1;
+            let copies = self.copies.entry(champion).or_default();
+            *copies = copies.saturating_sub(1);
+        }
+    }
+
     /// Everyone with the number of copies, for tests.
     pub fn all(&self) -> impl Iterator<Item = (usize, u32)> {
         self.copies
@@ -190,14 +207,21 @@ impl Hand {
     }
 
     pub fn see_board(&mut self, units: &[Unit], names: &Names) {
-        let mut board: BTreeMap<usize, u32> = BTreeMap::new();
+        let mut board: BTreeMap<usize, (u32, u8)> = BTreeMap::new();
         for unit in units {
             if let Some(champion) = names.by_id(&unit.id) {
-                *board.entry(champion).or_default() += copies_for(unit.stars);
+                let (copies, stars) = board.entry(champion).or_default();
+                *copies += copies_for(unit.stars);
+                *stars = unit.stars.max(*stars);
             }
         }
-        for (champion, copies) in board {
+        for (champion, (copies, stars)) in board {
             let known = self.copies.entry(champion).or_default();
+            let guess = self.guessed.remove(&champion).unwrap_or(0);
+            // With that copy there would be one more star.
+            if *known >= copies_for(stars + 1) {
+                *known = known.saturating_sub(guess);
+            }
             *known = copies.max(*known);
         }
     }

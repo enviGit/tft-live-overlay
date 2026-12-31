@@ -718,7 +718,6 @@
   "a good item here": "bom item aqui",
   "completes {step} {name}": "fecha {step} {name}",
   "one more {name}": "mais um {name}",
-  "one more copy": "mais uma cópia",
   "Put on": "Equipe em",
   "Build": "Monte",
   "replacement": "substituto",
@@ -1176,7 +1175,6 @@
   "# The Baron's orchestra": "# A orquestra do Barão",
   "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.": "Os instrumentos do Barão Na'Shor têm uma pool própria: 30 tambores, 25 acordeões, 18 violoncelos, 10 trompetes, 9 Arautos do Vale.",
   "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Os macetes dos guias ficam no idioma da fonte. O jogo pode estar em outro idioma que o painel.",
-  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% para 1 cópia, {chance}% para {need}{keep}",
   "late game": "late game",
   "Late game": "Late game",
   "Add at level {level}": "Adicionar no nível {level}",
@@ -1185,6 +1183,12 @@
   "Late game from {name}": "Late game de {name}",
   "Pinned": "Fixadas",
   "All": "Todas",
-  "other comp": "outra comp"
+  "other comp": "outra comp",
+  "{chance}% for all {need} missing copies{keep}": "{chance}% para as {need} cópias que faltam{keep}",
+  ", free rolls: {free}": ", rolls grátis: {free}",
+  "Then use {item}": "Depois use {item}",
+  "Keep": "Guarde",
+  "makes {stars}": "faz {stars}",
+  "for the last copy of {stars}": "para a última cópia de {stars}"
  }
 }

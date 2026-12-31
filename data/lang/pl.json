@@ -636,7 +636,6 @@
   "a good item here": "dobry item dla tej postaci",
   "completes {step} {name}": "daje {step} {name}",
   "one more {name}": "jeszcze jedno {name}",
-  "one more copy": "kolejna kopia",
   "Put on": "Załóż",
   "Build": "Zbuduj",
   "replacement": "zamiennik",
@@ -1124,7 +1123,6 @@
   "# Warpath": "# Warpath",
   "Prismatic Tour": "Prismatic Tour",
   "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Wskazówki w poradnikach zostają w języku źródła. Gra może mieć inny język niż okienko.",
-  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% na 1 kopię, {chance}% na {need}{keep}",
   "late game": "późna gra",
   "Late game": "Późna gra",
   "Add at level {level}": "Dołóż na poziomie {level}",
@@ -1133,6 +1131,12 @@
   "Late game from {name}": "Późna gra z: {name}",
   "Pinned": "Przypięte",
   "All": "Wszystkie",
-  "other comp": "inna kompozycja"
+  "other comp": "inna kompozycja",
+  "{chance}% for all {need} missing copies{keep}": "{chance}% na wszystkie brakujące kopie ({need}){keep}",
+  ", free rolls: {free}": ", darmowe rolle: {free}",
+  "Then use {item}": "Potem użyj: {item}",
+  "Keep": "Zachowaj:",
+  "makes {stars}": "od razu {stars}",
+  "for the last copy of {stars}": "na ostatnią kopię do {stars}"
  }
 }

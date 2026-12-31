@@ -78,6 +78,11 @@ const OFFER: Part = part(0.18, 0.25, 0.64, 0.50);
 const ENCOUNTER: Part = part(0.385, 0.072, 0.23, 0.115);
 /// The row of items at the left edge. The icons of the traits stand next to it.
 const ITEMS: Part = part(0.0, 0.15, 0.029, 0.65);
+/// The button for new cards. Its price stands behind a coin, and a number at the
+/// right tells how many times it is free.
+const REROLL: Part = part(0.169, 0.937, 0.070, 0.052);
+const REROLL_PRICE: Part = part(0.1704, 0.9635, 0.0235, 0.0225);
+const REROLL_FREE: Part = part(0.2205, 0.9385, 0.0165, 0.0185);
 const WHOLE: Part = part(0.0, 0.0, 1.0, 1.0);
 /// Middle of the coin and the gold in a ranked match.
 const GOLD_MIDDLE: f32 = 0.4958;
@@ -88,6 +93,8 @@ const LEAST_SHIFT: f32 = 0.0015;
 const LINES: f32 = 1080.0;
 const ROUND_DIGIT: f32 = 13.5;
 const GOLD_DIGIT: f32 = 16.0;
+const PRICE_DIGIT: f32 = 13.4;
+const FREE_DIGIT: f32 = 12.4;
 /// Text darker than this has a menu in front: augments or the Team Planner.
 const BRIGHT_ROUND: u8 = 145;
 const BRIGHT_GOLD: u8 = 165;
@@ -101,6 +108,7 @@ const ITEMS_SIDE: u32 = 750;
 const ENCOUNTER_SIDE: u32 = 900;
 /// Items are looked at only every third time.
 const ITEMS_EVERY: u32 = 3;
+const REROLL_EVERY: u32 = 2;
 /// The box with the encounter fades, and its text stays for several seconds.
 const ENCOUNTER_EVERY: u32 = 2;
 /// The encounter that takes this much XP off each level.
@@ -158,6 +166,8 @@ pub enum Seen {
     /// What is special in this match, as a place in `Encounters`.
     Encounter(usize),
     Gold(Option<u32>),
+    /// Rerolls that cost nothing.
+    Free(u32),
     Shop(Shop),
     /// Cards that are gone, noticed before the shop was read again.
     Bought(Bought),
@@ -433,8 +443,11 @@ pub struct Eyes {
     watches: Watches,
     round_strip: Strip<digits::Stage>,
     gold_strip: Strip<digits::Gold>,
+    price_strip: Strip<digits::Gold>,
+    free_strip: Strip<u32>,
     round: Steady<Round>,
     gold: Steady<u32>,
+    free: Steady<u32>,
     /// None until the interface was found in this match.
     shift: Option<f32>,
     /// The shift that the others know.
@@ -465,8 +478,11 @@ impl Eyes {
             watches: Watches::default(),
             round_strip: Strip::default(),
             gold_strip: Strip::default(),
+            price_strip: Strip::default(),
+            free_strip: Strip::default(),
             round: Steady::default(),
             gold: Steady::default(),
+            free: Steady::default(),
             shift: None,
             told: 0.0,
             clear: None,
@@ -485,6 +501,7 @@ impl Eyes {
     pub fn forget(&mut self) {
         self.watches = Watches::default();
         (self.round, self.gold) = (Steady::default(), Steady::default());
+        self.free = Steady::default();
         (self.shift, self.clear, self.blind) = (None, None, 0);
         self.told = 0.0;
         self.dragging = false;
@@ -620,6 +637,13 @@ impl Eyes {
                 let level = bar.part(inside(LEVEL.moved(shift), BAR));
                 self.see_level(&level, &names.xp, &mut seen)?;
             }
+            if extras.bench.is_some()
+                && self.looks.is_multiple_of(REROLL_EVERY)
+                && free(REROLL.moved(shift))
+            {
+                let image = capture(&place(&area, REROLL.moved(shift)), fit, u32::MAX)?;
+                self.see_rerolls(&image, height, &mut seen);
+            }
             if free(SHOP) {
                 self.see_shop(&area, shift, names, &mut seen)?;
             }
@@ -699,6 +723,26 @@ impl Eyes {
             seen.push(Seen::Gold(None));
         }
         found.map(|_| bright.is_some())
+    }
+
+    /// How many rerolls are free. While the button cannot be read, such as under
+    /// the mouse, the last number stays.
+    fn see_rerolls(&mut self, button: &Image, height: f32, seen: &mut Vec<Seen>) {
+        let price = button.part(inside(REROLL_PRICE, REROLL));
+        let read = |image: &Image| digits::gold(image, height * PRICE_DIGIT);
+        let free = self.price_strip.find(&price, read).map(|price| {
+            if price.value > 0 {
+                return 0;
+            }
+            let count = button.part(inside(REROLL_FREE, REROLL));
+            let read = |image: &Image| digits::count(image, height * FREE_DIGIT);
+            // It costs nothing, so there is at least this one.
+            self.free_strip.find(&count, read).map_or(1, |count| count.max(1))
+        });
+        if let Some(free) = self.free.see(free) {
+            self.glance.is_free = free > 0;
+            seen.push(Seen::Free(free));
+        }
     }
 
     /// Decides from the numbers whether something lies in front of the game.

@@ -20,7 +20,7 @@ use crate::{
     coach::{self, Fate, Fit, Money},
     encounters::Encounters,
     guide::{Comp, Guide, Late, Spot},
-    items::{self, Held, Items, Source},
+    items::{self, Cause, Held, Items, Source, Use},
     lang::{self, fill, tr},
     marks::{Drawing, Marks, Placed, State, Tag},
     names::{Effect, Names},
@@ -66,6 +66,8 @@ pub struct Live {
     pub level: Option<u8>,
     pub xp: Option<u32>,
     pub gold: Option<u32>,
+    /// Rerolls that cost nothing.
+    pub free: u32,
     pub shop: Shop,
     /// The augments to choose from right now.
     pub offer: Option<Cards>,
@@ -153,6 +155,41 @@ impl Till {
     }
 }
 
+/// A duplicator that is gone from the bench has copied the champion that it was
+/// meant for right now. One that is back at once was only moved around.
+fn see_copy(
+    hand: &mut Hand,
+    gives: &[Use],
+    last: Option<(usize, Instant)>,
+    [before, after]: [&Held; 2],
+    now: Instant,
+) -> Option<(usize, Instant)> {
+    let mut last = last;
+    let count = |held: &Held, id: &str| held.get(id).copied().unwrap_or(0);
+    for one in gives {
+        if !matches!(one.cause, Cause::Copies(_)) {
+            continue;
+        }
+        let Some(champion) = one.champion else {
+            continue;
+        };
+        if count(after, &one.item) < count(before, &one.item) {
+            hand.copy(champion);
+            last = Some((champion, now));
+        }
+    }
+    let back = |id: &String| id.contains("Duplicator") && count(after, id) > count(before, id);
+    if let Some((champion, since)) = last
+        && now > since
+        && now.duration_since(since) < items::MOVED
+        && after.keys().any(back)
+    {
+        hand.undo_copy(champion);
+        return None;
+    }
+    last
+}
+
 const DOUBLE_UP: u64 = 1160;
 const TOCKERS: u64 = 1220;
 /// After the client wrote the board down, its items are known. What the bench
@@ -195,6 +232,8 @@ pub struct Engine {
     copied: Option<Instant>,
     till: Till,
     placed: items::Placed,
+    /// Who was copied by a duplicator, and when.
+    doubled: Option<(usize, Instant)>,
     board_since: Option<Instant>,
     looks: u32,
     /// Place of the chosen comp in the guide.
@@ -258,6 +297,7 @@ impl Engine {
             copied: None,
             till: Till::default(),
             placed: items::Placed::default(),
+            doubled: None,
             board_since: None,
             looks: 0,
             chosen: None,
@@ -450,6 +490,7 @@ impl Engine {
             level: live.level,
             xp: live.xp,
             gold: live.gold,
+            free: live.free,
             needed: &self.needed,
             encounter: live.encounter.and_then(|at| all.get(at)),
         }
@@ -826,6 +867,13 @@ impl Engine {
                     let (old, left): (usize, usize) = (count(before), count(&items));
                     if old.saturating_sub(left) <= FAST_HANDS {
                         self.placed.see(before, &items, &self.names, now);
+                        self.doubled = see_copy(
+                            &mut self.hand,
+                            &self.view.items.gives,
+                            self.doubled,
+                            [before, &items],
+                            now,
+                        );
                     }
                 }
                 self.live.items = Some(items);
@@ -838,6 +886,7 @@ impl Engine {
                 }
                 self.live.gold = gold;
             }
+            Seen::Free(free) => self.live.free = free,
             Seen::Sale(Some(price)) => self.till.price = Some((price, now)),
             Seen::Sale(None) => {
                 if let Some((_, seen)) = &mut self.till.price {
@@ -893,6 +942,7 @@ impl Engine {
                 "level": live.level,
                 "xp": live.xp,
                 "gold": live.gold,
+                "free": live.free,
                 "shop": self.shop_names(),
                 "late": self.late().iter().map(|one| {
                     (&self.names.champions[one.champion].name, one.level, one.instead.len())
@@ -936,9 +986,9 @@ impl Engine {
                 "next": self.view.items.next,
                 "money": self.view.money.as_ref().map(|money| match money {
                     Money::Save(missing) => json!({ "save": missing }),
-                    Money::Roll { champion, stars, chance, next, spend, .. } => json!({
-                        "roll": self.names.champions[*champion].name,
-                        "stars": stars, "chance": chance, "next": next, "spend": spend,
+                    Money::Roll { champion, stars, chance, need, then, spend, .. } => json!({
+                        "roll": self.names.champions[*champion].name, "stars": stars,
+                        "chance": chance, "need": need, "then": then, "spend": spend,
                     }),
                 }),
                 "fits": self.view.fits.iter().map(|fit| &self.guide.comps[fit.comp].name)

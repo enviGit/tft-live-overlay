@@ -71,8 +71,10 @@ pub enum Cause {
     Step(String, usize),
     /// The comp has many champions of the trait.
     Trait(String),
-    /// It copies a champion.
-    Copies,
+    /// It copies a champion, which gets so many stars at once.
+    Copies(u8),
+    /// The same, but it has to wait for the last copy.
+    Last(u8),
 }
 
 /// Something finished with a champion that can use it.
@@ -149,7 +151,7 @@ pub struct Placed {
 }
 
 /// An item that is back so soon was only moved around.
-const MOVED: Duration = Duration::from_secs(4);
+pub const MOVED: Duration = Duration::from_secs(4);
 
 impl Placed {
     /// Compares the bench with how it was before.
@@ -635,8 +637,16 @@ impl<'a> Facts<'a> {
             worth,
         };
         if let Some(Kind::Duplicator(limit)) = self.names.kind(id) {
-            let champion = self.to_copy(comp, limit)?;
-            return Some(found(champion, Cause::Copies, 1.0));
+            let (champion, stars, missing) = self.to_copy(comp, limit)?;
+            let cost = self.names.champions[champion].cost;
+            let there = self.duplicators(cost).map_or(0, |(_, count)| count);
+            let now = missing <= there;
+            let cause = if now {
+                Cause::Copies(stars)
+            } else {
+                Cause::Last(stars)
+            };
+            return Some(found(champion, cause, 1.0));
         }
         if let Some(comp) = comp
             && let Some(mut found) = self.use_of(comp, id)
@@ -729,7 +739,10 @@ impl<'a> Facts<'a> {
             let cost = names.champions[carry].cost;
             let useful = cost <= limit && (limit <= 3 || cost >= 4);
             let worth = if limit == 1 { 0.5 } else { 1.0 };
-            return found(Some(carry), Cause::Copies, worth).filter(|_| useful);
+            let mut spots = comp.board.iter();
+            let three = spots.any(|spot| spot.champion == carry && spot.stars == Some(3));
+            let cause = Cause::Last(if three { 3 } else { 2 });
+            return found(Some(carry), cause, worth).filter(|_| useful);
         }
         if let Some(holder) = Self::holder(comp, id) {
             return found(Some(holder), Cause::Guide, 2.5);
@@ -764,30 +777,53 @@ impl<'a> Facts<'a> {
         }
     }
 
-    /// The champion that a duplicator helps most: one copy before a star goes
-    /// first.
-    fn to_copy(&self, comp: Option<&Comp>, limit: u8) -> Option<usize> {
+    /// Whom a duplicator is meant for, the stars it is about and the copies that
+    /// are missing for them.
+    ///
+    /// A comp that rolls for three stars keeps it for the very last copy. The
+    /// others get further with it early, but only through a second star on a
+    /// champion that holds items. One more copy alone is a waste.
+    pub fn to_copy(&self, comp: Option<&Comp>, limit: u8) -> Option<(usize, u8, u32)> {
         let champions = &self.names.champions;
-        let spots = comp.into_iter().flat_map(|comp| &comp.board);
-        let mut open: Vec<_> = spots
-            .map(|spot| {
-                let carry = comp.is_some_and(|comp| comp.carry == Some(spot.champion));
+        let missing = |at: usize, stars: u8| {
+            let missing = copies_for(stars).saturating_sub(self.hand.copies(at));
+            (missing > 0 && champions[at].cost <= limit).then_some(missing)
+        };
+        let planned = |stars: u8, least: u8| {
+            let comp = comp?;
+            let spots = comp.board.iter().filter(|spot| {
                 let three = spot.stars == Some(3);
-                (spot.champion, three, carry, spot.items.len())
-            })
-            .collect();
-        if open.is_empty() {
-            let own = self.units.iter();
-            let own = own.filter_map(|unit| Some((self.names.by_id(&unit.id)?, unit)));
-            open.extend(own.map(|(at, unit)| (at, true, false, unit.items.len())));
+                three == (stars == 3) && champions[spot.champion].cost >= least
+            });
+            let spots = spots.filter_map(|spot| {
+                let at = spot.champion;
+                let missing = missing(at, stars)?;
+                let carry = comp.carry == Some(at);
+                Some((carry, spot.items.len(), champions[at].cost, at, missing))
+            });
+            spots.max().map(|(.., at, missing)| (at, stars, missing))
+        };
+        let tempo = comp.and_then(|comp| comp.tempo.as_deref());
+        if tempo.is_some_and(|tempo| tempo.starts_with("reroll"))
+            && let Some(found) = planned(3, 1)
+        {
+            return Some(found);
         }
-        let useful = open.into_iter().filter_map(|(at, three, carry, items)| {
-            let copies = self.hand.copies(at);
-            let last = if three { copies_for(3) } else { copies_for(2) };
-            let open = copies > 0 && copies < last && champions[at].cost <= limit;
-            open.then_some((copies % 3 == 2, carry, items, champions[at].cost, at))
+        // One that copies everybody is too good for a cheap champion.
+        if limit > 3
+            && let Some(found) = planned(2, 4)
+        {
+            return Some(found);
+        }
+        let holders = self.units.iter().filter(|unit| !unit.items.is_empty());
+        let holders = holders.filter_map(|unit| {
+            let at = self.names.by_id(&unit.id)?;
+            let (missing, cost) = (missing(at, 2)?, champions[at].cost);
+            // The cheapest ones are easy to find anyway.
+            (cost > 1).then_some((Reverse(missing), unit.items.len(), cost, at))
         });
-        useful.max().map(|(.., at)| at)
+        let best = holders.max();
+        best.map(|(missing, .., at)| (at, 2, missing.0))
     }
 
     /// Emblems that are worth having in a comp, the best first.
@@ -1088,13 +1124,35 @@ mod tests {
         let found = game.facts().items(Some(&comp));
         assert_eq!(found.gives[0].cause, Cause::Guide);
         assert_eq!(found.gives[0].champion, Some(other));
-        // Nobody can use up a duplicator before there is something to copy.
-        game.items.clear();
-        game.hold(&["DA_Consumable_LesserChampionDuplicator"]);
-        assert!(game.facts().items(Some(&comp)).gives.is_empty());
-        game.field(carry, 1, &[]);
-        let found = game.facts().items(Some(&comp));
-        assert_eq!(found.gives[0].champion, Some(carry));
+    }
+
+    /// One more copy is no reason to use a duplicator, a new star is.
+    #[test]
+    fn duplicators_finish_a_star() {
+        let mut game = Game::new();
+        let duplicator = "DA_Consumable_LesserChampionDuplicator";
+        game.hold(&[duplicator]);
+        let ask = |game: &Game, comp: &Comp| {
+            let gives = game.facts().items(Some(comp)).gives;
+            let one = gives.into_iter().find(|one| one.item == duplicator);
+            one.map(|one| (one.champion.unwrap(), one.cause))
+        };
+        // A reroll keeps it for three stars from the start.
+        let reroll = game.comp("reroll2");
+        let carry = reroll.carry.unwrap();
+        assert_eq!(ask(&game, &reroll), Some((carry, Cause::Last(3))));
+        // Another comp needs somebody who holds items and has two copies.
+        let fast = game.comp("fast");
+        let holder = game.names.by_id("DA_Draven19").unwrap();
+        game.field(holder, 1, &[]);
+        assert_eq!(ask(&game, &fast), None);
+        game.units[0].items.push("DA_Deathblade".into());
+        assert_eq!(ask(&game, &fast), Some((holder, Cause::Last(2))));
+        game.hand.copy(holder);
+        assert_eq!(ask(&game, &fast), Some((holder, Cause::Copies(2))));
+        // With two stars there is nothing left to do for him.
+        game.hand.copy(holder);
+        assert_eq!(ask(&game, &fast), None);
     }
 
     /// An emblem is good when it switches on a step of a trait that the comp has.

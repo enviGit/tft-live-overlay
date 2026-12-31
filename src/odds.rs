@@ -15,11 +15,17 @@ pub struct Question {
     pub pool: u32,
     /// Copies that are wanted.
     pub need: u32,
+    /// Gold for the copies and the rerolls together.
     pub gold: u32,
+    /// The part of it that may go into rerolls.
+    pub paid: u32,
+    /// Rerolls that cost nothing.
+    pub free: u32,
 }
 
 /// Follows every number of copies found, roll by roll, until the gold is gone.
-/// Copies are bought as they show up, which leaves less for rolling.
+/// Copies are bought as they show up, which leaves less for rolling. Free
+/// rerolls come first, as in the game.
 pub fn chance(question: &Question) -> f32 {
     let Question {
         cost,
@@ -28,6 +34,8 @@ pub fn chance(question: &Question) -> f32 {
         pool,
         need,
         gold,
+        paid,
+        free,
     } = *question;
     if need == 0 {
         return 1.0;
@@ -40,14 +48,16 @@ pub fn chance(question: &Question) -> f32 {
     found[0] = 1.0;
     for rolls in 0.. {
         let mut rolled = false;
+        // What all rerolls cost, this one included.
+        let price = (rolls + 1_u32).saturating_sub(free) * REROLL;
         let mut next = vec![0.0; need + 1];
         next[need] = found[need];
         for (have, share) in found.iter().copied().enumerate().take(need) {
             if share == 0.0 {
                 continue;
             }
-            let spent = rolls * REROLL + have as u32 * cost;
-            let Some(gold) = gold.checked_sub(spent + REROLL) else {
+            let left_over = gold.checked_sub(price + have as u32 * cost);
+            let Some(gold) = left_over.filter(|_| price <= paid) else {
                 next[have] += share;
                 continue;
             };
@@ -105,6 +115,8 @@ mod tests {
             pool: copies * kinds - gone,
             need,
             gold,
+            paid: gold,
+            free: 0,
         };
         close(ask(4, 0.3, 10, 22, 0, 1, 30), 0.591);
         close(ask(5, 0.15, 9, 23, 2, 1, 40), 0.354);
@@ -121,6 +133,8 @@ mod tests {
                 pool: 200,
                 need,
                 gold,
+                paid: gold,
+                free: 0,
             })
         };
         assert_eq!(ask(5, 0, 0), 1.0);
@@ -135,7 +149,31 @@ mod tests {
             pool: 0,
             need: 1,
             gold: 4,
+            paid: 4,
+            free: 0,
         };
         assert!((0.0..=1.0).contains(&chance(&empty)));
+    }
+
+    #[test]
+    fn free_rerolls_are_worth_their_price() {
+        let ask = |need, gold, paid, free| {
+            chance(&Question {
+                cost: 2,
+                odds: 0.4,
+                left: 25,
+                pool: 400,
+                need,
+                gold,
+                paid,
+                free,
+            })
+        };
+        // Eight free ones are as good as 16 gold more.
+        let (free, gold) = (ask(2, 20, 20, 8), ask(2, 36, 36, 0));
+        assert!((free - gold).abs() < 0.001, "{free} {gold}");
+        // Gold may be there for the champion only.
+        assert!(ask(1, 2, 0, 1) > 0.1 && ask(1, 2, 0, 1) < ask(1, 2, 0, 8));
+        assert_eq!((ask(1, 2, 0, 0), ask(1, 1, 0, 8)), (0.0, 0.0));
     }
 }

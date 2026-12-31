@@ -44,6 +44,8 @@ type Known = [Option<Name>; CARDS];
 struct Doubt {
     cards: Bought,
     price: u32,
+    /// What the new cards cost.
+    reroll: u32,
     gold: u32,
     since: Instant,
 }
@@ -63,6 +65,8 @@ pub enum Note {
 
 #[derive(Default)]
 pub struct Glance {
+    /// The next new cards cost nothing.
+    pub is_free: bool,
     known: Option<Known>,
     /// Cards that are not read yet.
     kept: Option<Glimpse>,
@@ -217,6 +221,7 @@ impl Glance {
             self.doubt = Some(Doubt {
                 cards,
                 price,
+                reroll: if self.is_free { 0 } else { REROLL },
                 gold,
                 since: time,
             });
@@ -226,7 +231,7 @@ impl Glance {
     /// Decides about cards that changed right before new ones came.
     fn settle(&mut self, time: Instant) -> Option<Note> {
         let doubt = self.doubt.as_ref()?;
-        if self.spent(doubt) == Some(doubt.price + REROLL) {
+        if self.spent(doubt) == Some(doubt.price + doubt.reroll) {
             let cards = doubt.cards;
             self.doubt = None;
             return Some(Note::Bought(cards));
@@ -260,7 +265,8 @@ impl Glance {
         }
         // Rolled again: the gold can tell nothing about the last roll any more.
         let old = |doubt: &Doubt| {
-            time.duration_since(doubt.since) > FADES || self.spent(doubt) == Some(REROLL)
+            let rolled = doubt.reroll > 0 && self.spent(doubt) == Some(doubt.reroll);
+            time.duration_since(doubt.since) > FADES || rolled
         };
         if self.doubt.as_ref().is_some_and(old) {
             self.doubt = None;
@@ -366,6 +372,22 @@ mod tests {
         assert_eq!(game.see([3, 4, 1, 5, 2], 46), [Note::Keep]);
         assert_eq!(game.see([3, 4, 1, 5, 2], 46), [bought(1, 2)]);
         assert_eq!(game.see([3, 4, 1, 5, 2], 46), NOTHING);
+    }
+
+    #[test]
+    fn a_free_roll_costs_only_what_was_bought() {
+        let mut game = Game::new();
+        game.glance.is_free = true;
+        assert_eq!(game.see([1, 0, 3, 4, 5], 50), NOTHING);
+        assert_eq!(game.see([3, 4, 1, 5, 2], 48), [Note::Keep]);
+        assert_eq!(game.see([3, 4, 1, 5, 2], 48), [bought(1, 2)]);
+        // Rolling alone leaves the gold as it is.
+        let mut game = Game::new();
+        game.glance.is_free = true;
+        assert_eq!(game.see([1, 0, 3, 4, 5], 50), NOTHING);
+        assert_eq!(game.see([3, 4, 1, 5, 2], 50), [Note::Keep]);
+        assert_eq!(game.see([3, 4, 1, 5, 2], 50), NOTHING);
+        assert_eq!(game.see([3, 4, 1, 5, 2], 50), NOTHING);
     }
 
     #[test]

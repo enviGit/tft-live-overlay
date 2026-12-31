@@ -356,6 +356,17 @@ pub fn gold(image: &Image, height: f32) -> Option<Gold> {
     None
 }
 
+/// A short number without a coin, such as that of the free rerolls.
+pub fn count(image: &Image, height: f32) -> Option<u32> {
+    let glyphs = glyphs(&Plane::new(image), height);
+    let digits: Vec<Glyph> = glyphs.into_iter().filter(|g| g.digit.is_some()).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    let digits = number(&digits);
+    (digits.len() <= 2).then(|| value(digits))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stage {
     pub stage: u8,
@@ -417,7 +428,8 @@ mod tests {
     use super::*;
 
     struct Sample {
-        /// "g11" is gold, "r3-2" a round.
+        /// "g11" is gold, "r3-2" a round, "p0" the price of new cards and "f8"
+        /// how many of them are free.
         label: String,
         height: f32,
         image: Image,
@@ -457,7 +469,7 @@ mod tests {
     #[test]
     fn numbers_of_recorded_games_are_read() {
         let samples = samples();
-        assert_eq!(samples.len(), 20);
+        assert_eq!(samples.len(), 22);
         for Sample {
             label,
             height,
@@ -465,8 +477,13 @@ mod tests {
         } in &samples
         {
             let (kind, text) = label.split_at(1);
+            if kind == "f" {
+                let count = count(image, *height).map(|count| count.to_string());
+                assert_eq!(count.as_deref(), Some(text), "{label}");
+                continue;
+            }
             let (gold, stage) = (gold(image, *height), stage(image, *height));
-            if kind == "g" {
+            if kind == "g" || kind == "p" {
                 let gold = gold.unwrap_or_else(|| panic!("{label} not seen"));
                 assert_eq!((gold.value.to_string(), stage), (text.into(), None));
                 assert!(gold.bright > 180, "{label}: {}", gold.bright);

@@ -413,10 +413,11 @@ impl Pages<'_> {
                 champion,
                 stars: goal,
                 chance,
-                next,
                 need,
+                then,
                 spend,
                 keep,
+                free,
                 level,
             }) => {
                 if let Some((price, chance)) = level {
@@ -430,36 +431,39 @@ impl Pages<'_> {
                             .trail(Trail::Value(gold(price), WHITE)),
                     );
                 }
-                let keep = match keep {
-                    0 => String::new(),
-                    keep => fill(", keep {keep} gold", &[("keep", &keep)]),
+                let mut more = String::new();
+                if *free > 0 {
+                    more += &fill(", free rolls: {free}", &[("free", free)]);
+                }
+                if *keep > 0 {
+                    more += &fill(", keep {keep} gold", &[("keep", keep)]);
+                }
+                let values: [(&str, &dyn std::fmt::Display); 3] =
+                    [("chance", chance), ("need", need), ("keep", &more)];
+                let mut sub = if *need > 1 {
+                    fill("{chance}% for all {need} missing copies{keep}", &values)
+                } else {
+                    fill("Chance about {chance}%{keep}", &values)
                 };
-                let chance = match next {
-                    None => fill(
-                        "Chance about {chance}%{keep}",
-                        &[("chance", &chance), ("keep", &keep)],
-                    ),
-                    Some(next) => fill(
-                        "{next}% for 1 copy, {chance}% for {need}{keep}",
-                        &[
-                            ("next", &next),
-                            ("chance", &chance),
-                            ("need", &need),
-                            ("keep", &keep),
-                        ],
-                    ),
-                };
-                rows.push(
-                    Row::new(format!(
-                        "{}: {} {}",
-                        tr("Roll"),
-                        self.name(*champion),
-                        stars(*goal)
-                    ))
-                    .sub(chance)
-                    .lead(Lead::Sign(sign::ROLL, GREEN))
-                    .trail(Trail::Value(gold(spend), WHITE)),
-                );
+                if let Some(id) = then {
+                    let item = self.engine.names.item(id);
+                    sub += "\n";
+                    sub += &fill("Then use {item}", &[("item", &item)]);
+                }
+                let row = Row::new(format!(
+                    "{}: {} {}",
+                    tr("Roll"),
+                    self.name(*champion),
+                    stars(*goal)
+                ))
+                .sub(sub)
+                .lead(Lead::Sign(sign::ROLL, GREEN))
+                .wrap();
+                rows.push(if *spend > 0 {
+                    row.trail(Trail::Value(gold(spend), WHITE))
+                } else {
+                    row
+                });
             }
             Some(Money::Save(missing)) => rows.push(
                 Row::new(tr("Save gold"))
@@ -510,7 +514,11 @@ impl Pages<'_> {
                 let name = name(id);
                 fill("one more {name}", &[("name", &name)])
             }
-            Cause::Copies => tr("one more copy").into(),
+            Cause::Copies(goal) => fill("makes {stars}", &[("stars", &stars(*goal))]),
+            Cause::Last(goal) => {
+                let goal = stars(*goal);
+                fill("for the last copy of {stars}", &[("stars", &goal)])
+            }
         }
     }
 
@@ -539,6 +547,7 @@ impl Pages<'_> {
     fn to_give(&self, one: &Use) -> Option<Row> {
         let names = &self.engine.names;
         let what = match names.kind(&one.item) {
+            Some(Kind::Duplicator(_)) if matches!(one.cause, Cause::Last(_)) => tr("Keep"),
             Some(Kind::Duplicator(_)) => tr("Use"),
             _ => tr("Put on"),
         };

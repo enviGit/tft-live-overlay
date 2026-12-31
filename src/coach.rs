@@ -40,6 +40,8 @@ pub struct Facts<'a> {
     pub level: Option<u8>,
     pub xp: Option<u32>,
     pub gold: Option<u32>,
+    /// Rerolls that cost nothing.
+    pub free: u32,
     /// XP for each level, which depends on the encounter.
     pub needed: &'a [u32],
     pub encounter: Option<&'a Encounter>,
@@ -50,20 +52,31 @@ pub enum Money {
     Roll {
         champion: usize,
         stars: u8,
-        /// Percent, for all copies that are missing.
+        /// Percent, for all copies that have to come from the shop.
         chance: u8,
-        /// The same for a single copy, when more than one is missing.
-        next: Option<u8>,
-        /// Copies that are missing.
+        /// So many these are.
         need: u32,
+        /// The duplicator that makes the last copy.
+        then: Option<String>,
         spend: u32,
         keep: u32,
-        /// Buying the next level first: its price and the chance for the next
-        /// copy afterwards, when that is better.
+        /// Rerolls on top that cost nothing.
+        free: u32,
+        /// Buying the next level first: its price and the chance afterwards,
+        /// when that is better.
         level: Option<(u32, u8)>,
     },
     /// So much is missing to the highest interest.
     Save(u32),
+}
+
+/// What there is for rolling.
+#[derive(Clone, Copy)]
+struct Purse {
+    gold: u32,
+    /// The part of it that may go into rerolls.
+    paid: u32,
+    free: u32,
 }
 
 /// How well a comp suits what the player has.
@@ -110,7 +123,14 @@ impl Facts<'_> {
     }
 
     /// Chance to find `need` copies, or None when the shop never sells it.
-    fn find(&self, comp: &Comp, champion: usize, need: u32, level: u8, gold: u32) -> Option<f32> {
+    fn find(
+        &self,
+        comp: &Comp,
+        champion: usize,
+        need: u32,
+        level: u8,
+        purse: Purse,
+    ) -> Option<f32> {
         let champions = &self.names.champions;
         let cost = champions[champion].cost;
         let odds = self.guide.odds(level, cost)?;
@@ -132,7 +152,9 @@ impl Facts<'_> {
             left,
             pool: (copies * kinds).saturating_sub(all).max(left),
             need,
-            gold,
+            gold: purse.gold,
+            paid: purse.paid,
+            free: purse.free,
         }))
     }
 
@@ -166,37 +188,80 @@ impl Facts<'_> {
         let Some((champion, mut stars)) = self.goal(comp) else {
             return save();
         };
-        if level < from || spend < least {
+        let paid = if spend < least { 0 } else { spend };
+        // Free cards need gold only for what is bought from them.
+        let cost = u32::from(self.names.champions[champion].cost);
+        if level < from || (paid == 0 && (self.free == 0 || gold < cost)) {
             return save();
         }
+        let purse = Purse {
+            gold: if paid > 0 { spend } else { gold },
+            paid,
+            free: self.free,
+        };
         let have = self.hand.copies(champion);
         let mut need = copies_for(stars) - have;
-        let mut likely = self.find(comp, champion, need, level, spend)?;
+        // A duplicator waits for the last copy. Used earlier it only makes the
+        // others rarer.
+        let spare = self.duplicators(cost as u8).filter(|(id, _)| {
+            let Some(Kind::Duplicator(limit)) = self.names.kind(id) else {
+                return false;
+            };
+            let meant = self.to_copy(Some(comp), limit);
+            meant.is_some_and(|(at, goal, _)| (at, goal) == (champion, stars))
+        });
+        let mut then = None;
+        if let Some((id, count)) = spare {
+            if need <= count {
+                // Nothing to roll for. The advice on items says what to do.
+                return save();
+            }
+            need -= count;
+            then = Some(id.to_owned());
+        }
+        let mut likely = self.find(comp, champion, need, level, purse)?;
         if have == 0 && likely < LONG_SHOT {
             // The first copy is what this gold is really for.
-            (stars, need) = (1, 1);
-            likely = self.find(comp, champion, need, level, spend)?;
+            (stars, need, then) = (1, 1, None);
+            likely = self.find(comp, champion, need, level, purse)?;
         }
         let percent = |share: f32| (share * 100.0).round() as u8;
-        let one = self.find(comp, champion, 1, level, spend)?;
         let price = self.needed.get(usize::from(level) - 1);
         let price = price.map(|xp| xp.saturating_sub(self.xp.unwrap_or(0)).div_ceil(4) * 4);
         let better = price.and_then(|price| {
-            let rest = spend.checked_sub(price)?;
-            let then = self.find(comp, champion, need, level + 1, rest)?;
-            let next = self.find(comp, champion, 1, level + 1, rest)?;
-            (then > likely && next >= one).then_some((price, percent(next)))
+            let rest = paid.checked_sub(price)?;
+            let purse = Purse {
+                gold: rest,
+                paid: rest,
+                ..purse
+            };
+            let then = self.find(comp, champion, need, level + 1, purse)?;
+            (percent(then) > percent(likely)).then_some((price, percent(then)))
         });
         Some(Money::Roll {
             champion,
             stars,
             chance: percent(likely),
-            next: (need > 1).then(|| percent(one)),
             need,
-            spend,
-            keep,
+            then,
+            spend: paid,
+            keep: if paid > 0 { keep } else { 0 },
+            free: self.free,
             level: better,
         })
+    }
+
+    /// Duplicators on the bench for a champion of this price: the first one, and
+    /// how many there are.
+    pub fn duplicators(&self, cost: u8) -> Option<(&str, u32)> {
+        let held = self.items.into_iter().flatten();
+        let mut found = held.filter(|(id, count)| {
+            let kind = self.names.kind(id);
+            **count > 0 && matches!(kind, Some(Kind::Duplicator(limit)) if cost <= limit)
+        });
+        let (id, count) = found.next()?;
+        let more: u32 = found.map(|(_, count)| u32::from(*count)).sum();
+        Some((id, u32::from(*count) + more))
     }
 
     /// Special items that the player has, wherever they are.
@@ -432,6 +497,7 @@ pub mod testing {
         pub shop: Shop,
         pub level: u8,
         pub gold: u32,
+        pub free: u32,
     }
 
     impl Game {
@@ -451,6 +517,7 @@ pub mod testing {
                 shop: Shop::default(),
                 level: 6,
                 gold: 70,
+                free: 0,
             }
         }
 
@@ -470,6 +537,7 @@ pub mod testing {
                 level: Some(self.level),
                 xp: Some(0),
                 gold: Some(self.gold),
+                free: self.free,
             }
         }
 
@@ -587,7 +655,6 @@ mod tests {
             champion,
             stars,
             chance,
-            next,
             need,
             spend,
             keep,
@@ -597,9 +664,16 @@ mod tests {
             panic!("no roll");
         };
         assert_eq!((champion, stars, spend, keep), (carry, 2, 20, 50));
-        // One of the two copies is a lot more likely than both.
         assert_eq!(need, 2);
-        assert!(next.is_some_and(|next| next > 2 * chance));
+        // Free rerolls make it more likely.
+        game.free = 8;
+        let more = ask(&game);
+        assert!(matches!(more, Some(Money::Roll { chance: more, free: 8, .. }) if more > chance));
+        // They are worth something without spare gold, too.
+        game.gold = 30;
+        let only = ask(&game);
+        assert!(matches!(only, Some(Money::Roll { spend: 0, keep: 0, chance: 1.., .. })));
+        (game.gold, game.free) = (70, 0);
         // Others who hold it make it harder.
         let rival = Player {
             name: "A".into(),
@@ -627,6 +701,32 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// First the copies from the shop, then the duplicator.
+    #[test]
+    fn a_duplicator_makes_the_last_copy() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll2");
+        let carry = comp.carry.unwrap();
+        game.field(carry, 2, &[]);
+        game.hand.copy(carry);
+        let need = |game: &Game| match game.facts().money(&comp) {
+            Some(Money::Roll { need, then, .. }) => Some((need, then)),
+            _ => None,
+        };
+        // Four of nine are there.
+        assert_eq!(need(&game), Some((5, None)));
+        let duplicator = "DA_Consumable_LesserChampionDuplicator";
+        game.hold(&[duplicator]);
+        assert_eq!(need(&game), Some((4, Some(duplicator.into()))));
+        let gives = game.facts().items(Some(&comp)).gives;
+        assert_eq!((gives[0].champion, &gives[0].cause), (Some(carry), &Cause::Last(3)));
+        // With eight copies it is time to use it.
+        (0..4).for_each(|_| game.hand.copy(carry));
+        assert_eq!(need(&game), None);
+        let gives = game.facts().items(Some(&comp)).gives;
+        assert_eq!((gives[0].champion, &gives[0].cause), (Some(carry), &Cause::Copies(3)));
     }
 
     #[test]
