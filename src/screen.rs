@@ -66,6 +66,8 @@ const OFFER_SIDE: u32 = 2460;
 const ITEMS_SIDE: u32 = 750;
 /// Items are looked at only every third time.
 const ITEMS_EVERY: u32 = 3;
+/// The same for the search for augments.
+const SEARCH_EVERY: u32 = 2;
 /// Empty space around the text. OCR misses text at the very edge.
 const PADDING: u32 = 30;
 /// Cards of the shop: where the first one starts and how wide each of them is,
@@ -398,7 +400,9 @@ impl Eyes {
         }
         if let Some(augments) = extras.offer {
             let part = self.names_of_offer.unwrap_or(OFFER);
-            if free(part) && watches.offer.is_due(looks(part, 8)?, now) {
+            // Until the names are found, this is a large part of the screen.
+            let turn = self.names_of_offer.is_some() || self.looks.is_multiple_of(SEARCH_EVERY);
+            if turn && free(part) && watches.offer.is_due(looks(part, 8)?, now) {
                 self.reads += 1;
                 let image = capture(&place(&area, part), 2, OFFER_SIDE.min(self.ocr.max_side))?;
                 let found = augments.find(&self.ocr.read(&image)?);

@@ -152,6 +152,11 @@ $env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW =
 $process = Start-Process $Exe -PassThru
 try {
     Start-Sleep 2
+    # The first start downloads the icons of the items.
+    $icons = -1
+    while ($icons -ne ($icons = @(Get-ChildItem $data -Recurse -Filter "*.rgba").Count) -or $icons -eq 0) { Start-Sleep 3 }
+    $process.Refresh()
+    "CPU   first start with $icons icons: $([int]$process.TotalProcessorTime.TotalMilliseconds) ms" | Tee-Object -Variable first | Out-Host
     Measure-Cpu "waiting for the game" 8
 
     $form = New-Object System.Windows.Forms.Form
@@ -264,6 +269,7 @@ try {
     Expect "what to build" { param($s) $s.build.Count -eq 1 -and $s.build[0] -match "Kai" -and $s.next.Count -gt 0 }
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
+    Wait-Pumping 12000 # until the search for augments is over
     Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
     Measure-Cpu "match, gold every second and shop every 3 s" 12 {
         param($second)
@@ -280,7 +286,16 @@ try {
     $timer.Stop()
     foreach ($label in @($round, $level, $gold) + $shop) { $label.BackColor = $form.BackColor }
     $gold.Text = "48"; Expect "gold 48 after the flicker" { param($s) $s.gold -eq 48 } 12
-    Wait-Pumping 5000
+    # A round with augments that do not come, while the board keeps moving.
+    $unit = Add-Text "Unit" 0.4 0.45
+    $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 100
+    $timer.Add_Tick({ $unit.Left = 500 + $random.Next(700); $unit.BackColor = [System.Drawing.Color]::FromArgb($random.Next(256), 90, 90) })
+    $round.Text = "4-2"; Expect "round 4-2" { param($s) $s.round -eq "4-2" }
+    $timer.Start()
+    Measure-Cpu "match, looking for augments" 12 { Write-Log (& $chatter) }
+    $timer.Stop(); $unit.Text = ""; $unit.BackColor = $form.BackColor
+    Wait-Pumping 10000
+    Expect "the plan is back without augments" { Test-Drawing "TFT Live board" }
     Show-InPictures $true
     Save-Screen "match"
 

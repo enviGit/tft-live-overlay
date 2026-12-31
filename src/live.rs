@@ -112,6 +112,8 @@ const DOUBLE_UP: u64 = 1160;
 const TOCKERS: u64 = 1220;
 /// The choice of an augment opens within this time after the round starts.
 const OFFER_COMES: Duration = Duration::from_secs(20);
+/// The same for a round that may have none.
+const OFFER_MAY_COME: Duration = Duration::from_secs(10);
 const OFFER_ROUNDS: [Round; 3] = [
     Round { stage: 2, round: 1 },
     Round { stage: 3, round: 2 },
@@ -449,10 +451,16 @@ impl Engine {
         let Some(round) = live.round else {
             return false;
         };
-        let known = OFFER_ROUNDS.contains(&round) || live.queue == Some(TOCKERS);
+        let wait = if OFFER_ROUNDS.contains(&round) {
+            OFFER_COMES
+        } else if live.queue == Some(TOCKERS) {
+            OFFER_MAY_COME
+        } else {
+            Duration::ZERO
+        };
         self.settings.augments
             && live.phase != Some(Phase::Combat)
-            && (live.offer.is_some() || known && self.round_since.elapsed() < OFFER_COMES)
+            && (live.offer.is_some() || self.round_since.elapsed() < wait)
     }
 
     fn placed(&self) -> Vec<Placed> {
