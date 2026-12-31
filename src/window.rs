@@ -14,8 +14,8 @@ use windows::{
         System::{
             LibraryLoader::GetModuleHandleW,
             Threading::{
-                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-                THREAD_PRIORITY_NORMAL,
+                GetCurrentProcess, GetCurrentThread, SetThreadPriority,
+                THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL, TerminateProcess,
             },
             WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
         },
@@ -483,6 +483,13 @@ pub fn run() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Ends the program at once. Everything is saved as soon as it changes, while
+/// the text recognition of Windows may take seconds to say goodbye.
+pub fn end() {
+    // SAFETY: plain calls; nothing runs after them.
+    let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
 }
 
 pub fn complain(problem: &str) {

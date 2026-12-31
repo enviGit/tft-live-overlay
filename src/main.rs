@@ -38,4 +38,5 @@ fn main() {
         window::complain(&problem.message());
     }
     update::restart();
+    window::end();
 }
