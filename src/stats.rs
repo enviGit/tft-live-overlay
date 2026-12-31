@@ -25,16 +25,16 @@ const KNOWN: usize = 4;
 
 /// How a champion does with an item next to the same champion with others.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Worn {
+pub struct Record {
     pub matches: u32,
     /// So many places better at the end, on average.
     pub better: f32,
 }
 
 /// The items that a champion was seen with, by id.
-pub type Kit = BTreeMap<String, Worn>;
+pub type Kit = BTreeMap<String, Record>;
 
-impl Worn {
+impl Record {
     /// The same, but a few matches say less than many.
     pub fn sure(self) -> f32 {
         let matches = self.matches as f32;
@@ -74,7 +74,7 @@ pub fn worn(page: &str, champion: &str) -> Option<Kit> {
     let special = |id: &str| id.contains("Artifact") || id.contains("Radiant");
     let items = items.filter_map(|one| {
         let id = one["items"].as_str().filter(|id| special(id))?;
-        let worn = Worn {
+        let worn = Record {
             matches: one["count"].as_u64()?.try_into().ok()?,
             // A lower place is a better one.
             better: -one["adjDelta"].as_f64()? as f32,
@@ -93,7 +93,7 @@ pub fn save(kit: &Kit) -> Value {
 pub fn parse(kept: &Value) -> Kit {
     let all = kept.as_object().into_iter().flatten();
     all.filter_map(|(id, worn)| {
-        let worn = Worn {
+        let worn = Record {
             matches: worn[0].as_u64()?.try_into().ok()?,
             better: worn[1].as_f64()? as f32,
         };

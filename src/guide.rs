@@ -11,7 +11,7 @@ use crate::{
     lang::local,
     names::{Names, embedded, local_texts, texts},
     screen::Round,
-    stats::{self, Worn},
+    stats::{self, Record},
 };
 
 pub const ROWS: usize = 4;
@@ -484,7 +484,7 @@ impl Guide {
     }
 
     /// How a champion does with a special item, given by their ids.
-    pub fn worn(&self, champion: &str, item: &str) -> Option<Worn> {
+    pub fn worn(&self, champion: &str, item: &str) -> Option<Record> {
         self.worn.get(champion)?.get(item).copied()
     }
 

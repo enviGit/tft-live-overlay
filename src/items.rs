@@ -13,7 +13,7 @@ use crate::{
     coach::Facts,
     guide::Comp,
     names::{Effect, Kind, Names, Needs},
-    stats::Worn,
+    stats::Record,
 };
 
 /// Items on the bench by id.
@@ -70,7 +70,7 @@ pub enum Cause {
     /// The champion uses it well.
     Suits,
     /// Matches with this champion end better with it.
-    Proven(Worn),
+    Proven(Record),
     /// Better on this champion than on the bench.
     Room,
     /// Made for this champion, who wears three items already.
@@ -1093,7 +1093,7 @@ impl<'a> Facts<'a> {
         if self.suits(champion, id) {
             return usize::MAX;
         }
-        if self.worn(champion, id).is_some_and(Worn::is_harmful) {
+        if self.worn(champion, id).is_some_and(Record::is_harmful) {
             return 0;
         }
         let one = &self.names.champions[champion];
@@ -1123,13 +1123,13 @@ impl<'a> Facts<'a> {
     }
 
     /// How matches went with a special item on this champion.
-    fn worn(&self, champion: usize, id: &str) -> Option<Worn> {
+    fn worn(&self, champion: usize, id: &str) -> Option<Record> {
         self.guide.worn(&self.names.champions[champion].id, id)
     }
 
     /// The champion of the comp that gains the most from a special item. None
     /// when nobody has gained anything so far.
-    fn proven(&self, comp: &Comp, id: &str) -> Option<(usize, Worn)> {
+    fn proven(&self, comp: &Comp, id: &str) -> Option<(usize, Record)> {
         let champions = comp.champions().into_iter();
         let known = champions.filter_map(|at| Some((at, self.worn(at, id)?)));
         known
@@ -1225,7 +1225,7 @@ impl<'a> Facts<'a> {
         if comp.core.as_deref() == Some(id) {
             return found(suited, Cause::Guide, 2.5);
         }
-        let proven = |(champion, worn): (usize, Worn)| {
+        let proven = |(champion, worn): (usize, Record)| {
             let worth = of(champion) + 2.0 * worn.sure();
             found(Some(champion), Cause::Proven(worn), worth.min(2.5))
         };
@@ -1576,7 +1576,7 @@ mod tests {
         let artifact = "DA_Artifact_Dawncore";
         let two: Vec<usize> = comp.champions().into_iter().take(2).collect();
         let kit = |better: f32| {
-            let worn = Worn {
+            let worn = Record {
                 matches: 9000,
                 better,
             };

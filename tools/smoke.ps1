@@ -82,7 +82,8 @@ function Write-Log([string[]]$Lines) {
     $file = [IO.File]::Open((Join-Path $logs "TFT.log"), "Append", "Write", "ReadWrite, Delete")
     $bytes = [Text.Encoding]::UTF8.GetBytes($text); $file.Write($bytes, 0, $bytes.Length); $file.Dispose()
 }
-function Write-Stats([int]$Hp, [string[]]$Units) {
+# The others have a single champion each, unless their boards are given.
+function Write-Stats([int]$Hp, [string[]]$Units, [string[][]]$Rivals = @()) {
     # An id, and after a colon the ids of the items.
     $piece = {
         param($text)
@@ -91,7 +92,7 @@ function Write-Stats([int]$Hp, [string[]]$Units) {
         @{ championName = $id; starLevel = 2; itemNames = @($items); price = 1 }
     }
     $me = @{ PUUID = $secretId; riotIdGameName = $secretName; riotIdTagLine = "TEST"; health = $Hp; ffaStanding = 1; boardPieces = @($Units | ForEach-Object { & $piece $_ }) }
-    $others = 1..7 | ForEach-Object { @{ PUUID = "other-$_"; riotIdGameName = "Other $_"; riotIdTagLine = "TEST"; health = 11; ffaStanding = $_ + 1; boardPieces = @(& $piece "DA_Vi19") } }
+    $others = 1..7 | ForEach-Object { @{ PUUID = "other-$_"; riotIdGameName = "Other $_"; riotIdTagLine = "TEST"; health = 11; ffaStanding = $_ + 1; boardPieces = @($(if ($Rivals) { $Rivals[$_ - 1] } else { "DA_Vi19" }) | ForEach-Object { & $piece $_ }) } }
     @{ gameId = 77; queueId = 1220; statsBlock = @{ players = @($others) + $me } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $logs "TFTEoGStats.json") -Encoding utf8
 }
 function Get-State {
@@ -168,8 +169,28 @@ $kinds = Join-Path $data "items.json"
 # Nothing new from BunnyMuffins, so the comps of the program stay.
 $bunny = Join-Path $data "bunny.json"
 @{ shape = 6; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $bunny
-# Tips and rivals are off until somebody switches them on.
-@{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19"); advice = $true; rivals = $true } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
+# How the chosen comp does in Double Up, and an artifact that helps its second carry.
+$plan = $game.comps | Where-Object name -eq "Kai'Sa Draven Reroll"
+$duo = Join-Path $data "duo.json"; $worn = Join-Path $data "worn.json"
+$team = @{ who = @($plan.board | ForEach-Object { , @($_.id) }); place = 2.2; wins = 31.5; picks = 3.4 }
+@{ shape = 6; set = 19; fetched = $now; list = @($team) } | ConvertTo-Json -Depth 9 | Set-Content $duo
+$known = @{}; foreach ($one in $game.champions) { $known[$one.id] = @{ fetched = $now; items = @{} } }
+$known["DA_Draven19"].items = @{ DA_Artifact_Fishbones = @(9000, 0.1) }
+@{ shape = 6; set = 19; champions = $known } | ConvertTo-Json -Depth 9 | Set-Content $worn
+# Public profiles of three rivals. They never leave this machine.
+$profiles = Join-Path $env:TEMP "tft-live-profiles"; New-Item -ItemType Directory -Force $profiles | Out-Null
+function Write-Profile([string]$Name, [string]$Rank, [string]$Carry) {
+    $board = @(@{ id = $Carry; items2 = @("DA_KrakensFury", "DA_InfinityEdge", "DA_Deathblade"); tier = 3 })
+    $board += "DA_Braum19", "DA_Olaf19", "DA_Illaoi19", "DA_Swain19" | ForEach-Object { @{ id = $_; items2 = @(); tier = 2 } }
+    $matches = 1..8 | ForEach-Object { @{ queueId = 1100; info = @{ units = $board } } }
+    $answer = @{ matches = @($matches); playerInfo = @{ rankedLeague = @($Rank, 312) }; seasonStats = @{ games = 210; avgPlace = 3.9 } }
+    $answer = @{ props = @{ pageProps = @{ initialData = $answer } } } | ConvertTo-Json -Depth 12 -Compress
+    "<html><script id=`"__NEXT_DATA__`" type=`"application/json`">$answer</script></html>" | Set-Content (Join-Path $profiles "$Name.html")
+}
+Write-Profile "Other 2" "GRANDMASTER I" "DA_Kaisa19"; Write-Profile "Other 3" "DIAMOND II" "DA_19_Ahri"; Write-Profile "Other 5" "EMERALD IV" "DA_Draven19"
+$env:TFT_LIVE_PROFILES = $profiles
+# Tips, rivals and the lobby are off until somebody switches them on.
+@{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19"); advice = $true; rivals = $true; lobby = $true; region = "eune" } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
 function Test-Drawing([string]$Title) {
     $window = [Native]::FindWindowW([NullString]::Value, $Title)
     $window -ne [IntPtr]::Zero -and [Native]::IsWindowVisible($window)
@@ -518,6 +539,7 @@ try {
     $goldBox.Visible = $priceBox.Visible = $freeBox.Visible = $false
     Set-Anvil @("Titanic Hydra", "Fishbones", "Mittens", "Gold Collector")
     Expect "grades of the artifacts" { param($s) ($s.anvil | ForEach-Object { $_[1] }) -join "," -eq "S,B,A,S" }
+    Expect "an artifact goes to whom it helped" { param($s) $s.anvil[1][2][0] -eq "Draven" }
     Expect "the best artifact goes to the carry" { param($s) $s.best_item -eq 0 -and $s.anvil[0][2][0] -eq "Kai'Sa" }
     Expect "they are drawn, the shop is not" { (Test-Drawing "TFT Live items") -and -not (Test-Drawing "TFT Live shop") }
     Expect "gold and level stay known" { param($s) $s.gold -eq $shut.gold -and $s.level -eq $shut.level }
@@ -718,6 +740,40 @@ try {
     Show-InPictures $true; Save-Panel "spare"; Show-InPictures $false
     $boxes[0].Visible = $false; Expect "the emblem is gone" { param($s) -not $s.spare }
 
+    # Two teams of two. The others are known before the first fight.
+    Expect "nobody was looked up in Tocker's Trials" { param($s) $s.lobby.Count -eq 0 }
+    Write-Log "LogTFT: SetActiveQueue=[1160] ActiveQueueId=[1160] GameId=[77]"
+    Expect "Double Up" { param($s) $s.queue -eq 1160 }
+    Expect "everybody was looked up" { param($s) $s.lobby.Count -eq 7 -and @($s.lobby | Where-Object { -not $_[0] }).Count -eq 0 }
+    Expect "three of them are known" { param($s) (@($s.lobby | Where-Object { $_[1] } | ForEach-Object { $_[1][1] }) | Sort-Object) -join "," -eq "Ahri,Draven,Kai'Sa" }
+    Expect "a grade for Double Up" { param($s) $s.duo."BunnyMuffins/Kai'Sa Draven Reroll" -eq "S" }
+    # Two copies of two stars each, for the player and for a rival.
+    $small = "DA_Vi19", "DA_Braum19", "DA_Olaf19"; $big = $small + "DA_Swain19", "DA_Illaoi19", "DA_Lux19", "DA_Zoe19"
+    $mine = "DA_Jhin19", "DA_Jhin19:", "DA_Olaf19:", "DA_Sett19:", "DA_Lux19:", "DA_Jax19:"
+    $boards = 1..7 | ForEach-Object { , $small }; $boards[2] = $small + "DA_19_Ahri", "DA_19_Ahri"
+    Write-Stats 60 $mine $boards
+    Expect "too early for three stars of expensive champions" { param($s) $s.units -eq 6 -and $s.copies.Jhin -ge 6 -and $null -eq $s.chase -and @($s.threats).Count -eq 0 }
+    $boards = 1..7 | ForEach-Object { , $big }; $boards[2] = $big + "DA_19_Ahri", "DA_19_Ahri"
+    Write-Stats 60 $mine $boards
+    Expect "close to three stars" { param($s) $s.chase -and $s.chase[0] -eq "Jhin" -and $s.chase[2] -eq 0 -and $s.chase[3] -eq 10 }
+    Expect "a rival who is close as well" { param($s) @($s.threats).Count -eq 1 -and $s.threats[0][0] -eq "Ahri" -and $s.threats[0][1] -eq 6 }
+    "Chase: $((Get-State).chase | ConvertTo-Json -Compress), threats: $((Get-State).threats | ConvertTo-Json -Compress -Depth 4), rivals: $((Get-State).rivals | ConvertTo-Json -Compress -Depth 4)"
+    Show-InPictures $true; Save-Panel "duo"
+    Push "Open(Lobby)"; Save-Panel "lobby"; Save-Scrolled "lobby-2"; Push "Back"
+    Save-Scrolled "duo-2"; Save-Scrolled "duo-3"
+    Push "Open(Settings)"; Push "Open(Regions)"; Save-Panel "regions"; Push "Region(None)"
+    Expect "back in the settings" { param($s) $s.panel.screen -eq "Settings" }
+    Push "Open(Regions)"; Push "Region(Some(1))"; Expect "EUNE again" { param($s) $s.home -eq "eune" }
+    Push "Open(Comps)"; Push "Tab(Duo)"; Save-Panel "duo-comps"; Push "Back"; Push "Back"
+    Push "Open(Settings)"; Push "Open(Comps)"; Push "Tab(Duo)"; Push "Comp(Some(*"
+    Expect "a comp for Double Up" { param($s) $s.comp -eq "Kai'Sa Draven Reroll" }
+    Push "Open(Guide)"; Save-Panel "duo-guide"; Push "Back"
+    Expect "everybody is still known" { param($s) @($s.lobby | Where-Object { $_[1] }).Count -eq 3 }
+    # The file has the names, the switch decides.
+    Push "Open(Settings)"; Push "Toggle(Lobby)"; Push "Back"
+    Expect "nobody is looked up without the switch" { param($s) $s.lobby.Count -eq 0 }
+    Show-InPictures $false
+
     # F8 hides everything and brings it back.
     $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
     [Native]::Press(0x77)
@@ -743,7 +799,7 @@ try {
         Close-Program "during a match, $time"
     }
     # Once for real, as on a new computer: comps and grades from the web.
-    Remove-Item $academy, $graded, $kinds, $bunny, (Join-Path $beside "tft-live-settings.json")
+    Remove-Item $academy, $graded, $kinds, $bunny, $duo, $worn, (Join-Path $beside "tft-live-settings.json")
     $process = Start-Process $Exe -PassThru
     Expect "comps from TFTAcademy" { param($s) $s.comps - $s.bunny -gt 10 } 20
     "Comps with things of traits: $((Get-State).things)"; Expect "idols and instruments" { param($s) $s.things -gt 0 }
@@ -757,6 +813,12 @@ try {
         }
     }
     "Comps: $((Get-State).comps), ideas: $((Get-State).groups)"
+    Expect "an answer about Double Up" { param($s) $s.duo_look -match "Done|Failed" } 30
+    if ((Get-State).duo_look -eq "Failed") { "SKIP  numbers from DoubleUpBuddy: no answer to this machine" }
+    else {
+        Expect "comps in Double Up" { param($s) @($s.duo.PSObject.Properties).Count -gt 10 }
+        "Double Up: $((Get-State).duo | ConvertTo-Json -Compress)"
+    }
     Expect "grades from TFTAcademy" { (Test-Path $graded) -and ((Get-Content $graded -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 200 } 20
     Expect "tiers of items" { (Test-Path $kinds) -and ((Get-Content $kinds -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 10 } 20
     Expect "no tips and no rivals at first" { param($s) $s.playing -and $s.shop.Count -eq 5 -and $s.buy -eq "" -and $s.fits.Count -eq 0 -and $s.rivals.Count -eq 0 -and $null -eq $s.chance }
@@ -780,6 +842,11 @@ try {
         @{ comp = "BunnyMuffins/Zeri Fast 9"; shots = $true; updates = $false } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
         $process = Start-Process $Exe -PassThru
         Expect "a comp with variants" { param($s) $s.comp -eq "Zeri Fast 9" }
+        # The numbers of its champions come one after the other.
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($watch.Elapsed.TotalSeconds -lt 25 -and (Get-State).worn -lt 7) { Wait-Pumping 500 }
+        if ((Get-State).worn -eq 0) { "SKIP  numbers from tactics.tools: no answer to this machine" }
+        else { Expect "numbers of its champions" { param($s) $s.worn -ge 7 } }
         Push "Open(Guide)"; Save-Panel "variants"; Close-Program "after the variants"
     }
 
