@@ -46,7 +46,7 @@ Riot does not allow other programs to advise by the state of the game or to show
 | | One CPU core | |
 |---|---|---|
 | Waiting for the game | 0.01% | |
-| Calm part of a match | 0.5% | |
+| Calm part of a match | 0.6% | |
 | Gold and shop change all the time | 2% | |
 | Worst case, everything on the screen flickers | 7% | |
 | Memory | | 48 MB |

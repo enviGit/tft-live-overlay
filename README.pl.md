@@ -46,7 +46,7 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 | | Jeden rdzeń CPU | |
 |---|---|---|
 | Czekanie na grę | 0,01% | |
-| Spokojna część meczu | 0,5% | |
+| Spokojna część meczu | 0,6% | |
 | Złoto i sklep zmieniają się bez przerwy | 2% | |
 | Najgorszy przypadek, miga cały ekran | 7% | |
 | Pamięć | | 48 MB |

@@ -909,7 +909,14 @@ impl<'a> Facts<'a> {
                 // Whoever is finished by what lies on the bench goes first.
                 let there = self.duplicators(champions[at].cost);
                 let ends = there.is_some_and(|(_, count)| missing <= count);
-                Some((ends, carry, spot.items.len(), champions[at].cost, at, missing))
+                Some((
+                    ends,
+                    carry,
+                    spot.items.len(),
+                    champions[at].cost,
+                    at,
+                    missing,
+                ))
             });
             spots.max().map(|(.., at, missing)| (at, stars, missing))
         };
