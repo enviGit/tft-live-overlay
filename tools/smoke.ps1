@@ -152,6 +152,7 @@ $twin.name = "Kai'Sa Draven Flex"; $twin.tier = "B"; $twin.tips = @(); $twin.boa
 # Only its guide knows what to do late in the match, so the chosen comp borrows that.
 $late = @(@{ id = "DA_Rell19"; level = 9; instead = @(); items = @() }, @{ id = "DA_Yorick19"; level = $null; instead = @("DA_Illaoi19"); items = @() })
 $twin | Add-Member -NotePropertyName late -NotePropertyValue $late
+$twin.early = @(@{ id = "DA_Olaf19"; items = @() }, @{ id = "DA_Sett19"; items = @() }, @{ id = "DA_Zoe19"; items = @() }, @{ id = "DA_Draven19"; items = @("DA_InfinityEdge", "DA_RedBuff") })
 @{ shape = 5; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
 $grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
 @{ shape = 5; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
@@ -613,6 +614,15 @@ try {
     Expect "a comp from the list" { param($s) $s.comp -eq $first -and (Test-Drawing "TFT Live board") }
     Expect "a code for the Team Planner" { param($s) $s.copied -and (Get-Clipboard) -match "^02[0-9a-f]{30}TFTSet19$" }
     Save-Panel "copied"
+
+    # The first board of a guide, on the main screen while the match is young.
+    Set-Round "2-3"; Expect "round 2-3" { param($s) $s.round -eq "2-3" }
+    foreach ($at in 5..0) {
+        if ((Get-State).comp -like "*Flex") { break }
+        Push "Open(Comps)"; Push "Tab(All)"; Push "Comp(Some($at))"; Push "Back"
+    }
+    Expect "a comp with an early board" { param($s) $s.comp -like "*Flex" -and $s.panel.screen -eq "Main" }
+    Save-Panel "early"; Set-Round "4-2"; Expect "round 4-2 again" { param($s) $s.round -eq "4-2" }
 
     # F8 hides everything and brings it back.
     $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)

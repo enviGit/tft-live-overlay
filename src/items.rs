@@ -436,7 +436,7 @@ impl Items {
             }
         });
         let mut gives = self.gives.iter();
-        let give = || gives.find(|one| one.item == id && one.cause != Cause::Full);
+        let mut give = || gives.find(|one| one.item == id && one.cause != Cause::Full);
         build
             .map(|one| one.champion)
             .or_else(|| give().and_then(|one| one.champion))

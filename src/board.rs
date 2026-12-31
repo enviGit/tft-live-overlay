@@ -447,10 +447,32 @@ impl Facts<'_> {
             let known = self.champion_of(unit);
             known.is_none_or(|at| self.hand.has(at))
         };
-        let board: Vec<Unit> = self.units.iter().filter(is_there).cloned().collect();
-        let (all, gold) = (self.waiting(), self.gold.unwrap_or(0));
+        let mut board: Vec<Unit> = self.units.iter().filter(is_there).cloned().collect();
+        let (mut all, gold) = (self.waiting(), self.gold.unwrap_or(0));
         let free = |board: &[Unit]| usize::from(level).saturating_sub(board.len());
         let mut found = Vec::new();
+        // The board is known from the last fight only. Whoever waits on the bench
+        // has a free place by now, or gets it from the game when the next fight
+        // begins, so it is not free for the shop. The player only has to know who
+        // is the best when there are more of them than places.
+        let mut own = all.iter().filter(|(_, price)| price.is_none()).count();
+        let is_choice = own > free(&board);
+        while own > 0 && free(&board) > 0 {
+            let Some(best) = self.single(comp, (&board, gold), &all[..own], 1) else {
+                break;
+            };
+            if is_choice && found.len() < SWAPS {
+                found.extend(self.explain(comp, &board, &all, &best).into_iter().flatten());
+            }
+            for (place, _) in best.changes {
+                all.remove(place);
+                own -= 1;
+            }
+            board = best.board;
+        }
+        // One more copy of somebody who fights is no new champion.
+        all.retain(|(one, _)| board.iter().all(|unit| unit.id != one.id));
+        let filled = found.clone();
         let (mut now, mut purse, mut waiting) = (board.clone(), gold, all.clone());
         let mut whole = 1.0;
         while found.len() < SWAPS {
@@ -472,7 +494,8 @@ impl Facts<'_> {
         let pair = self.pair(comp, start, &all, free(&board));
         let pair = pair.filter(|pair| pair.gain >= WORTH && pair.gain > whole * TOGETHER);
         let pair = pair.and_then(|pair| self.explain(comp, &board, &all, &pair));
-        pair.unwrap_or(found)
+        let Some(pair) = pair else { return found };
+        filled.into_iter().chain(pair).take(SWAPS).collect()
     }
 
     /// The changes in words. None when somebody unknown is part of them, who
@@ -855,9 +878,41 @@ mod tests {
         game.level = 4;
         assert!(game.facts().swaps(None).is_empty());
         field(&mut game, &[("Lux", 2), ("Annie", 2), ("Zoe", 1)]);
+        // Somebody from the shop is welcome there.
+        let briar = at(&game, "Briar");
+        game.shop[0] = Card::Champion(briar);
+        let swaps = game.facts().swaps(None);
+        assert_eq!((swaps[0].out, swaps[0].new), (None, briar));
+        // With one on the bench the place is taken, with two there is a choice.
+        game.shop[0] = Card::Unread;
+        hold(&mut game, "Olaf", 1);
+        assert!(game.facts().swaps(None).is_empty());
         hold(&mut game, "Sett", 1);
         let swaps = game.facts().swaps(None);
         assert_eq!((swaps[0].out, swaps[0].new), (None, at(&game, "Sett")));
+    }
+
+    /// From a real match: Taric was bought and stood next to Olaf, and the same
+    /// place was promised to Ziggs and Varus until the next fight.
+    #[test]
+    fn a_place_is_given_away_once() {
+        let mut game = Game::new();
+        (game.level, game.gold) = (2, 10);
+        field(&mut game, &[("Olaf", 1)]);
+        let ask = |game: &Game| -> Vec<_> {
+            let found = game.facts().swaps(None).into_iter();
+            found.map(|one| (one.out, one.new)).collect()
+        };
+        for (slot, name) in ["Taric", "Ziggs", "Varus"].iter().enumerate() {
+            game.shop[slot] = Card::Champion(at(&game, name));
+        }
+        assert_eq!(ask(&game), [(None, at(&game, "Taric"))]);
+        hold(&mut game, "Taric", 1);
+        game.shop[0] = Card::Unread;
+        assert!(ask(&game).is_empty(), "{:?}", ask(&game));
+        // Also when the first champion of the match is sold already.
+        game.units = vec![game.unit(at(&game, "Zoe"), 1, &[])];
+        assert!(ask(&game).is_empty(), "{:?}", ask(&game));
     }
 
     #[test]

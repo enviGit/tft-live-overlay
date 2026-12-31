@@ -313,7 +313,8 @@ impl Pages<'_> {
     }
 
     fn have(&self, comp: &Comp) -> Option<(usize, usize)> {
-        let faces = self.faces(comp);
+        let board = comp.board.iter().map(|spot| spot.champion);
+        let faces = self.faces(board.collect());
         let have = faces.iter().filter(|face| face.held).count();
         (!faces.is_empty()).then_some((have, faces.len()))
     }
