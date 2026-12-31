@@ -69,6 +69,7 @@ pub enum State {
 pub struct Placed {
     pub row: usize,
     pub col: usize,
+    /// 0 for something that a trait brings.
     pub cost: u8,
     pub id: String,
     pub items: Vec<String>,
@@ -416,7 +417,12 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
     // Hexes near the player look larger.
     let scale = (right - left) / HEX / HEX_WIDTH;
     let mut canvas = Canvas::new([left - 2.0, top - 2.0, right + 2.0, bottom + 2.0]);
-    let color = ui::cost_color(unit.cost).rgb;
+    let is_thing = unit.cost == 0;
+    let color = if is_thing {
+        ui::WHITE.rgb
+    } else {
+        ui::cost_color(unit.cost).rgb
+    };
     let icon = icons.get(&unit.id);
     // Out of the way at the lower edge, so that the board stays visible: who
     // belongs here, how many stars it needs and which items.
@@ -430,6 +436,11 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
     let (icon_step, star_step) = (size + 2.0 * scale, 10.0 * scale);
     let mut at = x - unit.items.len() as f32 * icon_step / 2.0;
     match icon {
+        // The sign of its trait is white and has no background.
+        Some(icon) if is_thing => {
+            canvas.disc([at, y], size / 2.0, DARK);
+            canvas.icon([at, y], size * 0.72, icon, 0.0);
+        }
         Some(icon) => canvas.icon([at, y], size, icon, size / 2.0),
         // Still on its way from the network.
         None => canvas.disc([at, y], size / 2.0, color),

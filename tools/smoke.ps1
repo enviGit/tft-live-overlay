@@ -734,6 +734,7 @@ try {
     Remove-Item $academy, $graded, $kinds, (Join-Path $beside "tft-live-settings.json")
     $process = Start-Process $Exe -PassThru
     Expect "comps from TFTAcademy" { param($s) $s.comps -gt 10 } 20
+    "Comps with things of traits: $((Get-State).things)"; Expect "idols and instruments" { param($s) $s.things -gt 0 }
     "Comps: $((Get-State).comps)"
     Expect "grades from TFTAcademy" { (Test-Path $graded) -and ((Get-Content $graded -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 200 } 20
     Expect "tiers of items" { (Test-Path $kinds) -and ((Get-Content $kinds -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 10 } 20

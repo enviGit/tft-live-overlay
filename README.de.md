@@ -12,10 +12,10 @@ Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine nativ
 
 ## Funktionen
 
-- **Plan auf dem Feld** - wo jeder Champion deiner Aufstellung steht und was er trägt, klein genug, um das Feld zu sehen. Im Kampf verschwindet er, danach ist er sofort wieder da
+- **Plan auf dem Feld** - wo jeder Champion deiner Aufstellung steht und was er trägt, klein genug, um das Feld zu sehen. Im Kampf verschwindet er, danach ist er sofort wieder da. Auch das Idol von Rock und die Instrumente von Beach Pop stehen dort, wenn der Guide sie platziert
 - **Augmentierungen** - eine Note von S bis D unter jeder Karte. Gehört die Augmentierung zu einem Attribut, das du nicht spielst, steht das stattdessen dort
 - **Itemauswahl** - Noten unter den Karten eines Ambosses oder einer Truhe, mit den Champions deiner Aufstellung, die das Item wollen
-- **Augmentierungen, die Champions versetzen** - mit Twin Guardians, Find Your Center oder Strange Duet ändert der Plan auf dem Brett die Plätze
+- **Augmentierungen, die Champions versetzen** - mit Twin Guardians, Find Your Center oder Strange Duet ändert der Plan auf dem Feld die Plätze
 - **Aufstellungen** - die wichtigsten Attribute mit Anzahl, Items, Ersatz, Embleme, Augmentierungen, frühes Spiel und was andere Varianten anders machen. Favoriten heftest du mit dem Stern an
 - **Spätes Spiel** - wer auf Level 9 und 10 dazukommt und wer wen ersetzt
 - **Freischalten** - die Regel für jeden gesperrten Champion, dein Fortschritt, soweit das Feld ihn zeigt, und wen du dafür aufstellst. Bei Smeech auch, wen du für einen Kampf tauschst

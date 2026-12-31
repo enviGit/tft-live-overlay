@@ -24,7 +24,7 @@ use crate::{
     client::{self, Log, Own, Phase, Player, Stats},
     coach::{self, Fate, Fit, Money},
     encounters::Encounters,
-    guide::{Comp, Guide, Late, Spot},
+    guide::{Comp, Guide, Late, Spot, Thing},
     items::{self, Held, Items, Source},
     lang::{self, fill, tr},
     marks::{Drawing, Marks, Offered, Placed, State, Tag},
@@ -771,7 +771,9 @@ impl Engine {
         let clear = self.is_clear();
         let planning = live.phase != Some(Phase::Combat) && clear;
         let units = if planning && self.settings.plan {
-            self.placed()
+            let mut units = self.placed();
+            units.extend(self.things(&units));
+            units
         } else {
             Vec::new()
         };
@@ -860,6 +862,27 @@ impl Engine {
                     stars: spot.stars.unwrap_or_default(),
                     state,
                 }
+            })
+            .collect()
+    }
+
+    /// The idol of Rock and the instruments of Beach Pop, where nobody stands.
+    fn things(&self, units: &[Placed]) -> Vec<Placed> {
+        let things = self.comp().into_iter().flat_map(|comp| &comp.things);
+        let is_free = |thing: &&Thing| {
+            let mut units = units.iter();
+            units.all(|unit| [unit.row, unit.col] != [thing.row, thing.col])
+        };
+        things
+            .filter(is_free)
+            .map(|thing| Placed {
+                row: thing.row,
+                col: thing.col,
+                cost: 0,
+                id: self.names.trait_icon(&thing.from).to_owned(),
+                items: Vec::new(),
+                stars: 0,
+                state: State::Held,
             })
             .collect()
     }
@@ -1280,6 +1303,7 @@ impl Engine {
                 "reads": self.eyes.as_ref().map(|eyes| eyes.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),
+                "things": self.guide.comps.iter().filter(|one| !one.things.is_empty()).count(),
                 "buy": self.buys(";"),
                 "unlock": self.view.unlocks.iter().map(|one| {
                     format!("{}: {}", self.names.champions[one.champion].name, one.now)

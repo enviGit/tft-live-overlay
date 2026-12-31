@@ -12,7 +12,7 @@ Un compagnon pour Teamfight Tactics qui suit la partie tout seul. Un seul `.exe`
 
 ## Fonctions
 
-- **Plan sur le plateau** - où placer chaque champion de votre composition et ce qu'il porte, en petit pour laisser voir le plateau. Il disparaît pendant le combat et revient juste après
+- **Plan sur le plateau** - où placer chaque champion de votre composition et ce qu'il porte, en petit pour laisser voir le plateau. Il disparaît pendant le combat et revient juste après. L'idole de Rock et les instruments de Beach Pop y sont aussi, quand le guide les place
 - **Optimisations** - une note de S à D sous chaque carte. Si l'optimisation concerne un trait que vous ne jouez pas, c'est écrit à la place
 - **Choix d'objets** - des notes sous les cartes d'une enclume ou d'un coffre, avec les champions de votre composition qui veulent chaque objet
 - **Optimisations qui déplacent des champions** - avec Twin Guardians, Find Your Center ou Strange Duet, le plan sur le plateau change les places

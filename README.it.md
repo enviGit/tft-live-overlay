@@ -12,10 +12,10 @@ Un compagno per Teamfight Tactics che segue la partita da solo. Un unico `.exe` 
 
 ## Cosa fa
 
-- **Piano sulla scacchiera** - dove sta ogni campione della tua composizione e cosa indossa, in piccolo per lasciar vedere la scacchiera. Sparisce durante lo scontro e torna subito dopo
+- **Piano sulla scacchiera** - dove sta ogni campione della tua composizione e cosa indossa, in piccolo per lasciar vedere la scacchiera. Sparisce durante lo scontro e torna subito dopo. Ci sono anche l'idolo di Rock e gli strumenti di Beach Pop, se la guida li posiziona
 - **Impianti** - un voto da S a D sotto ogni carta. Se riguarda un tratto che non giochi, lo dice al posto del voto
 - **Scelta degli oggetti** - voti sotto le carte di un'incudine o di un forziere, con i campioni della tua composizione che vogliono ogni oggetto
-- **Impianti che spostano i campioni** - con Twin Guardians, Find Your Center o Strange Duet il piano sulla board cambia i posti
+- **Impianti che spostano i campioni** - con Twin Guardians, Find Your Center o Strange Duet il piano sulla scacchiera cambia i posti
 - **Composizioni** - i tratti principali con il numero di campioni, oggetti, alternative, emblemi, impianti, inizio partita e cosa cambiano le altre varianti. Le preferite si fissano con la stella
 - **Fase finale** - chi entra ai livelli 9 e 10 e chi sostituisce chi
 - **Sblocchi** - la regola di ogni campione bloccato, i tuoi progressi quando la scacchiera li mostra e chi schierare per riuscirci. Per Smeech anche chi scambiare per uno scontro

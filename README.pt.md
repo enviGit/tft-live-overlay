@@ -12,7 +12,7 @@ Um companheiro para Teamfight Tactics que acompanha a partida sozinho. Um único
 
 ## O que faz
 
-- **Plano no tabuleiro** - onde fica cada campeão da sua composição e o que ele usa, pequeno o bastante para ver o tabuleiro. Some durante o combate e volta logo depois
+- **Plano no tabuleiro** - onde fica cada campeão da sua composição e o que ele usa, pequeno o bastante para ver o tabuleiro. Some durante o combate e volta logo depois. O ídolo de Rock e os instrumentos de Beach Pop também aparecem, quando o guia os posiciona
 - **Aprimoramentos** - uma nota de S a D embaixo de cada carta. Se for de uma característica que você não joga, isso aparece no lugar da nota
 - **Escolha de itens** - notas embaixo das cartas de uma bigorna ou de um baú, com os campeões da sua composição que querem cada item
 - **Aprimoramentos que movem campeões** - com Twin Guardians, Find Your Center ou Strange Duet, o plano no tabuleiro muda os lugares

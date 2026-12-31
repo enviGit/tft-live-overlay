@@ -12,7 +12,7 @@ Un compañero para Teamfight Tactics que sigue la partida por sí solo. Un únic
 
 ## Qué hace
 
-- **Plan en el tablero** - dónde va cada campeón de tu composición y qué lleva, en pequeño para que se vea el tablero. Desaparece durante el combate y vuelve justo después
+- **Plan en el tablero** - dónde va cada campeón de tu composición y qué lleva, en pequeño para que se vea el tablero. Desaparece durante el combate y vuelve justo después. También salen el ídolo de Rock y los instrumentos de Beach Pop, si la guía los coloca
 - **Aumentos** - una nota de la S a la D bajo cada carta. Si trata de un atributo que no juegas, lo dice en su lugar
 - **Elección de objetos** - notas bajo las cartas de un yunque o un cofre, con los campeones de tu composición que quieren cada objeto
 - **Aumentos que mueven campeones** - con Twin Guardians, Find Your Center o Strange Duet, el plan del tablero cambia los sitios

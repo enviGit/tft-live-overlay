@@ -12,7 +12,7 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 
 ## Features
 
-- **Plan on the board** - where each champion of your comp stands and what it wears, drawn small enough to see the board. It goes away while you fight and is back right after
+- **Plan on the board** - where each champion of your comp stands and what it wears, drawn small enough to see the board. It goes away while you fight and is back right after. The idol of Rock and the instruments of Beach Pop are there too, when the guide places them
 - **Augments** - a grade from S to D under each card. One that is about a trait you do not play says so instead
 - **Item choices** - grades under the cards of an anvil or a chest, with the champions of your comp that want each item
 - **Augments that move champions** - with Twin Guardians, Find Your Center or Strange Duet the plan on the board changes its places

@@ -86,6 +86,48 @@ impl Late {
     }
 }
 
+/// Something that a trait puts on the board besides champions, and part of its
+/// name at TFTAcademy.
+const THINGS: [(&str, &str); 3] = [
+    ("InfernalIdol", "Rock"),
+    ("Maracas", "Beach Pop"),
+    ("Ukelele", "Beach Pop"),
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thing {
+    /// The trait that brings it.
+    pub from: String,
+    pub row: usize,
+    pub col: usize,
+}
+
+impl Thing {
+    fn parse(data: &Value) -> Option<Self> {
+        let place = |key: &str, size: u64| data[key].as_u64().filter(|at| *at < size);
+        Some(Self {
+            from: data["from"].as_str()?.to_owned(),
+            row: place("row", ROWS as u64)? as usize,
+            col: place("col", COLUMNS as u64)? as usize,
+        })
+    }
+
+    fn save(&self) -> Value {
+        json!({ "from": self.from, "row": self.row, "col": self.col })
+    }
+
+    fn academy(unit: &Value) -> Option<Self> {
+        let id = unit["apiName"].as_str()?;
+        let (_, from) = THINGS.iter().find(|(part, _)| id.contains(part))?;
+        let place = unit["boardIndex"].as_u64()? as usize;
+        (place < ROWS * COLUMNS).then(|| Self {
+            from: (*from).to_owned(),
+            row: place / COLUMNS,
+            col: place % COLUMNS,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comp {
     pub name: String,
@@ -95,6 +137,8 @@ pub struct Comp {
     /// Key of the levelling plan.
     pub tempo: Option<String>,
     pub board: Vec<Spot>,
+    /// What traits put next to the champions.
+    pub things: Vec<Thing>,
     /// The champion that everything is built around.
     pub carry: Option<usize>,
     /// The item that the comp cannot do without, mostly an emblem.
@@ -208,8 +252,10 @@ impl Comp {
             list.filter_map(|kit| Kit::parse(kit, names)).collect()
         };
         let late = data["late"].as_array().into_iter().flatten();
+        let things = data["things"].as_array().into_iter().flatten();
         (!board.is_empty()).then_some(Self {
             late: late.filter_map(|one| Late::parse(one, names)).collect(),
+            things: things.filter_map(Thing::parse).collect(),
             carry: data["carry"].as_str().and_then(|id| names.by_id(id)),
             core: data["core"].as_str().map(str::to_owned),
             needs: data["needs"].as_str().map(str::to_owned),
@@ -253,6 +299,7 @@ impl Comp {
             "tier": self.tier,
             "tempo": self.tempo,
             "board": self.board.iter().map(spot).collect::<Vec<_>>(),
+            "things": self.things.iter().map(Thing::save).collect::<Vec<_>>(),
         })
     }
 }
@@ -484,7 +531,7 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
         .filter_map(|guide| {
             let mut taken = Vec::new();
             let units = guide["finalComp"].as_array()?.iter();
-            // Summons are not champions and stay out.
+            let things = units.clone().filter_map(Thing::academy).collect();
             let board: Vec<Spot> = units
                 .filter_map(|unit| {
                     let place = unit["boardIndex"].as_u64()? as usize;
@@ -546,6 +593,7 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
                 source: ACADEMY,
                 tempo: tempo_for(guide["style"].as_str().unwrap_or_default()),
                 board,
+                things,
             })
         })
         .collect();
@@ -729,7 +777,7 @@ mod tests {
                 { "apiName": "DA_Qiyana19", "boardIndex": 0, "items": ["DA_Deathblade"], "stars": 3 },
                 { "apiName": "DA_Leona19", "boardIndex": 27, "items": [], "stars": 2 },
                 { "apiName": "DA_Ekko19", "boardIndex": 27, "items": [] },
-                { "apiName": "TFT19_InfernalIdol", "boardIndex": 3 }
+                { "apiName": "TFT19_Demonvision_InfernalIdol", "boardIndex": 17 }
             ],
               "mainChampion": { "apiName": "DA_Qiyana19", "cost": 2 },
               "earlyComp": [{ "apiName": "DA_Ekko19", "items": ["DA_HandOfJustice"], "stars": 2 }],
@@ -765,6 +813,14 @@ mod tests {
         assert_eq!((test.board[1].row, test.board[1].col), (3, 6));
         assert_eq!((test.board[0].stars, test.board[1].stars), (Some(3), None));
         assert_eq!(test.carry, names.by_id("DA_Qiyana19"));
+        let [idol] = &test.things[..] else {
+            panic!("{:?}", test.things)
+        };
+        assert_eq!((&*idol.from, idol.row, idol.col), ("Rock", 2, 3));
+        // Their signs are known.
+        for (_, from) in THINGS {
+            assert!(!names.trait_icon(from).is_empty(), "{from}");
+        }
         assert_eq!(test.early[0].items, ["DA_HandOfJustice"]);
         let late = test.late.iter().map(|one| {
             let name = &*names.champions[one.champion].name;

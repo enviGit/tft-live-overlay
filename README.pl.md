@@ -12,7 +12,7 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 
 ## Co potrafi
 
-- **Plan na planszy** - gdzie stoi każda postać kompozycji i co nosi, narysowane tak, żeby nie zasłaniać planszy. Znika na czas walki i wraca zaraz po niej
+- **Plan na planszy** - gdzie stoi każda postać kompozycji i co nosi, narysowane tak, żeby nie zasłaniać planszy. Znika na czas walki i wraca zaraz po niej. Są tam też idol z Rocka i instrumenty Beach Pop, jeśli poradnik podaje ich miejsce
 - **Augmenty** - ocena od S do D pod każdą kartą. Gdy augment dotyczy cechy, której nie grasz, zobaczysz to zamiast oceny
 - **Wybór itemów** - oceny pod kartami kowadła i skrzyni, razem z postaciami Twojej kompozycji, którym dany item się przyda
 - **Augmenty, które przestawiają postacie** - przy Twin Guardians, Find Your Center i Strange Duet plan na planszy zmienia ustawienie
