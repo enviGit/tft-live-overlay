@@ -592,7 +592,7 @@ try {
     $box.Image = Get-Icon "DA_Consumable_ItemRemover"; $box.Size = $box.Image.Size
     $box.Location = New-Object System.Drawing.Point 8, 240; $form.Controls.Add($box)
     Expect "a remover comes before a sale" { param($s) $s.misplaced -and $s.misplaced[4] -eq "DA_Consumable_ItemRemover" }
-    Show-InPictures $true; Save-Panel "remover"; Show-InPictures $false; $box.Visible = $false
+    Save-Panel "remover"; $box.Visible = $false
     Expect "the remover is gone" { param($s) $s.misplaced -and -not $s.misplaced[4] }
     Expect "somebody better on the bench" { param($s) $s.swaps.Count -gt 0 }
     "Board: $((Get-State).swaps | ConvertTo-Json -Compress -Depth 5) | $((Get-State).misplaced | ConvertTo-Json -Compress -Depth 5)"
