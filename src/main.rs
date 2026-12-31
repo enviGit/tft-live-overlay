@@ -11,6 +11,7 @@ mod client;
 mod coach;
 mod digits;
 mod encounters;
+mod glance;
 mod guide;
 mod items;
 mod lang;

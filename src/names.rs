@@ -194,6 +194,11 @@ impl Names {
     }
 
     /// The game's own id, such as "DA_19_Ahri".
+    /// What a champion costs in the shop.
+    pub fn price(&self, champion: usize) -> u32 {
+        self.champions[champion].cost.into()
+    }
+
     pub fn by_id(&self, id: &str) -> Option<usize> {
         self.champions.iter().position(|champion| champion.id == id)
     }

@@ -700,7 +700,7 @@
   "{name}. Reward: {reward}": "{name}. Recompensa: {reward}",
   "another copy": "mais uma cópia",
   "Buy": "Compre",
-  "{missing} gold missing": "faltam {missing} de ouro",
+  "{missing} gold missing": "Faltam {missing} de ouro",
   "As planned": "Como planejado",
   "Go to level {level}": "Vá para o nível {level}",
   "Level up first, then roll": "Upe primeiro, depois role",
@@ -709,7 +709,7 @@
   "Roll": "Rolar",
   "Chance about {chance}%{keep}": "Chance de uns {chance}%{keep}",
   "Save gold": "Guarde ouro",
-  "{missing} gold to full interest": "faltam {missing} de ouro para o juro máximo",
+  "{missing} gold to full interest": "Faltam {missing} de ouro para o juro máximo",
   "Components to look for": "Componentes para buscar",
   "Nothing urgent": "Nada urgente",
   "Now": "Agora",
@@ -733,7 +733,7 @@
   "Settings": "Configurações",
   "None": "Nenhuma",
   "Comp": "Comp",
-  "How to unlock a champion": "Como desbloquear um campeão",
+  "How to unlock a champion": "Desbloquear campeões",
   "Cheat sheets": "Guias rápidos",
   "Show in the game": "Mostrar no jogo",
   "Plan on the board": "Plano no tabuleiro",
@@ -1175,6 +1175,7 @@
   "An unlocked champion that you have no copy of shows up less and less, down to 20% of the usual chance. Buy one if you want to collect it.": "Um campeão desbloqueado do qual você não tem cópia aparece cada vez menos, até 20% da chance normal. Compre um se quiser juntar.",
   "# The Baron's orchestra": "# A orquestra do Barão",
   "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.": "Os instrumentos do Barão Na'Shor têm uma pool própria: 30 tambores, 25 acordeões, 18 violoncelos, 10 trompetes, 9 Arautos do Vale.",
-  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Os macetes dos guias ficam no idioma da fonte. O jogo pode estar em outro idioma que o painel."
+  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Os macetes dos guias ficam no idioma da fonte. O jogo pode estar em outro idioma que o painel.",
+  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% para 1 cópia, {chance}% para {need}{keep}"
  }
 }

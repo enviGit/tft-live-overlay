@@ -696,7 +696,7 @@
   "{name}. Reward: {reward}": "{name}. Belohnung: {reward}",
   "another copy": "noch eine Kopie",
   "Buy": "Kauf",
-  "{missing} gold missing": "es fehlen {missing} Gold",
+  "{missing} gold missing": "Es fehlen {missing} Gold",
   "As planned": "Wie geplant",
   "Go to level {level}": "Geh auf Level {level}",
   "Level up first, then roll": "Erst leveln, dann rollen",
@@ -729,7 +729,7 @@
   "Settings": "Einstellungen",
   "None": "Keine",
   "Comp": "Comp",
-  "How to unlock a champion": "So schaltest du einen Champion frei",
+  "How to unlock a champion": "Champions freischalten",
   "Cheat sheets": "Spickzettel",
   "Show in the game": "Im Spiel anzeigen",
   "Plan on the board": "Plan auf dem Brett",
@@ -1171,6 +1171,7 @@
   "An unlocked champion that you have no copy of shows up less and less, down to 20% of the usual chance. Buy one if you want to collect it.": "Ein freigeschalteter Champion ohne Kopie bei dir taucht immer seltener auf, bis auf 20% der normalen Chance. Kauf einen, wenn du ihn sammeln willst.",
   "# The Baron's orchestra": "# Das Orchester des Barons",
   "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.": "Die Instrumente von Baron Nashor haben einen eigenen Pool: 30 Trommeln, 25 Akkordeons, 18 Celli, 10 Trompeten, 9 Herolde der Kluft.",
-  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Hinweise in den Guides bleiben in der Sprache ihrer Quelle. Das Spiel darf eine andere Sprache haben als das Panel."
+  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Hinweise in den Guides bleiben in der Sprache ihrer Quelle. Das Spiel darf eine andere Sprache haben als das Panel.",
+  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% für 1 Kopie, {chance}% für {need}{keep}"
  }
 }

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     client::Unit,
+    glance::Bought,
     guide::{Comp, Spot},
     lang::{fill, tr},
     names::{Names, Needs},
@@ -99,6 +100,36 @@ impl Hand {
                 Card::Empty | Card::Unread => {}
             }
         }
+    }
+
+    /// Cards that were gone before the shop could be read again.
+    pub fn buy(&mut self, cards: &Bought) -> bool {
+        let is_from = |offer: &Offer| {
+            let mut pairs = cards.iter().zip(&offer.cards);
+            pairs.all(|(card, old)| card.is_none() || card == old)
+        };
+        let offer = if is_from(&self.offer) {
+            &mut self.offer
+        } else if is_from(&self.last) {
+            &mut self.last
+        } else {
+            return false;
+        };
+        let mut any = false;
+        for (card, bought) in cards.iter().zip(&mut offer.bought) {
+            if let Some(champion) = card
+                && !std::mem::replace(bought, true)
+            {
+                *self.copies.entry(*champion).or_default() += 1;
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Everyone with the number of copies, for tests.
+    pub fn all(&self) -> impl Iterator<Item = (usize, u32)> {
+        self.copies.iter().map(|(champion, copies)| (*champion, *copies))
     }
 
     /// Gold came in between two fights, most likely for a champion. `price` is
@@ -690,6 +721,23 @@ mod tests {
         assert_eq!(game.buys(), [(0, Why::New)]);
         game.hand.copies.insert(forms[1], 3);
         assert!(game.buys().is_empty());
+    }
+
+    #[test]
+    fn a_purchase_counts_once_however_it_is_noticed() {
+        let mut game = Game::new();
+        let ahri = game.at("Ahri");
+        let bought = [None, Some(ahri), None, None, None];
+        game.hand.see_shop(game.cards(["Jhin", "Ahri", "Zoe", "Graves", "Elise"]));
+        assert!(game.hand.buy(&bought));
+        game.hand.see_shop(game.cards(["Jhin", "", "Zoe", "Graves", "Elise"]));
+        assert!(!game.hand.buy(&bought));
+        assert_eq!(game.hand.copies(ahri), 1);
+        // The new shop was read before the gold told about the old one.
+        game.hand.see_shop(game.cards(["Elise", "Ahri", "Zoe", "Graves", "Jhin"]));
+        game.hand.see_shop(game.cards(["Jhin", "Jhin", "Jhin", "Zoe", "Zoe"]));
+        assert!(game.hand.buy(&bought));
+        assert_eq!(game.hand.copies(ahri), 2);
     }
 
     #[test]

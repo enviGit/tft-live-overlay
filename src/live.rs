@@ -34,6 +34,10 @@ use crate::{
 
 /// Between two looks while a match runs, and while there is nothing to see.
 pub const PLAYING_MS: u32 = 400;
+/// While the player rolls, there are quick looks at the shop. So many of them
+/// take as long as one look at everything.
+pub const QUICK_MS: u32 = 130;
+pub const QUICK_LOOKS: u32 = 3;
 pub const WAITING_MS: u32 = 2000;
 const NEW_FILE_EVERY: Duration = Duration::from_secs(5);
 /// The program may stay open for days.
@@ -195,6 +199,8 @@ pub struct Engine {
     /// Place of the chosen comp in the guide.
     chosen: Option<usize>,
     hand: Hand,
+    /// Something was bought since the last time the advice was worked out.
+    bought: bool,
     others: Vec<Player>,
     partner: Partner,
     web: Web,
@@ -253,6 +259,7 @@ impl Engine {
             looks: 0,
             chosen: None,
             hand: Hand::default(),
+            bought: false,
             others: Vec::new(),
             partner: Partner::default(),
             web,
@@ -620,6 +627,7 @@ impl Engine {
             None => self.live.playing = false,
         }
         let sold = self.see_sale(now);
+        let bought = std::mem::take(&mut self.bought);
         if self.live.offer.is_none() {
             self.unfolded = false;
         }
@@ -629,7 +637,7 @@ impl Engine {
             self.copied = None;
         }
         let ended = copied != self.copied.is_some();
-        let changed = self.take_news() || self.live != before || ended || sold;
+        let changed = self.take_news() || self.live != before || ended || sold || bought;
         if changed {
             self.think();
         }
@@ -637,6 +645,33 @@ impl Engine {
         if idle && now.duration_since(self.checked_version) >= UPDATE_EVERY {
             self.checked_version = now;
             self.web.update(self.settings.updates);
+        }
+        changed
+    }
+
+    /// Whether quick looks between the others are worth it.
+    pub fn is_busy(&self) -> bool {
+        self.live.playing && self.eyes.as_ref().is_some_and(Eyes::is_busy)
+    }
+
+    /// Looks at the shop only. A player who rolls buys a card and takes it out
+    /// of sight within half a second.
+    pub fn quick_look(&mut self, own_window: Option<&RECT>) -> bool {
+        let (Some(game), Some(eyes)) = (screen::game_window(), &mut self.eyes) else {
+            return false;
+        };
+        let seen = eyes.quick_look(game, own_window, &self.names);
+        let seen = seen.unwrap_or_default();
+        if seen.is_empty() {
+            return false;
+        }
+        let before = self.live.clone();
+        for new in seen {
+            self.take_in(new, Instant::now());
+        }
+        let changed = std::mem::take(&mut self.bought) || self.live != before;
+        if changed {
+            self.think();
         }
         changed
     }
@@ -779,6 +814,14 @@ impl Engine {
                 self.hand.see_shop(shop);
                 self.live.shop = shop;
             }
+            Seen::Bought(cards) => {
+                self.bought |= self.hand.buy(&cards);
+                for (card, who) in self.live.shop.iter_mut().zip(cards) {
+                    if who.is_some_and(|who| *card == Card::Champion(who)) {
+                        *card = Card::Empty;
+                    }
+                }
+            }
             Seen::Level(level) => {
                 self.live.level = level.map(|(level, _)| level);
                 self.live.xp = level.and_then(|(_, xp)| xp);
@@ -817,6 +860,9 @@ impl Engine {
                 "xp": live.xp,
                 "gold": live.gold,
                 "shop": self.shop_names(),
+                "copies": self.hand.all().map(|(at, copies)| {
+                    (&self.names.champions[at].name, copies)
+                }).collect::<BTreeMap<_, _>>(),
                 "hp": live.own.as_ref().map(|own| own.hp),
                 "units": live.own.as_ref().map(|own| own.units.len()),
                 "reads": self.eyes.as_ref().map(|eyes| eyes.texts),
@@ -852,9 +898,9 @@ impl Engine {
                 "next": self.view.items.next,
                 "money": self.view.money.as_ref().map(|money| match money {
                     Money::Save(missing) => json!({ "save": missing }),
-                    Money::Roll { champion, stars, chance, spend, .. } => json!({
+                    Money::Roll { champion, stars, chance, next, spend, .. } => json!({
                         "roll": self.names.champions[*champion].name,
-                        "stars": stars, "chance": chance, "spend": spend,
+                        "stars": stars, "chance": chance, "next": next, "spend": spend,
                     }),
                 }),
                 "fits": self.view.fits.iter().map(|fit| &self.guide.comps[fit.comp].name)

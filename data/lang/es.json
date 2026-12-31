@@ -704,7 +704,7 @@
   "{name}. Reward: {reward}": "{name}. Recompensa: {reward}",
   "another copy": "otra copia",
   "Buy": "Compra",
-  "{missing} gold missing": "faltan {missing} de oro",
+  "{missing} gold missing": "Faltan {missing} de oro",
   "As planned": "Según el plan",
   "Go to level {level}": "Sube a nivel {level}",
   "Level up first, then roll": "Sube de nivel y luego haz roll",
@@ -713,7 +713,7 @@
   "Roll": "Busca",
   "Chance about {chance}%{keep}": "Prob. aprox. {chance}%{keep}",
   "Save gold": "Ahorra oro",
-  "{missing} gold to full interest": "faltan {missing} de oro para interés máx.",
+  "{missing} gold to full interest": "Faltan {missing} de oro para el interés máx.",
   "Components to look for": "Componentes que buscar",
   "Nothing urgent": "Nada urgente",
   "Now": "Ahora",
@@ -737,7 +737,7 @@
   "Settings": "Ajustes",
   "None": "Ninguna",
   "Comp": "Compo",
-  "How to unlock a champion": "Cómo desbloquear un campeón",
+  "How to unlock a champion": "Desbloquear campeones",
   "Cheat sheets": "Chuletas",
   "Show in the game": "Mostrar en el juego",
   "Plan on the board": "Plan en el tablero",
@@ -1179,6 +1179,7 @@
   "An unlocked champion that you have no copy of shows up less and less, down to 20% of the usual chance. Buy one if you want to collect it.": "Un campeón desbloqueado del que no tienes copias sale cada vez menos, hasta un 20% de lo normal. Compra uno si quieres conseguirlo.",
   "# The Baron's orchestra": "# La orquesta del Barón",
   "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.": "Los instrumentos de Barón Nashor tienen su propia reserva: 30 tambores, 25 acordeones, 18 chelos, 10 trompetas y 9 Heraldos de la Grieta.",
-  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Las pistas de las guías quedan en el idioma de su fuente. El juego puede estar en otro idioma que el panel."
+  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Las pistas de las guías quedan en el idioma de su fuente. El juego puede estar en otro idioma que el panel.",
+  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% para 1 copia, {chance}% para {need}{keep}"
  }
 }

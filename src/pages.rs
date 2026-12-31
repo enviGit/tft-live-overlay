@@ -403,6 +403,8 @@ impl Pages<'_> {
                 champion,
                 stars: goal,
                 chance,
+                next,
+                need,
                 spend,
                 keep,
                 level,
@@ -422,6 +424,16 @@ impl Pages<'_> {
                     0 => String::new(),
                     keep => fill(", keep {keep} gold", &[("keep", &keep)]),
                 };
+                let chance = match next {
+                    None => fill(
+                        "Chance about {chance}%{keep}",
+                        &[("chance", &chance), ("keep", &keep)],
+                    ),
+                    Some(next) => fill(
+                        "{next}% for 1 copy, {chance}% for {need}{keep}",
+                        &[("next", &next), ("chance", &chance), ("need", &need), ("keep", &keep)],
+                    ),
+                };
                 rows.push(
                     Row::new(format!(
                         "{}: {} {}",
@@ -429,10 +441,7 @@ impl Pages<'_> {
                         self.name(*champion),
                         stars(*goal)
                     ))
-                    .sub(fill(
-                        "Chance about {chance}%{keep}",
-                        &[("chance", &chance), ("keep", &keep)],
-                    ))
+                    .sub(chance)
                     .lead(Lead::Sign(sign::ROLL, GREEN))
                     .trail(Trail::Value(gold(spend), WHITE)),
                 );

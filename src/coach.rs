@@ -50,12 +50,16 @@ pub enum Money {
     Roll {
         champion: usize,
         stars: u8,
-        /// Percent.
+        /// Percent, for all copies that are missing.
         chance: u8,
+        /// The same for a single copy, when more than one is missing.
+        next: Option<u8>,
+        /// Copies that are missing.
+        need: u32,
         spend: u32,
         keep: u32,
-        /// Buying the next level first: its price and the chance afterwards,
-        /// when that is better.
+        /// Buying the next level first: its price and the chance for the next
+        /// copy afterwards, when that is better.
         level: Option<(u32, u8)>,
     },
     /// So much is missing to the highest interest.
@@ -174,17 +178,21 @@ impl Facts<'_> {
             likely = self.find(comp, champion, need, level, spend)?;
         }
         let percent = |share: f32| (share * 100.0).round() as u8;
+        let one = self.find(comp, champion, 1, level, spend)?;
         let price = self.needed.get(usize::from(level) - 1);
         let price = price.map(|xp| xp.saturating_sub(self.xp.unwrap_or(0)).div_ceil(4) * 4);
         let better = price.and_then(|price| {
             let rest = spend.checked_sub(price)?;
             let then = self.find(comp, champion, need, level + 1, rest)?;
-            (then > likely).then_some((price, percent(then)))
+            let next = self.find(comp, champion, 1, level + 1, rest)?;
+            (then > likely && next >= one).then_some((price, percent(next)))
         });
         Some(Money::Roll {
             champion,
             stars,
             chance: percent(likely),
+            next: (need > 1).then(|| percent(one)),
+            need,
             spend,
             keep,
             level: better,
@@ -579,6 +587,8 @@ mod tests {
             champion,
             stars,
             chance,
+            next,
+            need,
             spend,
             keep,
             ..
@@ -587,6 +597,9 @@ mod tests {
             panic!("no roll");
         };
         assert_eq!((champion, stars, spend, keep), (carry, 2, 20, 50));
+        // One of the two copies is a lot more likely than both.
+        assert_eq!(need, 2);
+        assert!(next.is_some_and(|next| next > 2 * chance));
         // Others who hold it make it harder.
         let rival = Player {
             name: "A".into(),

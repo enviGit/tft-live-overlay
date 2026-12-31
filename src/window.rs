@@ -51,7 +51,7 @@ use windows::{
 
 use crate::{
     lang::{LANGUAGES, tr},
-    live::{Engine, PLAYING_MS, WAITING_MS},
+    live::{Engine, PLAYING_MS, QUICK_LOOKS, QUICK_MS, WAITING_MS},
     paint::{self, Layer, Surface},
     panel::{Content, Frame, Panel, Sheet},
     screen::{game_window, keep_out},
@@ -98,6 +98,7 @@ struct App {
     panel: Panel,
     dpi: u32,
     timer_ms: u32,
+    looks: u32,
     /// The program sees the game behind this window.
     out: bool,
     /// The menu lies on this window as long as it is open.
@@ -440,6 +441,7 @@ pub fn run() -> Result<()> {
             panel: Panel::new(has_key),
             dpi: GetDpiForWindow(window).max(96),
             timer_ms: 0,
+            looks: 0,
             out: false,
             in_menu: false,
             place: [0; 2],
@@ -502,8 +504,17 @@ fn tick(window: HWND) {
     let _ = unsafe { GetWindowRect(window, &mut place) };
     let update = with_app(|app| {
         let covers = !app.out && !app.engine.hidden;
-        let changed = app.engine.tick(covers.then_some(&place));
-        let wanted = if app.engine.live.playing {
+        let own = covers.then_some(&place);
+        app.looks = app.looks.wrapping_add(1);
+        let quick = app.timer_ms == QUICK_MS && !app.looks.is_multiple_of(QUICK_LOOKS);
+        let changed = if quick {
+            app.engine.quick_look(own)
+        } else {
+            app.engine.tick(own)
+        };
+        let wanted = if app.engine.is_busy() {
+            QUICK_MS
+        } else if app.engine.live.playing {
             PLAYING_MS
         } else {
             WAITING_MS

@@ -30,6 +30,7 @@ use crate::{
     bench::Bench,
     digits,
     encounters::Encounters,
+    glance::{Bought, Glance, Glimpse, Note},
     names::Names,
     ocr::{Line, Ocr, Word},
 };
@@ -106,6 +107,8 @@ const ENCOUNTER_EVERY: u32 = 2;
 pub const CHEAPER: u32 = 2;
 /// All of the cards are searched after so many tries with the names alone.
 const WHOLE_EVERY: u32 = 3;
+/// Quick looks at the shop go on for so long after it changed.
+const BUSY: Duration = Duration::from_secs(8);
 /// Empty space around the text. OCR misses text at the very edge.
 const PADDING: u32 = 30;
 /// Cards of the shop: where the first one starts and how wide each of them is,
@@ -156,6 +159,8 @@ pub enum Seen {
     Encounter(usize),
     Gold(Option<u32>),
     Shop(Shop),
+    /// Cards that are gone, noticed before the shop was read again.
+    Bought(Bought),
     /// A champion is being dragged, and this is what a sale would bring.
     Sale(Option<u32>),
     /// None when the choice is over.
@@ -254,6 +259,14 @@ pub fn keep_out(window: HWND, out: bool) -> bool {
     unsafe { SetWindowDisplayAffinity(window, affinity) }.is_ok() && out
 }
 
+/// How much smaller the numbers are taken from the screen, and how high they
+/// are then, compared with a screen of 1080 lines.
+fn size(area: &RECT) -> (f32, f32) {
+    let lines = (area.bottom - area.top) as f32;
+    let fit = (LINES / lines).min(1.0);
+    (fit, lines * fit / LINES)
+}
+
 fn overlap(a: &RECT, b: &RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
@@ -313,7 +326,7 @@ impl Watch {
 }
 
 /// Cells of the picture that differ by more than noise.
-fn differ(a: &[u8], b: &[u8]) -> bool {
+pub fn differ(a: &[u8], b: &[u8]) -> bool {
     a.len() != b.len() || a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 14)
 }
 
@@ -411,6 +424,13 @@ pub struct Eyes {
     /// Looks in a row that found neither the round nor the gold.
     blind: u32,
     dragging: bool,
+    glance: Glance,
+    /// The last new shop, as long as nobody has read it.
+    kept: Option<Image>,
+    /// For the quick looks, which take a smaller picture.
+    quick_gold: Strip<digits::Gold>,
+    /// Gold in the newest picture, not sure yet.
+    raw_gold: Option<u32>,
     /// Where the names of the augments are. Everything else on the cards moves.
     names_of_offer: Option<Part>,
     looks: u32,
@@ -432,6 +452,10 @@ impl Eyes {
             clear: None,
             blind: 0,
             dragging: false,
+            glance: Glance::default(),
+            kept: None,
+            quick_gold: Strip::default(),
+            raw_gold: None,
             names_of_offer: None,
             looks: 0,
             texts: 0,
@@ -445,6 +469,74 @@ impl Eyes {
         self.told = 0.0;
         self.dragging = false;
         self.names_of_offer = None;
+        (self.glance, self.kept) = (Glance::default(), None);
+        self.raw_gold = None;
+    }
+
+    /// Whether the player seems to buy or to roll, so that quick looks at the
+    /// shop are worth their price.
+    pub fn is_busy(&self) -> bool {
+        self.clear == Some(true) && self.glance.is_busy(Instant::now(), BUSY)
+    }
+
+    /// Looks at the shop and the gold only.
+    pub fn quick_look(
+        &mut self,
+        game: HWND,
+        own: Option<&RECT>,
+        names: &Names,
+    ) -> Result<Vec<Seen>, String> {
+        let mut seen = Vec::new();
+        let Some(area) = area(game).filter(|_| in_front(game)) else {
+            return Ok(seen);
+        };
+        let free = |part: Part| own.is_none_or(|own| !overlap(&place(&area, part), own));
+        if !free(SHOP) || !free(BAR) {
+            return Ok(seen);
+        }
+        let (fit, height) = size(&area);
+        let image = capture(&place(&area, GOLD), fit, u32::MAX)?;
+        let read = |image: &Image| digits::gold(image, height * GOLD_DIGIT);
+        let found = self.quick_gold.find(&image, read);
+        let bright = found.filter(|found| found.bright >= BRIGHT_GOLD);
+        self.raw_gold = bright.map(|found| found.value);
+        let row = place(&area, SHOP.moved(self.told));
+        let small = capture(&row, 1.0, self.ocr.max_side)?;
+        self.see_cards(&small, names, &mut seen)?;
+        Ok(seen)
+    }
+
+    /// Compares the cards with those that were read.
+    fn see_cards(
+        &mut self,
+        small: &Image,
+        names: &Names,
+        seen: &mut Vec<Seen>,
+    ) -> Result<(), String> {
+        let now = glimpse(small);
+        let mut again = true;
+        while std::mem::take(&mut again) {
+            for note in self.glance.see(&now, self.raw_gold, Instant::now()) {
+                match note {
+                    Note::Bought(cards) => seen.push(Seen::Bought(cards)),
+                    Note::Keep => self.kept = Some(small.clone()),
+                    Note::ReadKept => {
+                        let Some(kept) = self.kept.take() else {
+                            continue;
+                        };
+                        let large = kept.clear_text(WHOLE, 2, 0);
+                        let shop = self.read_shop(&large, &kept, names)?;
+                        self.glance.learn_kept(&shop, |at| names.price(at));
+                        if shop != Shop::default() {
+                            seen.push(Seen::Shop(shop));
+                            // Now it can tell who is gone.
+                            again = true;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Neither the round nor the gold was found in this match so far.
@@ -476,9 +568,7 @@ impl Eyes {
 
         // The two strips with numbers. Text on a larger screen has more pixels
         // than are needed.
-        let lines = (area.bottom - area.top) as f32;
-        let fit = (LINES / lines).min(1.0);
-        let height = lines * fit / LINES;
+        let (fit, height) = size(&area);
         let usual = if extras.tockers { TOCKERS_SHIFT } else { 0.0 };
         let mut signs = Signs::default();
         if free(ROUND) {
@@ -571,6 +661,7 @@ impl Eyes {
             .gold_strip
             .find(image, |image| digits::gold(image, digit));
         let bright = found.filter(|found| found.bright >= BRIGHT_GOLD);
+        self.raw_gold = bright.map(|found| found.value);
         if let Some(gold) = self.gold.see(bright.map(|found| found.value)) {
             seen.push(Seen::Gold(Some(gold)));
         }
@@ -664,6 +755,7 @@ impl Eyes {
     ) -> Result<(), String> {
         let row = place(area, SHOP.moved(shift));
         let small = capture(&row, 1.0, self.ocr.max_side)?;
+        self.see_cards(&small, names, seen)?;
         if !self.watches.shop.is_due(small.look(6), Instant::now()) {
             return Ok(());
         }
@@ -686,6 +778,8 @@ impl Eyes {
             self.dragging = false;
             seen.push(Seen::Sale(None));
         }
+        self.glance
+            .learn(&shop, glimpse(&small), |at| names.price(at));
         seen.push(Seen::Shop(shop));
         Ok(())
     }
@@ -815,6 +909,7 @@ fn around(whole: Part, top: f32, bottom: f32) -> Part {
 }
 
 /// Top-down BGRA pixels.
+#[derive(Clone)]
 pub struct Image {
     pub width: u32,
     pub height: u32,
@@ -1082,6 +1177,15 @@ fn card_at(left: f32) -> Option<usize> {
 fn name_on_card(at: usize) -> Part {
     let left = FIRST_CARD + at as f32 * CARD_WIDTH - SHOP.x;
     part(left / SHOP.w, 0.22, 0.75 * CARD_WIDTH / SHOP.w, 0.67)
+}
+
+/// How the names look in a picture of `SHOP`.
+fn glimpse(row: &Image) -> Glimpse {
+    let cards = std::array::from_fn(name_on_card);
+    Glimpse {
+        looks: cards.map(|card| row.part(card).look(6)),
+        text: cards.map(|card| row.contrast(card) >= WITH_TEXT),
+    }
 }
 
 /// All champions in the lines with the left edge of each.

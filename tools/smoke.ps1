@@ -485,6 +485,33 @@ try {
     Push "Fold"; Expect "a narrow bar" { param($s) $s.panel.size[1] -eq 40 }
     Save-Panel "bar"; Push "Fold"; Expect "the whole panel" { param($s) $s.panel.size[1] -gt 200 }
 
+    # A player who rolls does not wait until the shop was read.
+    function Set-Shop([string[]]$Names) { foreach ($at in 0..4) { $shop[$at].Text = $Names[$at] } }
+    function Get-Copies([string]$Name) { $all = (Get-State).copies; if ($all.$Name) { $all.$Name } else { 0 } }
+    Set-Shop "Zoe", "Swain", "Lux", "Olaf", "Sett"; Set-Gold "40"
+    Expect "a shop to roll in" { param($s) $s.shop[1] -eq "Swain" -and $s.gold -eq 40 }
+    $swain = Get-Copies "Swain"; Wait-Pumping 600
+    $shop[1].Text = ""; Set-Gold "37"; Wait-Pumping 250
+    Set-Shop "Olaf", "Sett", "Swain", "Zoe", "Lux"; Set-Gold "35"
+    Expect "bought and rolled at once" { param($s) $s.copies.Swain -eq $swain + 1 }
+    Wait-Pumping 600
+    Set-Shop "Lux", "Lux", "Zoe", "Swain", "Olaf"; Set-Gold "33"; Wait-Pumping 300
+    $shop[3].Text = ""; Set-Gold "30"
+    Expect "bought before the shop was read" { param($s) $s.copies.Swain -eq $swain + 2 }
+    # The mouse lies on the card that was just clicked.
+    Set-Shop "Zoe", "Swain", "Lux", "Olaf", "Sett"; Set-Gold "28"
+    Expect "the next shop" { param($s) $s.shop[1] -eq "Swain" -and $s.gold -eq 28 }
+    Wait-Pumping 600; $shop[1].Text = "Qqxzw"; Set-Gold "25"
+    Expect "bought under the mouse" { param($s) $s.copies.Swain -eq $swain + 3 }
+    # Rolling alone buys nothing.
+    $all = (Get-State).copies | ConvertTo-Json -Compress
+    foreach ($gold in "23", "21", "19") {
+        Set-Shop @($shop[1..4] + $shop[0] | ForEach-Object { $_.Text -replace "Qqxzw", "Jax" }); Set-Gold $gold; Wait-Pumping 300
+    }
+    Expect "rolled three times" { param($s) $s.gold -eq 19 }
+    Wait-Pumping 1200; Expect "nothing was bought" { param($s) ($s.copies | ConvertTo-Json -Compress) -eq $all }
+    Set-Gold "48"; Expect "gold 48 again" { param($s) $s.gold -eq 48 }
+
     # Without a comp, then the first one that fits what was bought.
     foreach ($name in "Braum", "Draven") {
         $shop[0].Text = $name; Expect "$name in the shop" { param($s) $s.shop[0] -eq $name }

@@ -694,7 +694,7 @@
   "{name}. Reward: {reward}": "{name}. Ricompensa: {reward}",
   "another copy": "altra copia",
   "Buy": "Compra",
-  "{missing} gold missing": "mancano {missing} oro",
+  "{missing} gold missing": "Mancano {missing} oro",
   "As planned": "Come da piano",
   "Go to level {level}": "Sali al livello {level}",
   "Level up first, then roll": "Prima sali di livello, poi rolla",
@@ -1169,6 +1169,7 @@
   "An unlocked champion that you have no copy of shows up less and less, down to 20% of the usual chance. Buy one if you want to collect it.": "Un campione sbloccato di cui non hai copie esce sempre meno, fino al 20% della probabilità normale. Comprane uno se vuoi trovarlo.",
   "# The Baron's orchestra": "# L'orchestra del Barone",
   "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.": "Gli strumenti di Barone Nashor hanno un pool a parte: 30 tamburi, 25 fisarmoniche, 18 violoncelli, 10 trombe, 9 Araldi della Landa.",
-  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "I suggerimenti delle guide restano nella lingua della fonte. Il gioco può essere in una lingua diversa dal pannello."
+  "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "I suggerimenti delle guide restano nella lingua della fonte. Il gioco può essere in una lingua diversa dal pannello.",
+  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% per 1 copia, {chance}% per {need}{keep}"
  }
 }
