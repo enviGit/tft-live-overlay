@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    board::spread,
+    board::{spread, traits},
     client::Unit,
     glance::Bought,
     guide::{Comp, Spot},
@@ -290,6 +290,8 @@ pub enum Why {
     Copy,
     /// Two stars for a champion outside of the plan.
     Pair,
+    /// Better than somebody who fights now.
+    Board,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -468,6 +470,7 @@ impl Facts<'_> {
             .collect();
         let (have, mut other): (Vec<usize>, Vec<usize>) =
             fits.into_iter().partition(|at| self.hand.has(*at));
+        let on_sale = |at: usize| self.shop.contains(&Card::Champion(at));
         if have.len() >= count {
             let bench = have.iter().filter(|at| self.on_board(**at).is_none());
             let bench: Vec<usize> = bench.copied().collect();
@@ -478,14 +481,27 @@ impl Facts<'_> {
                 let bench = self.list(&bench);
                 fill("you have them all, field {bench}", &[("bench", &bench)])
             };
+            other.retain(|at| on_sale(*at));
+            if let Some((old, new, gold)) = self.cheaper(&have, &other) {
+                let (old, name) = (self.name(old), self.name(new));
+                one.now += ". ";
+                one.now += &fill(
+                    "{new} does the same as {old} and brings you to {gold} gold",
+                    &[("new", &name), ("old", &old), ("gold", &gold)],
+                );
+                one.ways.push(new);
+            }
             return;
         }
-        // On sale first, then the cheap ones. Locked champions are no help.
-        let on_sale = |at: usize| self.shop.contains(&Card::Champion(at));
+        // On sale first, then those of the plan, then the cheap ones, where a
+        // trait for the board is worth a gold. Locked champions are no help.
         let locked =
             |at: usize| self.names.champions[at].unlock.is_some() && !self.hand.is_unlocked(at);
         other.retain(|at| on_sale(*at) || !locked(*at));
-        other.sort_by_key(|at| (!on_sale(*at), self.names.champions[*at].cost));
+        other.sort_by_key(|at| {
+            let price = i32::from(self.names.champions[*at].cost) - self.helps(*at);
+            (!on_sale(*at), !self.is_planned(*at), price)
+        });
         one.ways.clone_from(&other);
         other.truncate(WAYS);
         let (have, other) = (have.len(), self.list(&other));
@@ -493,6 +509,41 @@ impl Facts<'_> {
             "you have {have}/{count}, buy {other}",
             &[("have", &have), ("count", &count), ("other", &other)],
         );
+    }
+
+    fn is_planned(&self, champion: usize) -> bool {
+        let mut spots = self.comp.into_iter().flat_map(|comp| &comp.board);
+        spots.any(|spot| spot.champion == champion)
+    }
+
+    /// How many traits of the board go one step up with this champion.
+    fn helps(&self, champion: usize) -> i32 {
+        if self.on_board(champion).is_some() {
+            return 0;
+        }
+        let (names, now) = (self.names, traits(self.units, self.names));
+        let own = names.champions[champion].traits.iter();
+        let own = own.filter(|id| {
+            let have = now.get(id.as_str()).copied().unwrap_or(0);
+            !names.is_unique(id) && names.next_step(id, have).is_some()
+        });
+        own.count() as i32
+    }
+
+    /// Somebody on sale who costs less than one that nobody needs, when the
+    /// difference brings more interest. Tells the gold after it as well.
+    fn cheaper(&self, have: &[usize], on_sale: &[usize]) -> Option<(usize, usize, u32)> {
+        let gold = self.gold.filter(|gold| *gold < 50)?;
+        let names = self.names;
+        let spare = have.iter().copied();
+        let spare = spare.filter(|at| !self.is_planned(*at) && self.hand.copies(*at) == 1);
+        let pairs = spare.flat_map(|old| on_sale.iter().map(move |new| (old, *new)));
+        let found = pairs.filter_map(|(old, new)| {
+            let saved = names.price(old).checked_sub(names.price(new))?;
+            let after = gold + saved;
+            (after / 10 > gold / 10).then_some((old, new, after))
+        });
+        found.max_by_key(|(_, new, after)| (self.helps(*new), *after))
     }
 
     /// So many traits at once, for one fight.
@@ -990,6 +1041,29 @@ mod tests {
         let shop = game.cards(["Evelynn", "Graves", "Jhin", "", ""]);
         game.hand.see_shop(shop);
         assert!(game.facts().unlocks(&[]).is_empty());
+    }
+
+    #[test]
+    fn one_champion_may_do_for_another() {
+        let mut game = Game::new();
+        // Zac wants 5 of Beach Pop or Juggernaut.
+        for name in ["Taric", "Olaf", "Zoe"] {
+            game.field(name, 1, 0);
+        }
+        game.shop = game.cards(["Ekko", "Annie", "Jhin", "", ""]);
+        // Annie costs less, and she is an Arcanist like Zoe.
+        let now = game.now("Zac");
+        assert!(now.starts_with("you have 3/5, buy Annie, Ekko"), "{now}");
+        game.field("Gragas", 1, 0);
+        game.field("Ekko", 1, 0);
+        game.gold = Some(49);
+        let now = game.now("Zac");
+        assert!(now.ends_with("Annie does the same as Ekko and brings you to 50 gold"), "{now}");
+        // It has to bring interest.
+        game.gold = Some(47);
+        assert_eq!(game.now("Zac"), ready());
+        game.gold = Some(53);
+        assert_eq!(game.now("Zac"), ready());
     }
 
     #[test]

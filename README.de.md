@@ -1,0 +1,81 @@
+# <img src="assets/icon.svg" width="40" align="top" alt=""> TFT Live Overlay
+
+Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine native `.exe` in Rust: keine Tasten, keine Werbung, kein Overwolf, kein eingebauter Browser.
+
+[English](README.md) · **Deutsch** · [Español](README.es.md) · [Français](README.fr.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Português](README.pt.md)
+
+![Plan einer Aufstellung auf dem Feld, Tipps im Shop und das Fenster](docs/plan.png)
+
+![Das Fenster im Match, der Guide einer Aufstellung und die Liste gesperrter Champions](docs/panels.png)
+
+<sub>Bilder aus dem automatischen Test, der ein simuliertes Match auf leerem Hintergrund spielt.</sub>
+
+## Funktionen
+
+- **Plan auf dem Feld** - wo jeder Champion deiner Aufstellung steht und was er trägt, klein genug, um das Feld zu sehen. Im Kampf verschwindet er, danach ist er sofort wieder da
+- **Augmentierungen** - eine Note von S bis D unter jeder Karte. Gehört die Augmentierung zu einem Attribut, das du nicht spielst, steht das stattdessen dort
+- **Aufstellungen** - die wichtigsten Attribute mit Anzahl, Items, Ersatz, Embleme, Augmentierungen, frühes Spiel und was andere Varianten anders machen. Favoriten heftest du mit dem Stern an
+- **Spätes Spiel** - wer auf Level 9 und 10 dazukommt und wer wen ersetzt
+- **Freischalten** - die Regel für jeden gesperrten Champion, dein Fortschritt, soweit das Feld ihn zeigt, und wen du dafür aufstellst. Bei Smeech auch, wen du für einen Kampf tauschst
+- **Encounter** - was in diesem Match besonders ist, vom Bildschirm gelesen. In Tocker's Trials gibt es keinen, dort fragt das Programm nicht danach
+- **Team Planner** - der Code deiner Aufstellung wird bei der Wahl kopiert, du fügst ihn nur noch im Spiel ein
+- **Spickzettel** - Chancen im Shop, Hände von Twisted Fate, Beutekugeln, Geheimnisse und der Verlauf des Matches, in Tabs und mit Bildern
+- **Updates** - eine neue Version installiert sich selbst und startet beim nächsten Mal
+
+Englisch, Deutsch, Spanisch, Französisch, Italienisch, Polnisch und brasilianisches Portugiesisch. Gemacht für Tocker's Trials, Rangspiele und Double Up.
+
+### Anfangs ausgeschaltet
+
+Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder Gegner zu zeigen. Diese Funktionen tun das. Sie bleiben aus, bis du sie in den Einstellungen einschaltest, auf eigenes Risiko.
+
+**Tipps**
+
+- **Shop** - ein Schild über den Karten, die sich lohnen, mit Grund: im Plan, Paar, Stern, schaltet jemanden frei
+- **Items** - was du für wen baust, mehrere gute Items, wenn das beste nicht möglich ist, und welche Komponente du als nächste suchst. Weniger Heilung, Rüstung oder Magieresistenz wird nicht doppelt empfohlen. Auch Items am falschen Champion werden gezeigt
+- **Artefakte, strahlende Items und Embleme** - wer bekommen soll, was auf deiner Bank liegt
+- **Feld** - wer von der Bank oder aus dem Shop es besser macht: für die nächste Stufe eines Attributs, für den Plan oder als 5er spät im Match
+- **Gold** - wann du levelst, wann und für wen du rollst, für bis zu drei Champions zugleich, und die Chance auf die nächste Kopie und auf alle, die fehlen
+- **Passende Aufstellungen** - nach Champions, Items, Artefakten, Emblemen und Encounter, mit Plan B
+- **Augmentierungen** - die beste Wahl für deine Aufstellung
+
+**Gegner und Chance**
+
+- Die Chance gegen jeden Gegner und wer deine Champions hält
+
+## Schont den PC
+
+| | Ein CPU-Kern | |
+|---|---|---|
+| Warten auf das Spiel | 0,01 % | |
+| Ruhiger Teil eines Matches | 0,6 % | |
+| Gold und Shop ändern sich ständig | 2 % | |
+| Schlimmster Fall, alles flackert | 7 % | |
+| Arbeitsspeicher | | 48 MB |
+| Download | | 1 MB |
+
+Gemessen im automatischen Test auf einem Rechner von GitHub, bei 1920x1080. Das Programm sieht sich wenige kleine Teile des Bildschirms an und liest einen erst, wenn er sich geändert hat. Animationen, Transparenz und Übergänge lassen sich einzeln ausschalten.
+
+## Loslegen
+
+1. Lade die ZIP-Datei von [Releases](https://github.com/enviGit/tft-live-overlay/releases) und entpacke sie.
+2. Stelle das Spiel auf **Randlos**.
+3. Starte `tft-live-overlay.exe`. Die Datei ist nicht signiert, Windows warnt also vielleicht. Gib ihr einen eigenen Ordner: Einstellungen, Bilder und Updates landen dort.
+4. Wähle eine Aufstellung im Fenster und spiel. Das Fenster darf überall liegen: Das Programm liest das Spiel dahinter.
+
+Braucht 64-Bit-Windows 10 oder 11, zum Lesen hinter dem Fenster mindestens Version 2004. Bilder und Aufstellungen werden beim ersten Start geladen. Updates kommen aus den Releases dieses Repositorys und lassen sich ausschalten. Deutsch wählst du in den Einstellungen.
+
+**F8** versteckt und zeigt alles.
+
+## Stand
+
+Eine frühe Version. Geprüft an aufgezeichneten Spielen und einem simulierten Match, Tests in echten Matches haben gerade erst begonnen. Stimmt etwas nicht, öffne ein Issue mit einem Screenshot. Mit „In Screenshots sichtbar“ in den Einstellungen ist das Fenster darauf zu sehen.
+
+Ein `?` heißt, dass ein Wert nicht gelesen werden konnte. Encounter werden nur im englischen und polnischen Spiel erkannt, sonst wählst du deinen in der Liste. Hinweise in den Guides bleiben in der Sprache ihrer Quelle, meist Englisch.
+
+## So funktioniert es
+
+Das Programm liest zwei Dateien, die der TFT-Client selbst schreibt, und wenige kleine Teile des Bildschirms. Es greift nicht auf den Speicher des Spiels zu, schleust nichts ein, hört das Netzwerk nicht ab und schickt dem Spiel keine Eingaben. Es sammelt nichts: keine Berichte, keine Statistik, keine Konten. Einzelheiten auf Englisch: [How it works](docs/how-it-works.md).
+
+## Hinweis
+
+Ein inoffizielles Fanprojekt. Es ist weder mit Riot Games noch mit einer der Datenquellen verbunden, von ihnen gebilligt oder gesponsert.

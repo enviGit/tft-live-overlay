@@ -2,7 +2,7 @@
 
 Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.exe` w Ruście: bez wciskania klawiszy, reklam, Overwolfa i przeglądarki w środku.
 
-[English version](README.md)
+[English](README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Italiano](README.it.md) · **Polski** · [Português](README.pt.md)
 
 ![Plan kompozycji na planszy, podpowiedzi w sklepie i okienko](docs/plan.png)
 
@@ -14,12 +14,12 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 
 - **Plan na planszy** - gdzie stoi każda postać kompozycji i co nosi, narysowane tak, żeby nie zasłaniać planszy. Znika na czas walki i wraca zaraz po niej
 - **Augmenty** - ocena od S do D pod każdą kartą. Gdy augment dotyczy cechy, której nie grasz, zobaczysz to zamiast oceny
-- **Kompozycje** - poradniki z itemami, zamiennikami, emblematami, augmentami i początkiem gry oraz tym, czym różnią się inne warianty. Ulubione przypniesz gwiazdką
+- **Kompozycje** - główne cechy z liczbą postaci, itemy, zamienniki, emblematy, augmenty, początek gry i to, czym różnią się inne warianty. Ulubione przypniesz gwiazdką
 - **Późna gra** - kto dochodzi na 9 i 10 poziomie i kto kogo zastępuje
-- **Odblokowania** - zasada dla każdej zablokowanej postaci i Twój postęp tam, gdzie widać go na planszy
-- **Encounter** - co jest wyjątkowego w tym meczu, odczytane z ekranu
+- **Odblokowania** - zasada dla każdej zablokowanej postaci, Twój postęp tam, gdzie widać go na planszy, i kogo wystawić. Przy Smeechu także kogo podmienić na jedną walkę
+- **Encounter** - co jest wyjątkowego w tym meczu, odczytane z ekranu. W Tocker's Trials go nie ma, więc program o niego nie pyta
 - **Team Planner** - kod kompozycji kopiuje się po jej wybraniu, wystarczy wkleić go w grze
-- **Ściąga** - kule z łupem, układy Twisted Fate, szanse w sklepie, sekrety i historia meczu
+- **Ściągi** - szanse w sklepie, układy Twisted Fate, kule z łupem, sekrety i historia meczu, w zakładkach i z obrazkami
 - **Aktualizacje** - nowa wersja instaluje się sama i włącza przy następnym uruchomieniu
 
 Angielski, niemiecki, hiszpański, francuski, włoski, polski i brazylijski portugalski. Zrobiona pod Tocker's Trials, rankedy i Double Up.
@@ -31,9 +31,10 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 **Podpowiedzi**
 
 - **Sklep** - etykieta nad kartami wartymi kupienia, z powodem: do planu, para, gwiazdka, odblokowuje inną postać
-- **Itemy** - co zbudować i dla kogo, kilka dobrych itemów do wyboru, gdy nie da się złożyć najlepszego, i jakiego komponentu szukać. Nie poleca drugi raz zmniejszania leczenia, pancerza ani odporności na magię
+- **Itemy** - co zbudować i dla kogo, kilka dobrych itemów do wyboru, gdy nie da się złożyć najlepszego, i jakiego komponentu szukać. Nie poleca drugi raz zmniejszania leczenia, pancerza ani odporności na magię. Pokazuje też itemy, które nosi nie ta postać
 - **Artefakty, radianty i emblematy** - komu dać to, co leży na ławce
-- **Złoto** - kiedy wbić poziom, kiedy rollować i jaka jest szansa na następną kopię i na wszystkie brakujące
+- **Plansza** - kto z ławki albo ze sklepu by ją poprawił: pod następny próg cechy, pod plan albo jako 5-cost w późnej grze
+- **Złoto** - kiedy wbić poziom, kiedy rollować i za kim, nawet za trzema postaciami naraz, oraz jaka jest szansa na następną kopię i na wszystkie brakujące
 - **Pasujące kompozycje** - według postaci, itemów, artefaktów, emblematów i encountera, z planem B
 - **Augmenty** - najlepszy wybór dla kompozycji
 

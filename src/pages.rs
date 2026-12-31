@@ -14,8 +14,8 @@ use crate::{
     screen::Round,
     settings::Switch,
     ui::{
-        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Pill, RED,
-        Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color,
+        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Pill,
+        RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color,
         look_color, share_color, sign,
     },
     update::{self, Update},
@@ -388,7 +388,13 @@ impl Pages<'_> {
                     .lead(Lead::Sign(sign::STAR, PURPLE)),
             );
         }
-        for buy in view.buy.iter().filter(|buy| buy.affordable).take(BUYS) {
+        // One that goes straight to the board has a row of its own below.
+        let fights = |champion: usize| {
+            let mut bought = view.swaps.iter().filter(|swap| swap.price.is_some());
+            bought.any(|swap| swap.new == champion)
+        };
+        let buys = view.buy.iter().filter(|buy| buy.affordable);
+        for buy in buys.filter(|buy| !fights(buy.champion)).take(BUYS) {
             let cost = engine.names.champions[buy.champion].cost;
             let reason = match buy.why {
                 Why::Copy => tr("another copy").into(),
@@ -564,6 +570,7 @@ impl Pages<'_> {
             }
             Gain::Plan => tr("part of the plan").into(),
             Gain::Late => tr("better late in the match").into(),
+            Gain::Interest(gold) => fill("brings you to {gold} gold", &[("gold", gold)]),
             Gain::Stronger => tr("makes the board stronger").into(),
         };
         let place = match one.out {
@@ -571,9 +578,18 @@ impl Pages<'_> {
             None => tr("There is a free place").into(),
         };
         let new = self.name(one.new);
-        Row::new(fill("Field {name}", &[("name", &new)]))
+        let title = if one.price.is_some() {
+            fill("Buy and field {name}", &[("name", &new)])
+        } else {
+            fill("Field {name}", &[("name", &new)])
+        };
+        let row = Row::new(title)
             .sub(format!("{place} \u{b7} {why}"))
-            .lead(self.champion(one.new))
+            .lead(self.champion(one.new));
+        match one.price {
+            Some(price) => row.trail(Trail::Value(gold(price), WHITE)),
+            None => row,
+        }
     }
 
     /// Items that wait on somebody else.
@@ -1126,9 +1142,8 @@ impl Pages<'_> {
                 .lead(Lead::Sign(sign::STAR, ORANGE))
                 .opens(Screen::Comps),
         ]);
-        let text = |lines: &[String]| -> Vec<Row> {
-            lines.iter().map(|line| Row::new(&**line)).collect()
-        };
+        let text =
+            |lines: &[String]| -> Vec<Row> { lines.iter().map(|line| Row::new(&**line)).collect() };
         let kits = |kits: &[Kit]| -> Vec<Row> { kits.iter().map(|kit| self.kit(kit)).collect() };
         let augments = |ids: &[String]| -> Vec<Row> {
             ids.iter()
@@ -1483,7 +1498,10 @@ mod tests {
 
     #[test]
     fn rewards_have_a_chance_and_a_picture() {
-        assert_eq!(split_share("3%: 2 gold + Reforger"), (Some(3), "2 gold + Reforger"));
+        assert_eq!(
+            split_share("3%: 2 gold + Reforger"),
+            (Some(3), "2 gold + Reforger")
+        );
         assert_eq!(split_share("Up to 3%: rare"), (None, "Up to 3%: rare"));
         let engine = Engine::new();
         let knob = |_, _| 0.0;
@@ -1491,7 +1509,10 @@ mod tests {
         let marks = |all: &[&str]| all.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
         let coin = Lead::Coin("6".into(), YELLOW);
         assert_eq!(pages.picture(&marks(&["gold:6"])), coin);
-        assert_eq!(pages.picture(&marks(&["champion:4", "gold:6"])), Lead::Cost(4));
+        assert_eq!(
+            pages.picture(&marks(&["champion:4", "gold:6"])),
+            Lead::Cost(4)
+        );
         // Something with a name of its own says more than gold.
         let reforger = Lead::Item("DA_Reforger".into());
         assert_eq!(pages.picture(&marks(&["gold:2", "DA_Reforger"])), reforger);
@@ -1550,7 +1571,11 @@ mod tests {
             Screen::Languages,
         ];
         let sheets = (0..=engine.guide.sheets.len()).map(|at| (Screen::Sheets, at));
-        let screens: Vec<_> = screens.map(|one| (one, 0)).into_iter().chain(sheets).collect();
+        let screens: Vec<_> = screens
+            .map(|one| (one, 0))
+            .into_iter()
+            .chain(sheets)
+            .collect();
         let all = LANGUAGES.iter();
         let all = all.flat_map(|one| screens.iter().map(move |at| (*at, one)));
         for ((screen, sheet), language) in all {

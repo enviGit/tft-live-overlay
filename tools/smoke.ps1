@@ -323,9 +323,9 @@ try {
     # Nothing special ever happens there, so nobody is asked about it.
     Write-Log "LogTFT: SetActiveQueue=[1220] ActiveQueueId=[1220] GameId=[77]"
     Expect "no encounter in Tocker's Trials" { param($s) $s.queue -eq 1220 -and $null -eq $s.encounter }
-    Push "Open(Comps)"; Save-Panel "comps-new"
+    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps-new"
     Expect "no question about it" { param($s) -not ($s.panel.zones | Where-Object { $_[0] -eq "Open(Encounters)" }) }
-    Push "Back"
+    Push "Back"; Push "Back"
     Show-InPictures $false
     Expect "Windows hides the panel" { param($s) $s.out -and -not $s.panel.seen }
     Expect "a window that pictures do not show" { -not (Test-InPicture) }
@@ -568,7 +568,7 @@ try {
     # A full board on which the wrong champion wears the items of the carry.
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]"
     Expect "another fight" { param($s) $s.phase -eq "Combat" }
-    Write-Stats 60 "DA_Kaisa19:", "DA_Bard19:DA_GuinsoosRageblade", "DA_Draven19:", "DA_Zoe19:", "DA_Olaf19:", "DA_Sett19:", "DA_Lux19:", "DA_Jax19:"
+    Write-Stats 60 "DA_Kaisa19:", "DA_Bard19:DA_KrakensFury", "DA_Draven19:", "DA_Zoe19:", "DA_Olaf19:", "DA_Sett19:", "DA_Lux19:", "DA_Jax19:"
     Expect "a full board" { param($s) $s.units -eq 8 }
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"
     Expect "items on the wrong champion" { param($s) $s.misplaced -and $s.misplaced[0] -eq "Bard" -and $s.misplaced[1] -eq "Kai'Sa" }
@@ -587,8 +587,8 @@ try {
         $shop[0].Text = ""; Expect "$name bought" { param($s) $s.shop[0] -eq "-" }
     }
     Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps"
-    Push "Pin(0)"; Expect "a pinned comp" { param($s) $s.pinned -eq 1 }; Save-Panel "pinned"
-    Push "Pin(0)"; Expect "nothing is pinned" { param($s) $s.pinned -eq 0 }
+    Push "Pin(*"; Expect "a pinned comp" { param($s) $s.pinned -eq 1 }; Save-Panel "pinned"
+    Push "Pin(*"; Expect "nothing is pinned" { param($s) $s.pinned -eq 0 }
     Push "Comp(None)"
     Expect "no comp" { param($s) $null -eq $s.comp -and $s.fits.Count -gt 0 -and $s.panel.screen -eq "Main" }
     Expect "no plan without a comp" { -not (Test-Drawing "TFT Live board") }

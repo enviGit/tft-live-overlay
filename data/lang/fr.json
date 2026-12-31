@@ -1202,6 +1202,10 @@
   "under 1%": "moins de 1%",
   "{from} has them. It takes: {item}": "{from} les porte. Il faut : {item}",
   "Match history": "Historique de la partie",
-  "Traits": "Traits"
+  "Traits": "Traits",
+  "{new} does the same as {old} and brings you to {gold} gold": "{new} fait la même chose que {old} et vous amène à {gold} PO",
+  "Buy and field {name}": "Achetez et alignez {name}",
+  "better board": "meilleur plateau",
+  "brings you to {gold} gold": "vous amène à {gold} PO"
  }
 }

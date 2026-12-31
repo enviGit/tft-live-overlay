@@ -23,12 +23,12 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 - English is the default language and stands in the code: `tr("...")`, or `fill("... {name}", ...)` with values. Every other language is a file in `data/lang`. A new text of the program needs a line in each of them; `python tools/check_texts.py` lists what is missing, and CI fails without it.
 - Texts from the data are shown in English where a language has none. Hints of guides change with every patch and stay in the language of their source: do not translate them.
 - Names by the ids of the game and the lines of the cheat sheets are put there by `tools/make_data.py`.
-- Code, comments and documents are in English. `README.pl.md` is the only Polish document; change it together with `README.md`.
+- Code, comments and documents are in English. Only the README exists in every language of the program: change `README.*.md` together with `README.md`, and use the words of the program from `data/lang`.
 
 ## Working here
 
 - The target is always `x86_64-pc-windows-msvc`. Prefer pure Rust or `windows` crate APIs over C and C++ dependencies.
-- CI runs fmt, clippy, tests and `tools/smoke.ps1`, which starts the real `.exe` against a simulated match and saves screenshots.
+- CI runs fmt, clippy, tests and `tools/smoke.ps1`, which starts the real `.exe` against a simulated match and saves screenshots. It runs on Windows Server 2025, which is close to Windows 11, and on 2022, which behaves like Windows 10.
 - `data/game.json` is made by `tools/make_data.py` from the data of [tft-lite-overlay](https://github.com/enviGit/tft-lite-overlay). Never edit it by hand.
 - Places on the screen come from recorded games at 1920x1080 and are fractions of the window.
 - The icon is drawn in `assets/icon.svg` (`icon-small.svg` for small sizes). `tools/make_icon.py` renders the rest.

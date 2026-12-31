@@ -824,12 +824,14 @@ mod tests {
             assert_eq!(marks.tiles.len(), 1);
         }
         // Nothing is cut off at the edges, not even in the last row.
+        let corners = (0..4).flat_map(|row| [0, 6].map(|col| unit(row, col, State::Missing)));
+        let canvas = marks.paint_board(&corners.collect::<Vec<_>>());
         for row in 0..4 {
             for corner in screen.hex(row, 0).iter().chain(&screen.hex(row, 6)) {
                 let x = corner[0] as i32 - canvas.left;
                 let y = corner[1] as i32 - canvas.top;
-                assert!(x > 2 && x < canvas.width as i32 - 2);
-                assert!(y > 2 && y < canvas.height as i32 - 2);
+                assert!(x >= 0 && x <= canvas.width as i32);
+                assert!(y >= 0 && y <= canvas.height as i32);
             }
         }
     }

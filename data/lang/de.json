@@ -1206,6 +1206,10 @@
   "under 1%": "unter 1%",
   "{from} has them. It takes: {item}": "{from} trägt sie. Nötig: {item}",
   "Match history": "Matchverlauf",
-  "Traits": "Attribute"
+  "Traits": "Attribute",
+  "{new} does the same as {old} and brings you to {gold} gold": "{new} leistet dasselbe wie {old} und bringt dich auf {gold} Gold",
+  "Buy and field {name}": "{name} kaufen und aufstellen",
+  "better board": "besseres Feld",
+  "brings you to {gold} gold": "bringt dich auf {gold} Gold"
  }
 }

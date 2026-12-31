@@ -176,7 +176,10 @@ pub fn measure(text: &str, font: Font, width: Option<f32>) -> [f32; 2] {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Lead {
     None,
-    Champion { id: String, cost: u8 },
+    Champion {
+        id: String,
+        cost: u8,
+    },
     Item(String),
     Sign(char, Color),
     Tier(String),
@@ -781,7 +784,12 @@ impl Part {
     pub fn line(&mut self, card: &mut Card, name: &str, all: [u32; PRICES], unit: &str, lit: bool) {
         const HEIGHT: f32 = 28.0;
         if lit {
-            let at = Rect::new(EDGE + 3.0, self.height + 2.0, CARD_WIDTH - 6.0, HEIGHT - 3.0);
+            let at = Rect::new(
+                EDGE + 3.0,
+                self.height + 2.0,
+                CARD_WIDTH - 6.0,
+                HEIGHT - 3.0,
+            );
             self.fill(at, 8.0, BLUE.fade(0.32));
         }
         self.line_name(card, name, HEIGHT, if lit { WHITE } else { SECOND });
@@ -791,7 +799,11 @@ impl Part {
                 0 => ("\u{b7}".into(), THIRD),
                 _ => (format!("{value}{unit}"), cost_color(cost)),
             };
-            let font = if value == most { Font::Strong } else { Font::Small };
+            let font = if value == most {
+                Font::Strong
+            } else {
+                Font::Small
+            };
             self.text(at, &text, font, color, Align::Center);
         }
         self.height += HEIGHT;
@@ -985,7 +997,14 @@ mod tests {
     #[test]
     fn many_tabs_take_several_lines() {
         let mut part = Part::default();
-        let names = ["Odds", "Twisted Fate", "Orbs", "True Damage", "Hyperpop", "Miss Fortune"];
+        let names = [
+            "Odds",
+            "Twisted Fate",
+            "Orbs",
+            "True Damage",
+            "Hyperpop",
+            "Miss Fortune",
+        ];
         let all = names.map(|name| (name, name == "Orbs", Action::Sheet(0)));
         part.chips(&all);
         assert_eq!(part.zones.len(), all.len());
@@ -1009,7 +1028,10 @@ mod tests {
         });
         let texts: Vec<(&str, Font)> = texts.collect();
         assert!(texts.contains(&("43%", Font::Strong)) && texts.contains(&("16%", Font::Small)));
-        assert_eq!(texts.iter().filter(|(text, _)| *text == "\u{b7}").count(), 4);
+        assert_eq!(
+            texts.iter().filter(|(text, _)| *text == "\u{b7}").count(),
+            4
+        );
     }
 
     #[test]

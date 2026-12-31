@@ -299,7 +299,11 @@ impl Facts<'_> {
             (aims, any)
         };
         // Whether there is anything to roll for does not depend on the gold.
-        let rich = Purse { gold: 100, keep: 0, free: 0 };
+        let rich = Purse {
+            gold: 100,
+            keep: 0,
+            free: 0,
+        };
         if any_goal(level, rich).0.is_empty() {
             return push(true).or_else(save);
         }
@@ -726,7 +730,8 @@ mod tests {
             return Vec::new();
         };
         let aims = aims.iter();
-        aims.map(|one| (one.champion, one.stars, one.need)).collect()
+        aims.map(|one| (one.champion, one.stars, one.need))
+            .collect()
     }
 
     /// Chance for the next copy of the most important champion.

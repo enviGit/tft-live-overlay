@@ -479,7 +479,10 @@ mod tests {
         assert_eq!(names.steps(&id, steps[1]), 2);
         assert_eq!(names.steps("no such trait", 9), 0);
         assert_eq!(names.reached(&id, steps[1]), Some(steps[1]));
-        assert_eq!((names.reached(&id, 0), names.first_step(&id)), (None, Some(steps[0])));
+        assert_eq!(
+            (names.reached(&id, 0), names.first_step(&id)),
+            (None, Some(steps[0]))
+        );
         let unique = ["Emo", "Superstar", "Heartsteel", "R&B", "K/DA", "Beach Pop"];
         assert_eq!(
             unique.map(|id| names.is_unique(id)),
@@ -487,7 +490,10 @@ mod tests {
         );
         assert!(names.counts_stars("K/DA") && !names.counts_stars("Beach Pop"));
         // One more champion can bring up to three stars.
-        assert_eq!((names.next_step("K/DA", 2), names.next_step("Beach Pop", 2)), (None, Some(3)));
+        assert_eq!(
+            (names.next_step("K/DA", 2), names.next_step("Beach Pop", 2)),
+            (None, Some(3))
+        );
     }
 
     #[test]

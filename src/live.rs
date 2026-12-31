@@ -536,6 +536,22 @@ impl Engine {
                 .and_then(|comp| facts.money(comp));
             // The board is known from the last fight, so there is none before it.
             view.swaps = facts.swaps(comp);
+            let price = |at: usize| self.names.price(at);
+            let spent = view.buy.iter().filter(|buy| buy.affordable);
+            let spent: u32 = spent.map(|buy| price(buy.champion)).sum();
+            for swap in view.swaps.iter().filter(|swap| swap.price.is_some()) {
+                let mut cards = live.shop.iter();
+                let slot = cards.position(|card| *card == Card::Champion(swap.new));
+                let is_known = view.buy.iter().any(|buy| buy.champion == swap.new);
+                if let Some(slot) = slot.filter(|_| !is_known) {
+                    view.buy.push(Buy {
+                        slot,
+                        champion: swap.new,
+                        why: Why::Board,
+                        affordable: live.gold.is_some_and(|gold| gold >= spent + price(swap.new)),
+                    });
+                }
+            }
             view.misplaced = comp.and_then(|comp| facts.misplaced(comp));
             view.fits = facts.fits();
             view.plan_b = self
@@ -660,6 +676,7 @@ impl Engine {
             Why::Late => tr("late game").into(),
             Why::Copy => tr("copy").into(),
             Why::Pair => tr("pair").into(),
+            Why::Board => tr("better board").into(),
         }
     }
 
@@ -1027,7 +1044,7 @@ impl Engine {
                 }),
                 "swaps": self.view.swaps.iter().map(|one| {
                     let name = |at: usize| &self.names.champions[at].name;
-                    json!([one.out.map(name), name(one.new), format!("{:?}", one.why)])
+                    json!([one.out.map(name), name(one.new), format!("{:?}", one.why), one.price])
                 }).collect::<Vec<_>>(),
                 "misplaced": self.view.misplaced.as_ref().map(|one| {
                     let name = |at: usize| &self.names.champions[at].name;

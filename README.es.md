@@ -1,0 +1,81 @@
+# <img src="assets/icon.svg" width="40" align="top" alt=""> TFT Live Overlay
+
+Un compañero para Teamfight Tactics que sigue la partida por sí solo. Un único `.exe` nativo escrito en Rust: sin pulsar teclas, sin anuncios, sin Overwolf y sin navegador integrado.
+
+[English](README.md) · [Deutsch](README.de.md) · **Español** · [Français](README.fr.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Português](README.pt.md)
+
+![Plan de una composición sobre el tablero, consejos en la tienda y el panel](docs/plan.png)
+
+![El panel durante una partida, la guía de una composición y la lista de campeones bloqueados](docs/panels.png)
+
+<sub>Imágenes de la prueba automática, que juega una partida simulada sobre un fondo vacío.</sub>
+
+## Qué hace
+
+- **Plan en el tablero** - dónde va cada campeón de tu composición y qué lleva, en pequeño para que se vea el tablero. Desaparece durante el combate y vuelve justo después
+- **Aumentos** - una nota de la S a la D bajo cada carta. Si trata de un atributo que no juegas, lo dice en su lugar
+- **Composiciones** - los atributos principales con su número, objetos, sustitutos, emblemas, aumentos, el inicio y qué cambian otras variantes. Fija tus favoritas con la estrella
+- **Final de partida** - quién entra en los niveles 9 y 10 y a quién sustituye cada uno
+- **Desbloqueos** - la regla de cada campeón bloqueado, tu progreso cuando el tablero lo muestra y a quién poner para lograrlo. Con Smeech, también a quién cambiar durante un combate
+- **Encounter** - lo especial de esta partida, leído de la pantalla. En Tocker's Trials no hay, así que allí no pregunta
+- **Team Planner** - el código de tu composición se copia al elegirla, listo para pegarlo en el juego
+- **Chuletas** - probabilidades de la tienda, manos de Twisted Fate, orbes, trucos ocultos e historial de la partida, en pestañas y con imágenes
+- **Actualizaciones** - la nueva versión se instala sola y se abre la próxima vez
+
+Inglés, alemán, español, francés, italiano, polaco y portugués de Brasil. Pensado para Tocker's Trials, clasificatorias y Double Up.
+
+### Apagado al principio
+
+Riot no permite que otros programas aconsejen según el estado de la partida ni que muestren a los rivales. Estas funciones lo hacen, así que están apagadas hasta que las actives en los ajustes, por tu cuenta y riesgo.
+
+**Consejos**
+
+- **Tienda** - una etiqueta sobre las cartas que merece la pena comprar, con el motivo: en el plan, pareja, estrella, desbloquea a otro
+- **Objetos** - qué construir y para quién, varias opciones buenas si la mejor no es posible y qué componente buscar. No recomienda dos veces reducir curación, armadura o resistencia mágica. También señala los objetos que lleva quien no debe
+- **Artefactos, objetos radiantes y emblemas** - a quién dar lo que tienes en el banquillo
+- **Tablero** - quién del banquillo o de la tienda lo mejoraría: para el siguiente nivel de un atributo, para el plan o como coste 5 al final
+- **Oro** - cuándo subir de nivel, cuándo y por quién tirar, hasta tres campeones a la vez, y la probabilidad de la próxima copia y de todas las que faltan
+- **Composiciones que encajan** - según campeones, objetos, artefactos, emblemas y encounter, con un plan B
+- **Aumentos** - el mejor para tu composición
+
+**Rivales y probabilidad**
+
+- La probabilidad de ganar a cada rival y quién tiene tus campeones
+
+## Consumo mínimo
+
+| | Un núcleo de CPU | |
+|---|---|---|
+| Esperando al juego | 0,01 % | |
+| Parte tranquila de una partida | 0,6 % | |
+| El oro y la tienda cambian sin parar | 2 % | |
+| Peor caso, toda la pantalla parpadea | 7 % | |
+| Memoria | | 48 MB |
+| Descarga | | 1 MB |
+
+Medido en la prueba automática en una máquina de GitHub, a 1920x1080. El programa mira unas pocas zonas pequeñas de la pantalla y solo lee una cuando ha cambiado. Las animaciones, la transparencia y las transiciones se apagan por separado.
+
+## Primeros pasos
+
+1. Descarga el ZIP de [Releases](https://github.com/enviGit/tft-live-overlay/releases) y descomprímelo.
+2. Pon el juego en **ventana sin bordes**.
+3. Abre `tft-live-overlay.exe`. No está firmado, así que Windows puede avisarte. Déjalo en una carpeta propia: ahí van los ajustes, las imágenes y las actualizaciones.
+4. Elige una composición en el panel y juega. Puedes dejar el panel donde quieras: el programa lee el juego que hay detrás.
+
+Necesita Windows 10 u 11 de 64 bits; para leer detrás del panel, la versión 2004 o posterior. Las imágenes y las composiciones se descargan la primera vez. Las actualizaciones salen de este repositorio y se pueden desactivar. El español se elige en los ajustes.
+
+**F8** oculta y muestra todo.
+
+## Estado
+
+Es una versión temprana. Se ha probado con partidas grabadas y con una partida simulada; las pruebas en partidas reales acaban de empezar. Si algo falla, abre un issue con una captura. Con «Visible en capturas» en los ajustes, el panel saldrá en ella.
+
+Un `?` significa que no se pudo leer un valor. Los encounters solo se reconocen con el juego en inglés o polaco; en otros idiomas, elige el tuyo en la lista. Los consejos de las guías quedan en el idioma de su fuente, casi siempre inglés.
+
+## Cómo funciona
+
+El programa lee dos archivos que el cliente de TFT escribe por sí mismo y unas pocas zonas pequeñas de la pantalla. No toca la memoria del juego, no inyecta nada, no intercepta la red y no envía acciones al juego. No recoge nada: ni informes, ni estadísticas, ni cuentas. Los detalles, en inglés: [How it works](docs/how-it-works.md).
+
+## Aviso
+
+Proyecto de fans no oficial. No está afiliado, respaldado ni patrocinado por Riot Games ni por ninguna de las fuentes de sus datos.

@@ -1210,6 +1210,10 @@
   "under 1%": "menos de 1%",
   "{from} has them. It takes: {item}": "{from} está com eles. Precisa de: {item}",
   "Match history": "Histórico da partida",
-  "Traits": "Características"
+  "Traits": "Características",
+  "{new} does the same as {old} and brings you to {gold} gold": "{new} faz o mesmo que {old} e deixa você com {gold} de ouro",
+  "Buy and field {name}": "Compre e coloque {name}",
+  "better board": "tabuleiro melhor",
+  "brings you to {gold} gold": "deixa você com {gold} de ouro"
  }
 }

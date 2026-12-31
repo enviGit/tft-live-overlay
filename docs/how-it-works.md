@@ -29,10 +29,9 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - A part is copied, reduced and compared with how it looked before. Only a change that has settled is read.
 - Round and gold are read by the shape of their digits. The rest goes through the text recognition of Windows.
 - Items on the bench are found by comparing them with the icons.
-- The program's own window is left out of its pictures, so it can lie anywhere. That needs Windows 10 version 2004 or newer.
-- The encounter is read once, from the text in round 1-1.
+- The encounter is read once, from the text in round 1-1. Tocker's Trials has none.
 - When a menu, the Team Planner or a choice of augments covers the board, the drawings on the game go away.
-- The program asks Windows to leave its own windows out of pictures of the screen, so that it sees the game behind them. Where Windows does not do that, the settings say so, and what lies under the panel is not read.
+- The program asks Windows to leave its own windows out of pictures of the screen, so that it sees the game behind them. Windows 10 refuses that for a transparent window that was already painted, unless the window is visible and becomes transparent anew, so the program does that first. Where Windows still does not help, the settings say so, and what lies under the panel is not read.
 
 ## What is a guess
 
@@ -40,9 +39,11 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - **Chance to win** comes from stars, items, costs and traits of both boards. The program does not know who is next.
 - **Double Up.** The partner is recognised by the shared HP.
 - **Effects.** Less healing, armor and magic resist do not add up, so the program knows which items and champions cause them. It cannot see effects from augments.
-- **Chance to hit** is for the whole goal of the advice, such as all copies that three stars still need. Free rerolls count, and so does a duplicator when it makes the last copy.
+- **Chance to hit** is for the next copy and for the whole goal of the advice, such as all copies that three stars still need. With several champions to roll for, the panel also gives the chance to see any of them. Free rerolls count, and so does a duplicator when it makes the last copy. Copies that rivals hold on their benches are not known.
+- **A better board** compares strength from stars, items, costs and traits, with the comp as a goal. Champions from the shop are weighed against the gold and the interest that they cost. It is a rule of thumb, not statistics. It never tells anybody to take items off, and it does not know what your augments change.
+- **Many traits at once**, as Smeech needs, are searched among the champions you hold, those in the shop and cheap ones. A board like that may lose the fight.
 - **Places for items.** Nobody gets a fourth item. What went from the bench to a champion since the last fight is a guess until the next fight begins.
-- **Hands of Twisted Fate.** The rewards of three, four and five of a kind come from the League of Legends Wiki. Players have seen others, so take them as likely.
+- **Hands of Twisted Fate.** The rewards come from the League of Legends Wiki, those of four of a kind from [TFTips](https://tftips.app/en/set19/tables/twisted-fate-hands), because players have seen other ones than the wiki lists. Take them as likely.
 - **Late game** comes from TFTAcademy. A guide that is silent about it borrows from the comp with the most champions in common, and the panel names it.
 - **Advice** follows plain rules from the guide of the comp, not statistics.
 
@@ -71,6 +72,6 @@ The layout of the client's files was first described by other open projects: [Am
 
 ## Tests
 
-Every change is built on GitHub Actions. `tools/smoke.ps1` starts the real program against a simulated match: a window at 1920x1080 with texts where the game has them, and files in the format of the client. It checks what the program understood, takes screenshots and measures processor time. The reading of digits is also tested on pictures from recorded games.
+Every change is built on GitHub Actions. `tools/smoke.ps1` starts the real program against a simulated match: a window at 1920x1080 with texts where the game has them, and files in the format of the client. That runs on two versions of Windows, because they treat transparent windows differently. It checks what the program understood, takes screenshots and measures processor time. The reading of digits is also tested on pictures from recorded games.
 
 This does not replace a real match.

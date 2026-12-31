@@ -1204,6 +1204,10 @@
   "under 1%": "meno dell'1%",
   "{from} has them. It takes: {item}": "Li ha {from}. Serve: {item}",
   "Match history": "Cronologia della partita",
-  "Traits": "Tratti"
+  "Traits": "Tratti",
+  "{new} does the same as {old} and brings you to {gold} gold": "{new} vale quanto {old} e ti porta a {gold} oro",
+  "Buy and field {name}": "Compra e schiera {name}",
+  "better board": "scacchiera migliore",
+  "brings you to {gold} gold": "ti porta a {gold} oro"
  }
 }
