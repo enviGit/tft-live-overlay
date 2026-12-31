@@ -1,9 +1,9 @@
-//! Comps from TFTAcademy and icons from Riot's Data Dragon. Everything runs on
+//! Comps and grades of augments from TFTAcademy, icons from Riot's Data Dragon. Everything runs on
 //! a background thread, once: what was downloaded stays on disk. Nothing about
 //! the player or the game is sent.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::PathBuf,
     sync::mpsc::{Receiver, Sender, channel},
@@ -28,12 +28,16 @@ use windows::{
 };
 
 use crate::{
+    augments,
     guide::{ACADEMY, Comp, academy, parse_comps, save_comps},
     names::Names,
     settings::beside,
 };
 
 const COMPS: &str = "https://tftacademy.com/api/tierlist/comps";
+const AUGMENTS: &str = "https://tftacademy.com/api/tierlist/augments";
+/// Files of an older shape are downloaded again.
+const SHAPE: u64 = 2;
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
 /// Comps change with a patch, not during an evening.
 const MAX_AGE_SECS: u64 = 12 * 60 * 60;
@@ -44,8 +48,12 @@ const ICON_BYTES: usize = ICON * ICON * 4;
 /// RGBA pixels of each icon by id.
 pub type Icons = HashMap<String, Vec<u8>>;
 
+pub type Scores = BTreeMap<String, f32>;
+
 pub enum News {
     Comps(Vec<Comp>),
+    /// Scores by id.
+    Augments(Scores),
     Icons(Icons),
 }
 
@@ -77,27 +85,58 @@ impl Web {
 
     /// The comps from the last download, and a new download when they are old.
     pub fn comps(&self, set: u64) -> Vec<Comp> {
-        let path = folder().map(|folder| folder.join("kompozycje.json"));
+        let kept = self.list("kompozycje.json", set, COMPS, move |answer| {
+            let names = Names::embedded();
+            let comps = academy(answer, set, &names);
+            let data = save_comps(&comps, &names);
+            (!comps.is_empty()).then_some((data, News::Comps(comps)))
+        });
+        parse_comps(&kept, ACADEMY, &Names::embedded())
+    }
+
+    /// The same for the grades of augments.
+    pub fn augments(&self, set: u64) -> Scores {
+        let kept = self.list("augmenty.json", set, AUGMENTS, move |answer| {
+            let scores = augments::academy(answer, set);
+            (!scores.is_empty()).then(|| (json!(scores), News::Augments(scores)))
+        });
+        let kept = kept.as_object().into_iter().flatten();
+        kept.filter_map(|(id, score)| Some((id.clone(), score.as_f64()? as f32)))
+            .collect()
+    }
+
+    /// What was kept of a list. When it is too old, a new one is on its way:
+    /// `understand` turns the answer into what to keep and what to tell.
+    fn list(
+        &self,
+        file: &str,
+        set: u64,
+        url: &'static str,
+        understand: impl FnOnce(&Value) -> Option<(Value, News)> + Send + 'static,
+    ) -> Value {
+        let path = folder().map(|folder| folder.join(file));
         let text = path.as_ref().and_then(|path| fs::read(path).ok());
         let kept: Option<Value> = text.and_then(|text| serde_json::from_slice(&text).ok());
-        let kept = kept.filter(|kept| kept["set"].as_u64() == Some(set));
-        let kept = kept.unwrap_or_default();
+        let fits = |kept: &Value| {
+            kept["set"].as_u64() == Some(set) && kept["shape"].as_u64() == Some(SHAPE)
+        };
+        let mut kept = kept.filter(fits).unwrap_or_default();
         let age = now().saturating_sub(kept["fetched"].as_u64().unwrap_or(0));
         if age > MAX_AGE_SECS {
             let sender = self.sender.clone();
             spawn(move || {
-                let Some(comps) = download_comps(set) else {
+                let answer = download(url);
+                let Some((list, news)) = answer.and_then(|answer| understand(&answer)) else {
                     return;
                 };
                 if let Some(path) = path {
-                    let comps = save_comps(&comps, &Names::embedded());
-                    let data = json!({ "set": set, "fetched": now(), "comps": comps });
+                    let data = json!({ "shape": SHAPE, "set": set, "fetched": now(), "list": list });
                     let _ = fs::write(path, data.to_string());
                 }
-                let _ = sender.send(News::Comps(comps));
+                let _ = sender.send(news);
             });
         }
-        parse_comps(&kept["comps"], ACADEMY, &Names::embedded())
+        kept["list"].take()
     }
 
     /// Sends the icons from disk, and those that had to be downloaded.
@@ -152,16 +191,14 @@ fn spawn(work: impl FnOnce() + Send + 'static) {
     });
 }
 
-fn download_comps(set: u64) -> Option<Vec<Comp>> {
-    let raw = get(&client().ok()?, COMPS).ok()?;
+fn download(url: &str) -> Option<Value> {
+    let raw = get(&client().ok()?, url).ok()?;
     let mut bytes = vec![0; raw.Length().ok()? as usize];
     DataReader::FromBuffer(&raw)
         .ok()?
         .ReadBytes(&mut bytes)
         .ok()?;
-    let data = serde_json::from_slice(&bytes).ok()?;
-    let comps = academy(&data, set, &Names::embedded());
-    (!comps.is_empty()).then_some(comps)
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// The HTTP client built into Windows, so no TLS library is shipped.

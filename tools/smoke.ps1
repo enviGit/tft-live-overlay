@@ -107,8 +107,11 @@ Write-Log "Log file open", "RGIOPIdentity: Received an updated game name/tag lin
 # A chosen comp, and a fresh but empty list of comps, so that nothing is downloaded.
 $beside = Split-Path $Exe
 $data = Join-Path $beside "tft-live-dane"; New-Item -ItemType Directory -Force $data | Out-Null
-$academy = Join-Path $data "kompozycje.json"
-@{ set = 19; fetched = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); comps = @() } | ConvertTo-Json | Set-Content $academy
+$academy = Join-Path $data "kompozycje.json"; $graded = Join-Path $data "augmenty.json"
+$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+@{ shape = 2; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $academy
+$grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
+@{ shape = 2; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
 @{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19") } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-ustawienia.json")
 function Test-Drawing([string]$Title) {
     $window = [Native]::FindWindowW([NullString]::Value, $Title)
@@ -118,6 +121,24 @@ function Save-Screen([string]$Name) {
     $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
     [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
     $shot.Save((Join-Path $Out "$Name.png"))
+}
+# Keys for the menu, which opens with the button in the corner of the window.
+$up = 0x26; $down = 0x28; $right = 0x27; $enter = 0x0D
+function Use-Menu([byte[]]$Keys) {
+    [Native]::Click(330 + 330 - 26 - 13, 73); Wait-Pumping 700 # as in src/window.rs
+    foreach ($key in $Keys) { [Native]::Press($key); Wait-Pumping 300 }
+}
+function Show-InPictures([bool]$Show) {
+    Use-Menu $up, $enter
+    if ($Show) { Expect "the overlay is in pictures" { param($s) -not $s.out } }
+    else { Expect "the overlay is out of pictures" { param($s) $s.out } }
+    Wait-Pumping 300
+}
+# A picture of the overlay's window. The game behind it is empty there.
+function Test-InPicture {
+    $spot = New-Object System.Drawing.Bitmap 1, 1
+    [System.Drawing.Graphics]::FromImage($spot).CopyFromScreen(500, 62, 0, 0, $spot.Size)
+    $spot.GetPixel(0, 0).ToArgb() -ne $form.BackColor.ToArgb()
 }
 $env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW = "TFT smoke"
 $process = Start-Process $Exe -PassThru
@@ -184,11 +205,54 @@ try {
     $shop[0].Text = "Braum"; $shop[2].Text = "Draven"
     Expect "what to buy" { param($s) $s.buy -eq "Braum (do planu);Draven (do planu)" -and (Test-Drawing "TFT Live shop") }
     Wait-Pumping 3000 # for the icons
+    Expect "a window that no picture shows" { param($s) $s.out -and -not (Test-InPicture) }
+    # The program has to read what lies behind its own window.
+    [Native]::Drag(400, 110, 870, 870); Wait-Pumping 500
+    $gold.Text = "33"; Expect "gold behind the window" { param($s) $s.gold -eq 33 }
+    $gold.Text = "25"; Expect "gold behind the window again" { param($s) $s.gold -eq 25 }
+    [Native]::Drag(870, 870, 400, 110); Wait-Pumping 500
+    Show-InPictures $true
+    Expect "a window that pictures show" { Test-InPicture }
     Save-Screen "plan"
     $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -eq "Braum (do planu)" }
     $gold.Text = "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
     $gold.Text = "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (do planu)" }
+    $shop[0].Text = ""; Expect "another one was bought" { param($s) $s.held -eq 2 }
     $round.Text = "3-2"; Expect "a level of the plan" { param($s) $s.plan_level -and $s.plan_level[0] -eq 6 -and $s.plan_level[1] -eq 16 }
+
+    # Three augments to choose from.
+    Expect "no plan over the augments" { -not (Test-Drawing "TFT Live board") }
+    $names = "Trade Sector", "Commerce Core", "Solo Plate"
+    $cards = 0..2 | ForEach-Object { Add-Text $names[$_] (0.24 + 0.22 * $_) 0.5 }
+    $texts = 0..2 | ForEach-Object { Add-Text "Gain 3 gold now." (0.24 + 0.22 * $_) 0.6 }
+    Expect "grades of the augments" { param($s) ($s.offer | ForEach-Object { $_[1] }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
+    Expect "the grades are drawn" { Test-Drawing "TFT Live augments" }
+    Save-Screen "augments"
+    $cards[0].Text = "Cooking Pot"; Expect "a new augment" { param($s) $s.offer -and $null -eq $s.offer[0][1] -and $s.best -eq 2 }
+    foreach ($label in $cards + $texts) { $label.Text = "" }
+    Expect "the choice is over" { param($s) $null -eq $s.offer -and -not (Test-Drawing "TFT Live augments") }
+    Expect "the plan is back" { Test-Drawing "TFT Live board" }
+
+    # Items on the bench, with the icons that the program downloaded.
+    $sword = "DA_Component_BFSword"
+    $icon = Get-ChildItem $data -Recurse -Filter "$sword.rgba" | Select-Object -First 1
+    if (-not $icon) { throw "The icon of $sword was not downloaded" }
+    $bytes = [IO.File]::ReadAllBytes($icon.FullName); $side = 40
+    $picture = New-Object System.Drawing.Bitmap $side, $side
+    for ($at = 0; $at -lt $side * $side; $at++) {
+        $r, $g, $b = $bytes[($at * 4)..($at * 4 + 2)]
+        $picture.SetPixel($at % $side, [Math]::Floor($at / $side), [System.Drawing.Color]::FromArgb($r, $g, $b))
+    }
+    foreach ($slot in 0, 1) {
+        $box = New-Object System.Windows.Forms.PictureBox
+        $box.Image = $picture; $box.Size = $picture.Size
+        $box.Location = New-Object System.Drawing.Point 20, (240 + 60 * $slot)
+        $form.Controls.Add($box)
+    }
+    Expect "two components on the bench" { param($s) $s.items.$sword -eq 2 }
+    Expect "what to build" { param($s) $s.build.Count -eq 1 -and $s.build[0] -match "Kai" -and $s.next.Count -gt 0 }
+    Save-Screen "items"
+    Show-InPictures $false
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
     Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
@@ -208,18 +272,41 @@ try {
     foreach ($label in @($round, $level, $gold) + $shop) { $label.BackColor = $form.BackColor }
     $gold.Text = "48"; Expect "gold 48 after the flicker" { param($s) $s.gold -eq 48 } 12
     Wait-Pumping 5000
+    Show-InPictures $true
     Save-Screen "match"
 
-    # The menu: "Kompozycja", then "Bez kompozycji" or the first comp.
-    $down = 0x28; $right = 0x27; $enter = 0x0D
-    $button = 330 + 330 - 26 - 13 # as in src/window.rs
-    [Native]::Click($button, 73); Wait-Pumping 700; Save-Screen "menu"
-    foreach ($key in $down, $right, $enter) { [Native]::Press($key); Wait-Pumping 300 }
-    Expect "no comp" { param($s) $null -eq $s.comp }
+    # The menu: "Ściąga" with the guide of the comp, and a click that closes it.
+    Use-Menu $down, $down, $down, $right, $enter
+    Expect "the guide of the comp" { param($s) $s.page -match "Kai'Sa Draven Reroll" }
+    Save-Screen "guide"
+    [Native]::Click(330 + 330 - 13, 73); Expect "the guide is closed" { param($s) $null -eq $s.page }
+    # The first of the other pages, after "Historia meczu" and a line.
+    Use-Menu $down, $down, $down, $right, $down, $down, $enter
+    Expect "a page to look something up" { param($s) $s.page -eq "Kule z łupem" }
+    Save-Screen "sheet"
+    Use-Menu $down, $down, $down, $right, $down, $down, $enter
+    Expect "the same line closes the page" { param($s) $null -eq $s.page }
+    Expect "rounds of the match" { param($s) $s.past -ge 3 }
+
+    # "Kompozycja", then "Bez kompozycji" or the first comp that fits.
+    Use-Menu $down, $right, $enter
+    Expect "no comp" { param($s) $null -eq $s.comp -and $s.fits.Count -gt 0 }
     Expect "no plan without a comp" { -not (Test-Drawing "TFT Live board") }
-    [Native]::Click($button, 73); Wait-Pumping 700
-    foreach ($key in $down, $right, $down, $down, $enter) { [Native]::Press($key); Wait-Pumping 300 }
-    Expect "a comp from the menu" { param($s) $s.comp -eq "Qiyana Evelynn Reroll" -and (Test-Drawing "TFT Live board") }
+    $first = (Get-State).fits[0]
+    "Fits: $((Get-State).fits -join ', ')"
+    [Native]::Click(330 + 330 - 26 - 13, 73); Wait-Pumping 700
+    foreach ($key in $down, $right, $down, $down) { [Native]::Press($key); Wait-Pumping 300 }
+    Save-Screen "menu"
+    [Native]::Press($enter); Wait-Pumping 300
+    Expect "a comp from the menu" { param($s) $s.comp -eq $first -and (Test-Drawing "TFT Live board") }
+    Expect "a code for the Team Planner" { param($s) $s.copied -and (Get-Clipboard) -match "^02[0-9a-f]{30}TFTSet19$" }
+
+    # F8 hides everything and brings it back.
+    $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
+    [Native]::Press(0x77)
+    Expect "everything is hidden" { param($s) $s.hidden -and -not (Test-Drawing "TFT Live board") -and -not [Native]::IsWindowVisible($overlay) }
+    [Native]::Press(0x77)
+    Expect "everything is back" { param($s) -not $s.hidden -and (Test-Drawing "TFT Live board") -and [Native]::IsWindowVisible($overlay) }
 
     [Native]::Drag(400, 110, 450, 150)
     Expect "the window remembers its place" { (Get-Content (Join-Path $beside "tft-live-ustawienia.json") -Raw | ConvertFrom-Json).place -join "," -eq "380,100" }
@@ -239,11 +326,12 @@ try {
         Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time }
         Close-Program "during a match, $time"
     }
-    # Once for real: the comps of TFTAcademy.
-    Remove-Item $academy
+    # Once for real: the comps and grades of TFTAcademy.
+    Remove-Item $academy, $graded
     $process = Start-Process $Exe -PassThru
     Expect "comps from TFTAcademy" { param($s) $s.comps -gt 10 } 20
     "Comps: $((Get-State).comps)"
+    Expect "grades from TFTAcademy" { (Test-Path $graded) -and ((Get-Content $graded -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 200 } 20
     Close-Program "after the download"
     foreach ($file in Get-ChildItem $Out -File | Where-Object Extension -in ".jsonl", ".txt") {
         if (Select-String -Path $file -Pattern $secretName, $secretId, "Other 1" -SimpleMatch -Quiet) { $failed += "$($file.Name) contains player data" }

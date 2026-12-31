@@ -3,12 +3,17 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod advice;
+mod augments;
+mod bench;
 mod client;
+mod coach;
 mod guide;
 mod live;
 mod marks;
 mod names;
 mod ocr;
+mod odds;
+mod planner;
 mod rivals;
 mod screen;
 mod settings;

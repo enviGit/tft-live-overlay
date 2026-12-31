@@ -1,5 +1,5 @@
-//! Drawings on top of the game: where the champions of the plan go, and which
-//! cards of the shop are worth buying. Each picture is painted only when what
+//! Drawings on top of the game: where the champions of the plan go, which cards
+//! of the shop are worth buying, and the grades of the augments on offer. Each picture is painted only when what
 //! it shows has changed, into a window that lets every click through. The hexes
 //! come from `tft-lite-overlay`, measured on recorded games.
 
@@ -28,7 +28,7 @@ use windows::{
 };
 
 use crate::{
-    screen::{CARD_WIDTH, CARDS, FIRST_CARD},
+    screen::{CARD_WIDTH, CARDS, FIRST_CARD, keep_out},
     web::{ICON, Icons},
 };
 
@@ -49,6 +49,10 @@ const HEX_WIDTH: f32 = 114.7;
 /// Upper edge of the cards in the shop, above everything that is read there.
 const TAGS_AT: f32 = 0.876;
 const TAG_HEIGHT: f32 = 0.022;
+/// Middles of the three augment cards, and the free place under them.
+const OFFER: [f32; 3] = [0.2757, 0.5, 0.7236];
+const GRADES_AT: f32 = 0.769;
+const GRADE_HEIGHT: f32 = 0.030;
 
 type Color = [u8; 3];
 const DARK: Color = [12, 16, 26];
@@ -79,13 +83,21 @@ pub struct Placed {
     pub state: State,
 }
 
-/// A word on a card of the shop.
+/// A word on a card of the shop, or under an augment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tag {
     pub slot: usize,
     pub text: String,
-    /// The reason is a good one and there is gold for it.
+    /// The best choice, or a good one that there is gold for.
     pub strong: bool,
+}
+
+/// What to draw. Empty lists show nothing.
+#[derive(Default)]
+pub struct Drawing {
+    pub units: Vec<Placed>,
+    pub tags: Vec<Tag>,
+    pub grades: Vec<Tag>,
 }
 
 fn cost_color(cost: u8) -> Color {
@@ -101,15 +113,19 @@ fn cost_color(cost: u8) -> Color {
 
 // ------------------------------------------------------------------- windows
 
-/// Both drawings. Belongs to the thread that made it, like every window.
+/// All drawings. Belongs to the thread that made it, like every window.
 #[derive(Default)]
 pub struct Marks {
     board: Layer,
     shop: Layer,
+    offer: Layer,
+    /// Keeps the drawings out of screenshots.
+    pub out: bool,
     /// The champions as they were painted last, for this size of the screen.
     tiles: Vec<(Placed, Canvas)>,
     units: Vec<Placed>,
     tags: Vec<Tag>,
+    grades: Vec<Tag>,
     area: RECT,
     /// For the report.
     pub painted: u32,
@@ -121,6 +137,8 @@ pub struct Marks {
 struct Layer {
     window: Option<HWND>,
     visible: bool,
+    /// Whether it is out of screenshots.
+    out: bool,
 }
 
 impl Marks {
@@ -129,11 +147,19 @@ impl Marks {
         self.tiles.clear();
         self.units.clear();
         self.tags.clear();
+        self.grades.clear();
     }
 
-    /// Shows this over the game. Empty lists show nothing. `above` is the
-    /// window that stays in front.
-    pub fn show(&mut self, above: HWND, area: RECT, units: Vec<Placed>, tags: Vec<Tag>) {
+    /// Shows this over the game. `above` is the window that stays in front.
+    pub fn show(&mut self, above: HWND, area: RECT, drawing: Drawing) {
+        let Drawing {
+            units,
+            tags,
+            grades,
+        } = drawing;
+        for layer in [&mut self.board, &mut self.shop, &mut self.offer] {
+            layer.keep_out(self.out);
+        }
         if area != self.area {
             self.repaint();
             self.area = area;
@@ -151,16 +177,31 @@ impl Marks {
             self.shop.hide();
         } else if !self.shop.visible || tags != self.tags {
             let start = Instant::now();
-            let canvas = tag_row(&Screen::new(size(area)), &tags);
+            let canvas = shop_tags(&Screen::new(size(area)), &tags);
             self.shop.put(above, &canvas, area, w!("TFT Live shop"));
             self.tags = tags;
             self.count(start);
+        }
+        if grades.is_empty() {
+            self.offer.hide();
+        } else if !self.offer.visible || grades != self.grades {
+            let start = Instant::now();
+            let screen = Screen::new(size(area));
+            let canvas = tag_row(&screen, &grades, &OFFER, GRADES_AT, GRADE_HEIGHT);
+            self.offer.put(above, &canvas, area, w!("TFT Live augments"));
+            self.grades = grades;
+            self.count(start);
+        }
+        // New windows start inside of screenshots.
+        for layer in [&mut self.board, &mut self.shop, &mut self.offer] {
+            layer.keep_out(self.out);
         }
     }
 
     pub fn hide(&mut self) {
         self.board.hide();
         self.shop.hide();
+        self.offer.hide();
     }
 
     fn count(&mut self, start: Instant) {
@@ -199,6 +240,12 @@ pub fn add_icons(icons: Icons) {
 }
 
 impl Layer {
+    fn keep_out(&mut self, out: bool) {
+        if let Some(window) = self.window.filter(|_| self.out != out) {
+            self.out = keep_out(window, out);
+        }
+    }
+
     fn hide(&mut self) {
         if let Some(window) = self.window.filter(|_| self.visible) {
             // SAFETY: the window belongs to this thread.
@@ -486,22 +533,27 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
     canvas
 }
 
-fn tag_row(screen: &Screen, tags: &[Tag]) -> Canvas {
-    let half = TAG_HEIGHT / 2.0 + 0.001;
-    let [left, top] = screen.at(FIRST_CARD, TAGS_AT - half);
-    let [right, bottom] = screen.at(FIRST_CARD + CARDS as f32 * CARD_WIDTH, TAGS_AT + half);
+fn shop_tags(screen: &Screen, tags: &[Tag]) -> Canvas {
+    let middle = |slot: usize| FIRST_CARD + (slot as f32 + 0.5) * CARD_WIDTH;
+    let middles: [f32; CARDS] = std::array::from_fn(middle);
+    tag_row(screen, tags, &middles, TAGS_AT, TAG_HEIGHT)
+}
+
+/// One label for each tag. `middles` are the places of the cards from left to
+/// right, all of them parts of the screen.
+fn tag_row(screen: &Screen, tags: &[Tag], middles: &[f32], at: f32, height: f32) -> Canvas {
+    let half = height / 2.0 + 0.001;
+    let side = (middles[1] - middles[0]) / 2.0;
+    let [left, top] = screen.at(middles[0] - side, at - half);
+    let [right, bottom] = screen.at(middles[middles.len() - 1] + side, at + half);
     let mut canvas = Canvas::new([left, top, right, bottom]);
     for tag in tags {
-        let middle = FIRST_CARD + (tag.slot as f32 + 0.5) * CARD_WIDTH;
+        let Some(middle) = middles.get(tag.slot) else {
+            continue;
+        };
         let color = if tag.strong { GOLD } else { WHITE };
-        let height = TAG_HEIGHT * screen.height;
-        canvas.label(
-            screen.at(middle, TAGS_AT),
-            height,
-            &tag.text,
-            color,
-            tag.strong,
-        );
+        let place = screen.at(*middle, at);
+        canvas.label(place, height * screen.height, &tag.text, color, tag.strong);
     }
     canvas
 }
@@ -911,7 +963,7 @@ mod tests {
             text: "do planu".into(),
             strong,
         };
-        let canvas = tag_row(&Screen::new(FULL_HD), &[tag(0, true), tag(4, false)]);
+        let canvas = shop_tags(&Screen::new(FULL_HD), &[tag(0, true), tag(4, false)]);
         let (top, bottom) = (canvas.top, canvas.top + canvas.height as i32);
         let (above, below) = crate::screen::free_above_shop();
         assert!(top as f32 >= above * 1080.0 && bottom as f32 <= below * 1080.0);

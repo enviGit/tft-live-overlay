@@ -23,16 +23,17 @@ use windows::{
                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
                 SetProcessDpiAwarenessContext,
             },
+            Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey, VK_F8},
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
                 DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetForegroundWindow,
                 GetMessageW, GetWindowRect, HMENU, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
                 LWA_ALPHA, LoadCursorW, MB_ICONERROR, MF_CHECKED, MF_GRAYED, MF_POPUP,
                 MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
-                RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowPos,
                 ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, TranslateMessage,
-                WM_DESTROY, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONUP, WM_NCHITTEST,
+                WM_DESTROY, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP, WM_NCHITTEST,
                 WM_NCRBUTTONUP, WM_NULL, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
                 WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
@@ -42,9 +43,10 @@ use windows::{
 };
 
 use crate::{
+    coach::Money,
     guide::{ACADEMY, OWN},
-    live::{Engine, PLAYING_MS, WAITING_MS, mode, phase_name},
-    screen::game_window,
+    live::{Engine, PLAYING_MS, Page, WAITING_MS, mode, phase_name},
+    screen::{game_window, keep_out},
 };
 
 const TITLE: PCWSTR = w!("TFT Live Overlay");
@@ -58,6 +60,10 @@ const MARGIN: i32 = 10;
 const BUTTON: i32 = 26;
 /// Letters that fit in a line, for text that may take several.
 const LETTERS: usize = 44;
+/// Longer texts continue in another column.
+const COLUMN: usize = 34;
+/// The key that hides everything and brings it back.
+const HIDE_KEY: i32 = 1;
 
 const BACK: COLORREF = rgb(0x12, 0x16, 0x1f);
 const BRIGHT: COLORREF = rgb(0xf0, 0xf2, 0xf5);
@@ -77,6 +83,10 @@ struct App {
     font: HFONT,
     dpi: i32,
     timer_ms: u32,
+    /// Another program may already use the key.
+    has_key: bool,
+    /// The program sees the game behind this window.
+    out: bool,
 }
 
 impl App {
@@ -84,8 +94,19 @@ impl App {
         size * self.dpi / 96
     }
 
-    fn height(&self) -> i32 {
-        self.scaled(2 * MARGIN + LINE * self.lines.len() as i32)
+    fn columns(&self) -> usize {
+        self.lines.len().div_ceil(COLUMN).max(1)
+    }
+
+    /// Lines in each column.
+    fn rows(&self) -> usize {
+        self.lines.len().div_ceil(self.columns())
+    }
+
+    fn size(&self) -> (i32, i32) {
+        let width = self.scaled(WIDTH) * self.columns() as i32;
+        let height = self.scaled(2 * MARGIN + LINE * self.rows() as i32);
+        (width, height)
     }
 }
 
@@ -158,6 +179,8 @@ pub fn run() -> Result<()> {
             font,
             dpi,
             timer_ms: 0,
+            has_key: RegisterHotKey(Some(window), HIDE_KEY, MOD_NOREPEAT, VK_F8.0.into()).is_ok(),
+            out: false,
         };
         if let Some([x, y]) = app.engine.settings.place {
             // The monitor may be gone.
@@ -188,7 +211,8 @@ fn tick(window: HWND) {
     // SAFETY: `place` outlives the call.
     let _ = unsafe { GetWindowRect(window, &mut place) };
     let update = with_app(|app| {
-        let changed = app.engine.tick(&place);
+        let covers = !app.out && !app.engine.hidden;
+        let changed = app.engine.tick(covers.then_some(&place));
         let first = app.timer_ms == 0;
         let wanted = if app.engine.live.playing {
             PLAYING_MS
@@ -215,8 +239,13 @@ fn tick(window: HWND) {
 fn refresh(window: HWND) {
     let size = with_app(|app| {
         app.lines = lines(&app.engine);
+        let out = !app.engine.settings.shots;
+        if app.out != out {
+            app.out = keep_out(window, out);
+        }
         app.engine.draw(window);
-        (app.scaled(WIDTH), app.height())
+        app.engine.write_trace();
+        app.size()
     });
     let Some((width, height)) = size else { return };
     // SAFETY: the window belongs to this thread. The app is not borrowed any
@@ -237,6 +266,14 @@ fn advice(engine: &Engine, lines: &mut Lines) {
         Some(comp) => (format!("Plan: {}", comp.name), NORMAL),
         None => ("Wybierz kompozycję: przycisk \u{2261}".to_owned(), GOLDEN),
     });
+    if engine.was_copied() {
+        let text = "Kod skopiowany, wklej go w Team Plannerze";
+        lines.push((text.to_owned(), GREEN));
+    }
+    if let Some((name, reward)) = &view.hand {
+        wrap(lines, &format!("Układ w sklepie: {name}"), GOLDEN);
+        wrap(lines, &format!("Zostaw go do walki. Nagroda: {reward}"), NORMAL);
+    }
     let buys = engine.buys(", ");
     if !buys.is_empty() {
         wrap(lines, &format!("Kup: {buys}"), GREEN);
@@ -248,6 +285,58 @@ fn advice(engine: &Engine, lines: &mut Lines) {
         };
         let text = format!("Poziom {level} wg planu: {price} zł{now}");
         lines.push((text, GREEN));
+    }
+    match &view.money {
+        // New cards would take the hand away.
+        Some(Money::Roll { .. }) if view.hand.is_some() => {}
+        Some(Money::Roll {
+            champion,
+            stars,
+            chance,
+            spend,
+            keep,
+            level,
+        }) => {
+            let name = &engine.names.champions[*champion].name;
+            let stars = "\u{2605}".repeat((*stars).into());
+            let keep = match keep {
+                0 => String::new(),
+                keep => format!(", zostaw {keep}"),
+            };
+            let text = format!("Rolluj za {spend} zł{keep}: {name} {stars} ok. {chance}%");
+            wrap(lines, &text, GREEN);
+            if let Some((price, chance)) = level {
+                let text = format!("Lepiej: poziom za {price} zł, potem roll: {chance}%");
+                wrap(lines, &text, GREEN);
+            }
+        }
+        Some(Money::Save(missing)) => {
+            let text = format!("Oszczędzaj: {missing} zł do pełnych odsetek");
+            lines.push((text, NORMAL));
+        }
+        None => {}
+    }
+    for one in &view.items.builds {
+        let what = if one.ready { "Załóż" } else { "Zbuduj" };
+        let item = engine.names.item(&one.item);
+        let name = &engine.names.champions[one.champion].name;
+        wrap(lines, &format!("{what} {item} ({name})"), BRIGHT);
+    }
+    if !view.items.next.is_empty() {
+        let next = view.items.next.iter().map(|id| engine.names.item(id));
+        let next: Vec<String> = next.collect();
+        wrap(lines, &format!("Szukaj: {}", next.join(", ")), NORMAL);
+    }
+    let fit = |fit: &crate::coach::Fit| {
+        let name = &engine.guide.comps[fit.comp].name;
+        format!("{name} ({} z {})", fit.have, fit.of)
+    };
+    if engine.comp().is_none() && !view.fits.is_empty() {
+        let fits: Vec<String> = view.fits.iter().take(3).map(fit).collect();
+        wrap(lines, &format!("Pasuje: {}", fits.join(", ")), GREEN);
+    }
+    if let Some(other) = &view.plan_b {
+        wrap(lines, &format!("Plan B: {}", fit(other)), NORMAL);
     }
     for one in &view.unlocks {
         let name = &engine.names.champions[one.champion].name;
@@ -321,6 +410,16 @@ fn wrap(lines: &mut Lines, text: &str, color: COLORREF) {
 
 /// The text of the window.
 fn lines(engine: &Engine) -> Lines {
+    if let Some((title, texts)) = engine.page() {
+        let mut lines = vec![(title, BRIGHT)];
+        for text in texts {
+            match text.strip_prefix("# ") {
+                Some(heading) => wrap(&mut lines, heading, GOLDEN),
+                None => wrap(&mut lines, &text, NORMAL),
+            }
+        }
+        return lines;
+    }
     let live = &engine.live;
     let mut lines = Vec::new();
     let mode = live.queue.map(mode).unwrap_or_default();
@@ -399,17 +498,15 @@ unsafe fn paint(window: HWND, app: &App) {
         FillRect(target, &area, back);
         SetBkMode(target, TRANSPARENT);
         let margin = app.scaled(MARGIN);
-        for (row, (text, color)) in app.lines.iter().enumerate() {
+        let (rows, width) = (app.rows(), app.scaled(WIDTH));
+        for (at, (text, color)) in app.lines.iter().enumerate() {
             SetTextColor(target, *color);
-            let close = if row == 0 { app.scaled(2 * BUTTON) } else { 0 };
-            let room = area.right - 2 * margin - close;
-            draw(
-                target,
-                text,
-                margin,
-                margin + app.scaled(LINE) * row as i32,
-                room,
-            );
+            let (column, row) = (at / rows, at % rows);
+            let last = column + 1 == app.columns() && row == 0;
+            let close = if last { app.scaled(2 * BUTTON) } else { 0 };
+            let (x, y) = (width * column as i32, app.scaled(LINE) * row as i32);
+            let room = width - 2 * margin - close;
+            draw(target, text, x + margin, y + margin, room);
         }
         SetTextColor(target, DIM);
         for (place, sign) in ["\u{00d7}", "\u{2261}"].into_iter().enumerate() {
@@ -475,6 +572,13 @@ const PLAN: usize = 2;
 const ADVICE: usize = 3;
 const RIVALS: usize = 4;
 const READINGS: usize = 5;
+const AUGMENTS: usize = 6;
+const SHOTS: usize = 7;
+const HIDE: usize = 8;
+const COPY: usize = 9;
+const COMP_PAGE: usize = 10;
+const HISTORY: usize = 11;
+const SHEETS: usize = 100;
 const COMPS: usize = 1000;
 const CHAMPIONS: usize = 5000;
 
@@ -516,10 +620,21 @@ impl Menu {
     }
 }
 
-fn build_menu(engine: &Engine) -> Result<Menu> {
+fn build_menu(engine: &Engine, has_key: bool) -> Result<Menu> {
     let (menu, comps, champions) = (Menu::new()?, Menu::new()?, Menu::new()?);
+    let pages = Menu::new()?;
     let settings = &engine.settings;
     comps.line(NO_COMP, "Bez kompozycji", settings.comp.is_none());
+    if !engine.view.fits.is_empty() {
+        comps.separator();
+        comps.title("Pasuje teraz");
+        for fit in &engine.view.fits {
+            let comp = &engine.guide.comps[fit.comp];
+            let text = format!("{}  {} ({} z {})", comp.tier, comp.name, fit.have, fit.of);
+            let checked = settings.comp.as_deref() == Some(&comp.key());
+            comps.line(COMPS + fit.comp, &text, checked);
+        }
+    }
     for source in [OWN, ACADEMY] {
         let list = engine.guide.comps.iter().enumerate();
         let mut list = list.filter(|(_, comp)| comp.source == source).peekable();
@@ -551,15 +666,48 @@ fn build_menu(engine: &Engine) -> Result<Menu> {
     }
     menu.inside("Kompozycja", comps);
     menu.inside("Jak odblokować", champions);
+    let open = |page| engine.page == Some(page);
+    if engine.comp().is_some() {
+        pages.line(COMP_PAGE, "Poradnik kompozycji", open(Page::Comp));
+    }
+    pages.line(HISTORY, "Historia meczu", open(Page::History));
+    pages.separator();
+    for (at, sheet) in engine.guide.sheets.iter().enumerate() {
+        pages.line(SHEETS + at, &sheet.title, open(Page::Sheet(at)));
+    }
+    menu.inside("Ściąga", pages);
+    if engine.comp().is_some() {
+        menu.line(COPY, "Skopiuj kod do Team Plannera", false);
+    }
     menu.separator();
     menu.line(PLAN, "Plan na planszy", settings.plan);
     menu.line(ADVICE, "Podpowiedzi", settings.advice);
+    menu.line(AUGMENTS, "Oceny augmentów", settings.augments);
     menu.line(RIVALS, "Rywale i szansa", settings.rivals);
     menu.line(READINGS, "Odczyty (do testów)", settings.readings);
+    menu.separator();
+    if has_key {
+        menu.line(HIDE, "Ukryj wszystko (F8 pokazuje i ukrywa)", false);
+    } else {
+        menu.title("F8 jest zajęte przez inny program");
+    }
+    menu.line(SHOTS, "Widoczne na zrzutach ekranu", settings.shots);
     Ok(menu)
 }
 
-fn choose(engine: &mut Engine, line: usize) {
+fn choose(window: HWND, engine: &mut Engine, line: usize) {
+    let page = match line {
+        COMP_PAGE => Some(Page::Comp),
+        HISTORY => Some(Page::History),
+        SHEETS..COMPS => Some(Page::Sheet(line - SHEETS)),
+        _ => None,
+    };
+    if page.is_some() {
+        // The same line once more closes the page.
+        engine.page = page.filter(|page| engine.page != Some(*page));
+        return;
+    }
+    let before = engine.settings.comp.clone();
     let comp = line
         .checked_sub(COMPS)
         .and_then(|at| engine.guide.comps.get(at));
@@ -572,6 +720,9 @@ fn choose(engine: &mut Engine, line: usize) {
         ADVICE => settings.advice ^= true,
         RIVALS => settings.rivals ^= true,
         READINGS => settings.readings ^= true,
+        AUGMENTS => settings.augments ^= true,
+        SHOTS => settings.shots ^= true,
+        COPY => {}
         CHAMPIONS.. => {
             let Some(id) = champion else { return };
             let known = settings.asked.len();
@@ -582,10 +733,39 @@ fn choose(engine: &mut Engine, line: usize) {
         }
         _ => settings.comp = comp.or(settings.comp.take()),
     });
+    // The game's own planner wants to know a new comp as well.
+    let new = engine.settings.comp != before && engine.comp().is_some();
+    if line == COPY || new {
+        engine.copy_comp(window);
+    }
+}
+
+/// Hides everything, or brings it back.
+fn hide_or_show(window: HWND) {
+    let hidden = with_app(|app| {
+        app.engine.hidden ^= true;
+        app.engine.hidden
+    });
+    let Some(hidden) = hidden else { return };
+    let show = if hidden { SW_HIDE } else { SW_SHOWNOACTIVATE };
+    // SAFETY: the window belongs to this thread and the app is not borrowed.
+    let _ = unsafe { ShowWindow(window, show) };
+    refresh(window);
+}
+
+/// Closes the open page, or the program when there is none.
+fn close(window: HWND) {
+    let page = with_app(|app| app.engine.page.take());
+    if page.flatten().is_some() {
+        refresh(window);
+    } else {
+        // SAFETY: the window belongs to this thread.
+        let _ = unsafe { DestroyWindow(window) };
+    }
 }
 
 fn open_menu(window: HWND) {
-    let Some(Ok(menu)) = with_app(|app| build_menu(&app.engine)) else {
+    let Some(Ok(menu)) = with_app(|app| build_menu(&app.engine, app.has_key)) else {
         return;
     };
     let mut point = POINT::default();
@@ -605,8 +785,10 @@ fn open_menu(window: HWND) {
         }
         line.0 as usize
     };
-    if line > 0 {
-        with_app(|app| choose(&mut app.engine, line));
+    if line == HIDE {
+        hide_or_show(window);
+    } else if line > 0 {
+        with_app(|app| choose(window, &mut app.engine, line));
         refresh(window);
     }
 }
@@ -635,12 +817,12 @@ unsafe extern "system" fn procedure(
             return LRESULT(hit as isize);
         }
         WM_LBUTTONUP => match button(window, lparam, false) {
-            // SAFETY: the window belongs to this thread.
-            Some(Button::Close) => _ = unsafe { DestroyWindow(window) },
+            Some(Button::Close) => close(window),
             Some(Button::Menu) => open_menu(window),
             None => {}
         },
         WM_NCRBUTTONUP | WM_RBUTTONUP => open_menu(window),
+        WM_HOTKEY => hide_or_show(window),
         WM_EXITSIZEMOVE => {
             let mut area = RECT::default();
             // SAFETY: `area` outlives the call.

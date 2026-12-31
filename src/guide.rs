@@ -28,7 +28,29 @@ pub struct Spot {
     pub items: Vec<String>,
 }
 
+/// A champion with items, wherever it stands.
 #[derive(Clone, Debug, PartialEq)]
+pub struct Kit {
+    /// Place in `Names`.
+    pub champion: usize,
+    /// Ids.
+    pub items: Vec<String>,
+}
+
+impl Kit {
+    fn parse(data: &Value, names: &Names) -> Option<Self> {
+        Some(Self {
+            champion: names.by_id(data["id"].as_str()?)?,
+            items: texts(&data["items"]),
+        })
+    }
+
+    fn save(&self, names: &Names) -> Value {
+        json!({ "id": names.champions[self.champion].id, "items": self.items })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comp {
     pub name: String,
     /// A letter, or empty for situational comps.
@@ -37,6 +59,18 @@ pub struct Comp {
     /// Key of the levelling plan.
     pub tempo: Option<String>,
     pub board: Vec<Spot>,
+    /// The champion that everything is built around.
+    pub carry: Option<usize>,
+    /// Who holds out until the comp is ready.
+    pub early: Vec<Kit>,
+    /// Other items that work.
+    pub other: Vec<Kit>,
+    /// Items to take first, by id.
+    pub carousel: Vec<String>,
+    /// Ids: the ones to hope for, and others that fit.
+    pub augments: Vec<String>,
+    pub good_augments: Vec<String>,
+    pub tips: Vec<String>,
 }
 
 pub const OWN: &str = "BunnyMuffins";
@@ -66,7 +100,18 @@ impl Comp {
                 })
             })
             .collect();
+        let kits = |key: &str| {
+            let list = data[key].as_array().into_iter().flatten();
+            list.filter_map(|kit| Kit::parse(kit, names)).collect()
+        };
         (!board.is_empty()).then_some(Self {
+            carry: data["carry"].as_str().and_then(|id| names.by_id(id)),
+            early: kits("early"),
+            other: kits("other"),
+            carousel: texts(&data["carousel"]),
+            augments: texts(&data["augments"]),
+            good_augments: texts(&data["good_augments"]),
+            tips: texts(&data["tips"]),
             name: data["name"].as_str()?.to_owned(),
             tier: data["tier"].as_str().unwrap_or_default().to_owned(),
             source,
@@ -85,13 +130,27 @@ impl Comp {
                 "items": spot.items,
             })
         };
+        let kits = |kits: &[Kit]| -> Value { kits.iter().map(|kit| kit.save(names)).collect() };
         json!({
+            "carry": self.carry.map(|at| &names.champions[at].id),
+            "early": kits(&self.early),
+            "other": kits(&self.other),
+            "carousel": self.carousel,
+            "augments": self.augments,
+            "good_augments": self.good_augments,
+            "tips": self.tips,
             "name": self.name,
             "tier": self.tier,
             "tempo": self.tempo,
             "board": self.board.iter().map(spot).collect::<Vec<_>>(),
         })
     }
+}
+
+/// A page to look something up. Lines that start with "# " are headings.
+pub struct Sheet {
+    pub title: String,
+    pub lines: Vec<String>,
 }
 
 pub struct Guide {
@@ -101,6 +160,11 @@ pub struct Guide {
     pub comps: Vec<Comp>,
     /// Copies of each champion that all players share, by cost.
     copies: Vec<u32>,
+    /// How often a card has each price, by the player's level.
+    odds: Vec<Vec<f32>>,
+    pub sheets: Vec<Sheet>,
+    /// What to do on each levelling plan, in words.
+    hints: BTreeMap<String, Vec<String>>,
     /// From which round on which level.
     tempo: BTreeMap<String, Vec<(Round, u8)>>,
 }
@@ -114,6 +178,15 @@ impl Guide {
             Some((round, step[1].as_u64()? as u8))
         };
         let copies = data["copies"].as_array().into_iter().flatten();
+        let odds = data["odds"].as_array().into_iter().flatten();
+        let shares = |level: &Value| {
+            let shares = level.as_array().into_iter().flatten();
+            shares
+                .filter_map(|share| Some(share.as_f64()? as f32))
+                .collect()
+        };
+        let sheets = data["sheets"].as_array().into_iter().flatten();
+        let hints = data["plans"].as_object().into_iter().flatten();
         Self {
             set: data["set"].as_u64().unwrap_or_default(),
             version: data["version"].as_str().unwrap_or_default().to_owned(),
@@ -121,6 +194,16 @@ impl Guide {
             copies: copies
                 .filter_map(|count| Some(count.as_u64()? as u32))
                 .collect(),
+            odds: odds.map(shares).collect(),
+            sheets: sheets
+                .filter_map(|sheet| {
+                    Some(Sheet {
+                        title: sheet["title"].as_str()?.to_owned(),
+                        lines: texts(&sheet["lines"]),
+                    })
+                })
+                .collect(),
+            hints: hints.map(|(key, lines)| (key.clone(), texts(lines))).collect(),
             tempo: plans
                 .map(|(key, steps)| {
                     let steps = steps.as_array().into_iter().flatten();
@@ -135,6 +218,17 @@ impl Guide {
         let at = usize::from(cost.max(1)) - 1;
         let last = self.copies.last().copied().unwrap_or(9);
         self.copies.get(at).copied().unwrap_or(last)
+    }
+
+    /// How often a card in the shop has this price.
+    pub fn odds(&self, level: u8, cost: u8) -> Option<f32> {
+        let level = self.odds.get(usize::from(level).checked_sub(1)?)?;
+        level.get(usize::from(cost).checked_sub(1)?).copied()
+    }
+
+    pub fn hints(&self, comp: &Comp) -> &[String] {
+        let hints = comp.tempo.as_ref().and_then(|key| self.hints.get(key));
+        hints.map_or(&[], |hints| hints)
     }
 
     pub fn find(&self, key: &str) -> Option<usize> {
@@ -212,7 +306,36 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
                     })
                 })
                 .collect();
+            let ids = |key: &str| -> Vec<String> {
+                let list = guide[key].as_array().into_iter().flatten();
+                list.filter(|one| one["disabled"] != true)
+                    .filter_map(|one| Some(one["apiName"].as_str()?.to_owned()))
+                    .collect()
+            };
+            let kits = |key: &str| {
+                let list = guide[key].as_array().into_iter().flatten();
+                let kit = |unit: &Value| {
+                    Some(Kit {
+                        champion: names.by_id(unit["apiName"].as_str()?)?,
+                        items: texts(&unit["items"]),
+                    })
+                };
+                list.filter_map(kit).collect()
+            };
+            let tips = guide["tips"].as_array().into_iter().flatten();
+            let tips = tips.filter_map(|tip| {
+                let stage = tip["stage"].as_str()?.replace("Stage", "Etap");
+                Some(format!("{stage}: {}", tip["tip"].as_str()?.trim()))
+            });
+            let carry = guide["mainChampion"]["apiName"].as_str();
             (!board.is_empty()).then_some(Comp {
+                carry: carry.and_then(|id| names.by_id(id)),
+                early: kits("earlyComp"),
+                other: kits("altBuilds"),
+                carousel: ids("carousel"),
+                augments: ids("augments"),
+                good_augments: ids("overlayAugments"),
+                tips: tips.collect(),
                 name: guide["title"].as_str()?.to_owned(),
                 tier: guide["tier"].as_str().unwrap_or_default().to_owned(),
                 source: ACADEMY,
@@ -253,6 +376,13 @@ mod tests {
         assert_eq!(guide.comps.len(), 5);
         assert!(guide.comps.iter().all(|comp| comp.board.len() >= 8));
         assert!(guide.comps.iter().all(|comp| comp.tempo.is_some()));
+        assert!(guide.comps.iter().all(|comp| comp.carry.is_some()));
+        assert!(guide.comps.iter().all(|comp| !comp.tips.is_empty()));
+        assert!(guide.comps.iter().all(|comp| !guide.hints(comp).is_empty()));
+        assert_eq!((guide.odds(8, 4), guide.odds(3, 5)), (Some(0.3), Some(0.0)));
+        assert_eq!((guide.odds(0, 1), guide.odds(12, 1), guide.odds(8, 6)), (None, None, None));
+        assert_eq!(guide.sheets.len(), 10);
+        assert!(guide.sheets.iter().all(|sheet| sheet.lines.len() > 3));
         assert_eq!(
             (guide.copies(1), guide.copies(5), guide.copies(7)),
             (30, 9, 9)
@@ -295,7 +425,13 @@ mod tests {
                 { "apiName": "DA_Leona19", "boardIndex": 27, "items": [], "stars": 2 },
                 { "apiName": "DA_Ekko19", "boardIndex": 27, "items": [] },
                 { "apiName": "TFT19_InfernalIdol", "boardIndex": 3 }
-            ] },
+            ],
+              "mainChampion": { "apiName": "DA_Qiyana19", "cost": 2 },
+              "earlyComp": [{ "apiName": "DA_Ekko19", "items": ["DA_HandOfJustice"], "stars": 2 }],
+              "carousel": [{ "apiName": "DA_Component_BFSword" }],
+              "augments": [{ "apiName": "DA_SoloPlate", "disabled": false }, { "apiName": "DA_Old", "disabled": true }],
+              "overlayAugments": [{ "apiName": "DA_TradeSector" }],
+              "tips": [{ "stage": "Stage 2", "tip": "Win " }] },
             { "title": "Best", "set": 19, "tier": "S", "isPublic": true, "finalComp": [
                 { "apiName": "DA_Ekko19", "boardIndex": 8 }
             ] },
@@ -314,6 +450,15 @@ mod tests {
         assert_eq!(test.board.len(), 2);
         assert_eq!((test.board[1].row, test.board[1].col), (3, 6));
         assert_eq!((test.board[0].stars, test.board[1].stars), (Some(3), None));
+        assert_eq!(test.carry, names.by_id("DA_Qiyana19"));
+        assert_eq!(test.early[0].items, ["DA_HandOfJustice"]);
+        assert_eq!(test.carousel, ["DA_Component_BFSword"]);
+        assert_eq!(test.augments, ["DA_SoloPlate"]);
+        assert_eq!(test.good_augments, ["DA_TradeSector"]);
+        assert_eq!(test.tips, ["Etap 2: Win"]);
+        assert_eq!(comps[0].carry, None);
+        let saved = save_comps(&comps, &names);
+        assert_eq!(parse_comps(&saved, ACADEMY, &names), comps);
         assert!(academy(&json!({}), 19, &names).is_empty());
     }
 }

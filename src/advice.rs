@@ -8,7 +8,7 @@ use crate::{
     client::Unit,
     guide::Comp,
     names::{Names, Needs},
-    screen::{Card, Shop},
+    screen::{Card, Round, Shop},
 };
 
 /// Champions named as a way to an unlock. More would not fit in a line.
@@ -108,6 +108,7 @@ pub struct Facts<'a> {
     pub comp: Option<&'a Comp>,
     pub level: Option<u8>,
     pub gold: Option<u32>,
+    pub round: Option<Round>,
 }
 
 /// Why a champion is worth buying, the best reason first.
@@ -119,6 +120,8 @@ pub enum Why {
     Unlock(usize),
     /// Missing in the plan.
     New,
+    /// Holds out until the plan is ready.
+    Start,
     /// One more copy for the plan.
     Copy,
     /// Two stars for a champion outside of the plan.
@@ -186,6 +189,11 @@ impl Facts<'_> {
                     None => Why::Copy,
                 });
             }
+        }
+        let early = self.round.is_some_and(|round| round.stage <= 2);
+        let starts = |comp: &Comp| comp.early.iter().any(|kit| kit.champion == champion);
+        if early && held == 0 && self.comp.is_some_and(starts) {
+            return Some(Why::Start);
         }
         let helped = unlocks.iter().find(|one| one.ways.contains(&champion));
         if let Some(one) = helped.filter(|_| held == 0) {
@@ -361,7 +369,7 @@ pub struct Unlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::guide::{Guide, Spot};
+    use crate::guide::{Guide, Kit, Spot};
 
     struct Game {
         names: Names,
@@ -371,6 +379,7 @@ mod tests {
         comp: Option<Comp>,
         level: Option<u8>,
         gold: Option<u32>,
+        round: Option<Round>,
     }
 
     impl Game {
@@ -383,6 +392,7 @@ mod tests {
                 comp: None,
                 level: Some(7),
                 gold: Some(50),
+                round: Some(Round { stage: 3, round: 2 }),
             }
         }
 
@@ -421,6 +431,7 @@ mod tests {
                 comp: self.comp.as_ref(),
                 level: self.level,
                 gold: self.gold,
+                round: self.round,
             }
         }
 
@@ -445,10 +456,8 @@ mod tests {
             });
             self.comp = Some(Comp {
                 name: "Test".into(),
-                tier: "S".into(),
-                source: "Test",
-                tempo: None,
                 board: board.collect(),
+                ..Comp::default()
             });
         }
     }
@@ -523,6 +532,23 @@ mod tests {
         assert_eq!(game.buys(), [(1, Why::New), (2, Why::Copy)]);
         game.hold("Jhin", 8);
         assert_eq!(game.buys()[0], (2, Why::Stars(3)));
+    }
+
+    #[test]
+    fn the_early_board_counts_in_the_first_two_stages() {
+        let mut game = Game::new();
+        game.plan(&[("Ahri", None)]);
+        let early = vec![Kit {
+            champion: game.at("Elise"),
+            items: Vec::new(),
+        }];
+        game.comp.as_mut().unwrap().early = early;
+        game.shop = game.cards(["Elise", "Jhin", "", "", ""]);
+        assert!(game.buys().is_empty());
+        game.round = Some(Round { stage: 2, round: 5 });
+        assert_eq!(game.buys(), [(0, Why::Start)]);
+        game.hold("Elise", 1);
+        assert!(game.buys().is_empty());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! expensive step, runs only after a change. Never touches the game process.
 
 use std::{
+    collections::BTreeMap,
     ffi::c_void,
     time::{Duration, Instant},
 };
@@ -17,12 +18,15 @@ use windows::{
         },
         UI::WindowsAndMessaging::{
             FindWindowExW, FindWindowW, GetClientRect, GetForegroundWindow, GetWindowTextW,
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
         },
     },
     core::{HSTRING, PCWSTR, w},
 };
 
 use crate::{
+    augments::{Augments, Cards},
+    bench::Bench,
     names::Names,
     ocr::{Line, Ocr, Word},
 };
@@ -47,6 +51,10 @@ const GOLD: Part = part(0.478, 0.812, 0.05, 0.036);
 const SHOP: Part = part(0.24, 0.90, 0.54, 0.10);
 /// Only the names, enough to notice a change.
 const SHOP_NAMES: Part = part(0.24, 0.955, 0.54, 0.04);
+/// The cards of an augment choice.
+const OFFER: Part = part(0.18, 0.25, 0.64, 0.50);
+/// The row of items at the left edge.
+const ITEMS: Part = part(0.0, 0.15, 0.05, 0.65);
 const WHOLE: Part = part(0.0, 0.0, 1.0, 1.0);
 /// Tightly around the digits, as a part of `ROUND`.
 const ROUND_DIGITS: Part = part(0.1, 0.11, 0.8, 0.83);
@@ -54,6 +62,10 @@ const ROUND_DIGITS: Part = part(0.1, 0.11, 0.8, 0.83);
 const ROUND_SIDE: u32 = 77;
 const LEVEL_SIDE: u32 = 192;
 const GOLD_SIDE: u32 = 96;
+const OFFER_SIDE: u32 = 2460;
+const ITEMS_SIDE: u32 = 750;
+/// Items are looked at only every third time.
+const ITEMS_EVERY: u32 = 3;
 /// Empty space around the text. OCR misses text at the very edge.
 const PADDING: u32 = 30;
 /// Cards of the shop: where the first one starts and how wide each of them is,
@@ -120,6 +132,10 @@ pub enum Seen {
     Level(Option<(u8, Option<u32>)>),
     Gold(Option<u32>),
     Shop(Shop),
+    /// None when the choice is over.
+    Offer(Option<Cards>),
+    /// How many there are of each item on the bench.
+    Items(BTreeMap<String, u8>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -196,6 +212,14 @@ fn place(area: &RECT, part: Part) -> RECT {
     }
 }
 
+/// Takes a window out of every picture of the screen, so that the program sees
+/// the game behind it. Works from Windows 10 2004 on. Tells whether it is out.
+pub fn keep_out(window: HWND, out: bool) -> bool {
+    let affinity = if out { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    // SAFETY: a plain call for a window of this thread.
+    unsafe { SetWindowDisplayAffinity(window, affinity) }.is_ok() && out
+}
+
 fn overlap(a: &RECT, b: &RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
@@ -265,6 +289,15 @@ struct Watches {
     level: Watch,
     gold: Watch,
     shop: Watch,
+    offer: Watch,
+    items: Watch,
+}
+
+/// What to look for besides the round, the level, the gold and the shop.
+pub struct Extras<'a> {
+    /// Only while there may be a choice of augments.
+    pub offer: Option<&'a Augments>,
+    pub bench: Option<&'a mut Bench>,
 }
 
 pub struct Eyes {
@@ -273,6 +306,9 @@ pub struct Eyes {
     /// A round that does not fit, until it is seen a second time.
     odd_round: Option<Round>,
     round: Option<Round>,
+    /// Where the names of the augments are. Everything else on the cards moves.
+    names_of_offer: Option<Part>,
+    looks: u32,
     /// Text recognitions so far, for the report.
     pub reads: u32,
 }
@@ -284,6 +320,8 @@ impl Eyes {
             watches: Watches::default(),
             odd_round: None,
             round: None,
+            names_of_offer: None,
+            looks: 0,
             reads: 0,
         })
     }
@@ -291,21 +329,24 @@ impl Eyes {
     pub fn forget(&mut self) {
         self.watches = Watches::default();
         (self.round, self.odd_round) = (None, None);
+        self.names_of_offer = None;
     }
 
-    /// One look at the game. `own` is the overlay's window, which may cover a part.
+    /// One look at the game. `own` is the overlay's window when it is in the
+    /// picture and may cover a part.
     pub fn look(
         &mut self,
         game: HWND,
-        own: &RECT,
+        own: Option<&RECT>,
         names: &Names,
+        extras: Extras,
         now: Instant,
     ) -> Result<Vec<Seen>, String> {
         if !in_front(game) {
             return Ok(Vec::new());
         }
         let area = area(game).ok_or("the game window is gone")?;
-        let free = |part: Part| !overlap(&place(&area, part), own);
+        let free = |part: Part| own.is_none_or(|own| !overlap(&place(&area, part), own));
         let looks = |part: Part, cell: u32| -> Result<Vec<u8>, String> {
             Ok(capture(&place(&area, part), 1, u32::MAX)?.look(cell))
         };
@@ -351,7 +392,49 @@ impl Eyes {
             watches.shop.done(whole);
             seen.push(Seen::Shop(shop));
         }
+        if let Some(augments) = extras.offer {
+            let part = self.names_of_offer.unwrap_or(OFFER);
+            if free(part) && watches.offer.is_due(looks(part, 8)?, now) {
+                self.reads += 1;
+                let image = capture(&place(&area, part), 2, OFFER_SIDE.min(self.ocr.max_side))?;
+                let found = augments.find(&self.ocr.read(&image)?);
+                let count = found.cards.iter().flatten().count();
+                watches.offer.done(count == found.cards.len());
+                if count > 1 {
+                    if self.names_of_offer.is_none() {
+                        self.names_of_offer = Some(around(OFFER, found.top, found.bottom));
+                    }
+                    seen.push(Seen::Offer(Some(found.cards)));
+                } else if watches.offer.is_lost() && self.names_of_offer.take().is_some() {
+                    seen.push(Seen::Offer(None));
+                }
+            }
+        } else if self.names_of_offer.take().is_some() {
+            watches.offer = Watch::default();
+        }
+        self.looks = self.looks.wrapping_add(1);
+        if let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
+            && self.looks % ITEMS_EVERY == 0
+            && free(ITEMS)
+            && watches.items.is_due(looks(ITEMS, 8)?, now)
+        {
+            let image = capture(&place(&area, ITEMS), 1, ITEMS_SIDE)?;
+            watches.items.done(true);
+            seen.push(Seen::Items(bench.count(&image)));
+        }
         Ok(seen)
+    }
+}
+
+/// The rows from `top` to `bottom` of a part, with room for one more line above
+/// and below. The next name may need two.
+fn around(whole: Part, top: f32, bottom: f32) -> Part {
+    const LINE: f32 = 0.08;
+    let (top, bottom) = ((top - LINE).max(0.0), (bottom + LINE).min(1.0));
+    Part {
+        y: whole.y + top * whole.h,
+        h: (bottom - top) * whole.h,
+        ..whole
     }
 }
 
@@ -978,6 +1061,7 @@ mod tests {
             let word = |(text, left): &(&str, f32)| Word {
                 text: (*text).to_owned(),
                 left: *left,
+                ..Word::default()
             };
             words.iter().map(word).collect()
         };
@@ -1069,6 +1153,15 @@ mod tests {
         assert_eq!(short_name("ViViVi", &names), None);
         assert_eq!(short_name("Qq", &names), None);
         assert_eq!(short_name("", &names), None);
+    }
+
+    #[test]
+    fn the_names_of_an_offer_have_room_around_them() {
+        let names = around(OFFER, 0.4, 0.5);
+        assert!((names.y - 0.41).abs() < 0.001 && (names.h - 0.13).abs() < 0.001);
+        assert_eq!((names.x, names.w), (OFFER.x, OFFER.w));
+        let all = around(OFFER, 0.0, 1.0);
+        assert_eq!((all.y, all.h), (OFFER.y, OFFER.h));
     }
 
     #[test]

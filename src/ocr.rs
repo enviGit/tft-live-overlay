@@ -10,11 +10,14 @@ use windows::{
 
 use crate::screen::Image;
 
-#[derive(Clone)]
+/// Places are fractions of the picture's size.
+#[derive(Clone, Default)]
 pub struct Word {
     pub text: String,
-    /// Left edge as a fraction of the image width.
     pub left: f32,
+    pub middle: f32,
+    pub top: f32,
+    pub bottom: f32,
 }
 
 pub type Line = Vec<Word>;
@@ -55,9 +58,14 @@ impl Ocr {
         for line in result.Lines()? {
             let mut words = Vec::new();
             for word in line.Words()? {
+                let place = word.BoundingRect()?;
+                let (width, height) = (image.width as f32, image.height as f32);
                 words.push(Word {
                     text: word.Text()?.to_string_lossy(),
-                    left: word.BoundingRect()?.X / image.width as f32,
+                    left: place.X / width,
+                    middle: (place.X + place.Width / 2.0) / width,
+                    top: place.Y / height,
+                    bottom: (place.Y + place.Height) / height,
                 });
             }
             lines.push(words);

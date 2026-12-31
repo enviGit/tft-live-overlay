@@ -23,8 +23,13 @@ pub struct Settings {
     pub advice: bool,
     /// The other players and the chance to win.
     pub rivals: bool,
+    /// Grades of the augments on offer.
+    pub augments: bool,
     /// Everything that was read, for tests.
     pub readings: bool,
+    /// The overlay shows up on screenshots. It then hides from itself what is
+    /// behind the window.
+    pub shots: bool,
     /// Where the window was dragged to.
     pub place: Option<[i32; 2]>,
 }
@@ -37,7 +42,9 @@ impl Default for Settings {
             plan: true,
             advice: true,
             rivals: true,
+            augments: true,
             readings: false,
+            shots: false,
             place: None,
         }
     }
@@ -62,7 +69,9 @@ impl Settings {
             plan: switch("plan", default.plan),
             advice: switch("advice", default.advice),
             rivals: switch("rivals", default.rivals),
+            augments: switch("augments", default.augments),
             readings: switch("readings", default.readings),
+            shots: switch("shots", default.shots),
             place: place(0).zip(place(1)).map(<[i32; 2]>::from),
         }
     }
@@ -74,7 +83,9 @@ impl Settings {
             "plan": self.plan,
             "advice": self.advice,
             "rivals": self.rivals,
+            "augments": self.augments,
             "readings": self.readings,
+            "shots": self.shots,
             "place": self.place,
         })
     }
@@ -96,6 +107,7 @@ mod tests {
             comp: Some("BunnyMuffins/Test".into()),
             asked: vec!["DA_Pyke19".into()],
             rivals: false,
+            shots: true,
             place: Some([-1200, 40]),
             ..Settings::default()
         };

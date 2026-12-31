@@ -19,14 +19,18 @@ use windows::Win32::{
 
 use crate::{
     advice::{Buy, Facts, Hand, Unlock, Why},
+    augments::{Augments, Cards},
+    bench::Bench,
     client::{self, Log, Own, Phase, Player, Stats},
+    coach::{self, Fate, Fit, Held, Items, Money},
     guide::{Comp, Guide},
-    marks::{Marks, Placed, State, Tag, add_icons},
+    marks::{Drawing, Marks, Placed, State, Tag, add_icons},
     names::Names,
+    planner,
     rivals::{self, Partner, Rival, Taken},
-    screen::{self, Card, Eyes, Round, Seen, Shop},
+    screen::{self, Card, Extras, Eyes, Round, Seen, Shop},
     settings::{Settings, beside},
-    web::{News, Web},
+    web::{ICON, News, Web},
 };
 
 /// Between two looks while a match runs, and while there is nothing to see.
@@ -52,6 +56,10 @@ pub struct Live {
     pub xp: Option<u32>,
     pub gold: Option<u32>,
     pub shop: Shop,
+    /// The augments to choose from right now.
+    pub offer: Option<Cards>,
+    /// Items on the bench, once they were read.
+    pub items: Option<Held>,
     pub own: Option<Own>,
     /// When the client wrote `own`.
     pub written: Option<SystemTime>,
@@ -69,9 +77,48 @@ pub struct View {
     pub chance: Option<(u8, u8, u8)>,
     pub rivals: Vec<Rival>,
     pub taken: Vec<Taken>,
+    /// Slot of the best augment on offer.
+    pub best: Option<usize>,
+    pub items: Items,
+    pub money: Option<Money>,
+    /// Comps that fit, the best first.
+    pub fits: Vec<Fit>,
+    /// One that is clearly closer than the chosen comp.
+    pub plan_b: Option<Fit>,
+    /// Name and reward of the hand that Twisted Fate would get.
+    pub hand: Option<(String, String)>,
+}
+
+/// A round as it was when the next one came.
+struct Past {
+    round: Round,
+    level: Option<u8>,
+    gold: Option<u32>,
+    hp: Option<i64>,
+    chance: Option<u8>,
+}
+
+/// A page that takes the place of the usual text.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Page {
+    /// The guide of the chosen comp.
+    Comp,
+    History,
+    /// Place in the sheets of the guide.
+    Sheet(usize),
 }
 
 const DOUBLE_UP: u64 = 1160;
+const TOCKERS: u64 = 1220;
+/// The choice of an augment opens within this time after the round starts.
+const OFFER_COMES: Duration = Duration::from_secs(20);
+const OFFER_ROUNDS: [Round; 3] = [
+    Round { stage: 2, round: 1 },
+    Round { stage: 3, round: 2 },
+    Round { stage: 4, round: 2 },
+];
+/// How long to say that something was copied.
+const COPIED_SHOWS: Duration = Duration::from_secs(12);
 
 /// Processor time and wall time spent since the start.
 #[derive(Clone, Copy)]
@@ -118,6 +165,18 @@ pub struct Engine {
     pub guide: Guide,
     pub settings: Settings,
     pub marks: Marks,
+    pub augments: Augments,
+    pub page: Option<Page>,
+    /// The player put everything away with a key.
+    pub hidden: bool,
+    bench: Bench,
+    fate: Fate,
+    history: Vec<Past>,
+    round_since: Instant,
+    /// The choice of this round was seen, and it is over.
+    offer_over: bool,
+    copied: Option<Instant>,
+    was_choosing: bool,
     /// Place of the chosen comp in the guide.
     chosen: Option<usize>,
     hand: Hand,
@@ -152,6 +211,9 @@ impl Engine {
         let (names, web) = (Names::embedded(), Web::new());
         let mut guide = Guide::embedded(&names);
         guide.set_academy(web.comps(guide.set));
+        let mut augments = Augments::embedded();
+        augments.set_scores(&web.augments(guide.set));
+        let fate = Fate::embedded(&names);
         let mut engine = Self {
             live: Live::default(),
             view: View::default(),
@@ -159,6 +221,16 @@ impl Engine {
             guide,
             settings: Settings::load(),
             marks: Marks::default(),
+            augments,
+            page: None,
+            hidden: false,
+            bench: Bench::default(),
+            fate,
+            history: Vec::new(),
+            round_since: now.at,
+            offer_over: false,
+            copied: None,
+            was_choosing: false,
             chosen: None,
             hand: Hand::default(),
             others: Vec::new(),
@@ -179,6 +251,13 @@ impl Engine {
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
         };
         engine.find_comp();
+        // Everything that can lie on the bench and be built into something.
+        let recipes = &engine.names.recipes;
+        let mut items: Vec<&String> = recipes.values().flatten().chain(recipes.keys()).collect();
+        items.sort();
+        items.dedup();
+        let items = items.into_iter().map(|id| ("tft-item", id.clone()));
+        engine.web.icons(&engine.guide.version, items.collect());
         engine
     }
 
@@ -214,9 +293,9 @@ impl Engine {
         self.settings.save();
         if self.settings.comp != before.comp {
             self.find_comp();
+            self.page = self.page.filter(|page| *page != Page::Comp);
         }
         self.think();
-        self.write_trace();
     }
 
     /// Whether something came from the network or the disk.
@@ -225,7 +304,14 @@ impl Engine {
         while let Some(news) = self.web.news() {
             any = true;
             match news {
+                News::Augments(scores) => self.augments.set_scores(&scores),
                 News::Icons(icons) => {
+                    for (id, pixels) in &icons {
+                        let part = id.starts_with("DA_Component_");
+                        if part || self.names.recipes.contains_key(id) {
+                            self.bench.learn(id, ICON, pixels);
+                        }
+                    }
                     add_icons(icons);
                     self.marks.repaint();
                 }
@@ -258,6 +344,7 @@ impl Engine {
                 comp,
                 level: live.level,
                 gold: live.gold,
+                round: live.round,
             };
             let asked = self.settings.asked.iter();
             let asked: Vec<usize> = asked.filter_map(|id| self.names.by_id(id)).collect();
@@ -267,6 +354,32 @@ impl Engine {
                 let needed = &self.names.xp;
                 view.level = self.guide.level_up(comp, round, level, live.xp, needed);
             }
+            let facts = coach::Facts {
+                names: &self.names,
+                guide: &self.guide,
+                hand: &self.hand,
+                units,
+                others: &self.others,
+                shop: &live.shop,
+                items: live.items.as_ref(),
+                level: live.level,
+                xp: live.xp,
+                gold: live.gold,
+            };
+            view.items = facts.items(comp);
+            // Saving for a level and rolling exclude each other.
+            view.money = comp
+                .filter(|_| view.level.is_none())
+                .and_then(|comp| facts.money(comp));
+            view.fits = facts.fits();
+            view.plan_b = self
+                .chosen
+                .and_then(|chosen| facts.plan_b(chosen, &view.fits));
+            let hand = self.fate.hand(&live.shop, &self.hand, &self.names);
+            view.hand = hand.cloned();
+        }
+        if let Some(cards) = &live.offer {
+            view.best = self.augments.best(cards, comp);
         }
         if live.playing && self.settings.rivals && !units.is_empty() {
             view.rivals = rivals::compare(units, &self.others, comp, &self.names);
@@ -282,12 +395,13 @@ impl Engine {
     pub fn draw(&mut self, own_window: HWND) {
         let live = &self.live;
         let area = screen::game_window().and_then(screen::area);
-        let Some(area) = area.filter(|_| live.playing && live.in_front) else {
+        let shown = live.playing && live.in_front && !self.hidden;
+        let Some(area) = area.filter(|_| shown) else {
             self.marks.hide();
             return;
         };
         // The board belongs to the fight while one is on.
-        let planning = live.phase != Some(Phase::Combat);
+        let planning = live.phase != Some(Phase::Combat) && !self.choosing();
         let units = if planning && self.settings.plan {
             self.placed()
         } else {
@@ -299,7 +413,46 @@ impl Engine {
             strong: buy.affordable && buy.why < Why::Copy,
         });
         let tags = buy.collect();
-        self.marks.show(own_window, area, units, tags);
+        let offer = live.offer.iter().flatten().enumerate();
+        let grades = offer.filter_map(|(slot, card)| {
+            let grade = self.augments.grade((*card)?)?;
+            let strong = self.view.best == Some(slot);
+            let text = if strong {
+                format!("{grade}  najlepszy")
+            } else {
+                grade.to_owned()
+            };
+            Some(Tag { slot, text, strong })
+        });
+        let drawing = Drawing {
+            units,
+            tags,
+            grades: grades.collect(),
+        };
+        self.marks.out = !self.settings.shots;
+        self.marks.show(own_window, area, drawing);
+    }
+
+    /// The cards of a choice lie where the board is, or are about to.
+    fn choosing(&self) -> bool {
+        let round = self.live.round;
+        let soon = round.is_some_and(|round| OFFER_ROUNDS.contains(&round))
+            && !self.offer_over
+            && self.round_since.elapsed() < OFFER_COMES;
+        self.live.offer.is_some() || (self.settings.augments && soon)
+    }
+
+    /// Whether to look for a choice of augments. In Tocker's Trials the rounds
+    /// that have one are not known, so every round is checked.
+    fn expects_offer(&self) -> bool {
+        let live = &self.live;
+        let Some(round) = live.round else {
+            return false;
+        };
+        let known = OFFER_ROUNDS.contains(&round) || live.queue == Some(TOCKERS);
+        self.settings.augments
+            && live.phase != Some(Phase::Combat)
+            && (live.offer.is_some() || known && self.round_since.elapsed() < OFFER_COMES)
     }
 
     fn placed(&self) -> Vec<Placed> {
@@ -334,13 +487,115 @@ impl Engine {
             Why::Stars(stars) => "\u{2605}".repeat(stars.into()),
             Why::Unlock(champion) => format!("odblokuj {}", self.names.champions[champion].name),
             Why::New => "do planu".into(),
+            Why::Start => "na start".into(),
             Why::Copy => "kopia".into(),
             Why::Pair => "para \u{2605}\u{2605}".into(),
         }
     }
 
-    /// Looks at all sources once. Returns whether something on show changed.
-    pub fn tick(&mut self, own_window: &RECT) -> bool {
+    /// Puts the chosen comp into the clipboard for the game's Team Planner.
+    pub fn copy_comp(&mut self, window: HWND) {
+        let comp = self.comp();
+        let code = comp.and_then(|comp| planner::code(comp, self.guide.set, &self.names));
+        let copied = code.is_some_and(|code| planner::copy(window, &code));
+        self.copied = copied.then(Instant::now);
+    }
+
+    pub fn was_copied(&self) -> bool {
+        let copied = self.copied;
+        copied.is_some_and(|at| at.elapsed() < COPIED_SHOWS)
+    }
+
+    /// Title and lines of the open page. "# " starts a heading.
+    pub fn page(&self) -> Option<(String, Vec<String>)> {
+        match self.page? {
+            Page::Comp => self.comp_page(),
+            Page::History => {
+                let known = |value: Option<String>| value.unwrap_or_else(|| "?".into());
+                let mut lines: Vec<String> = self
+                    .history
+                    .iter()
+                    .map(|past| {
+                        let mut line = format!(
+                            "{}: poziom {}, {} zł, HP {}",
+                            past.round,
+                            known(past.level.map(|level| level.to_string())),
+                            known(past.gold.map(|gold| gold.to_string())),
+                            known(past.hp.map(|hp| hp.to_string())),
+                        );
+                        if let Some(chance) = past.chance {
+                            line += &format!(", szansa {chance}%");
+                        }
+                        line
+                    })
+                    .collect();
+                if lines.is_empty() {
+                    lines.push("Jeszcze nic: wpis dochodzi po każdej rundzie.".into());
+                }
+                Some(("Historia meczu".into(), lines))
+            }
+            Page::Sheet(at) => {
+                let sheet = self.guide.sheets.get(at)?;
+                Some((sheet.title.clone(), sheet.lines.clone()))
+            }
+        }
+    }
+
+    fn comp_page(&self) -> Option<(String, Vec<String>)> {
+        let comp = self.comp()?;
+        let items = |ids: &[String]| {
+            let ids: Vec<String> = ids.iter().map(|id| self.names.item(id)).collect();
+            ids.join(", ")
+        };
+        let kits = |kits: &[crate::guide::Kit]| {
+            let kits: Vec<String> = kits
+                .iter()
+                .map(|kit| {
+                    let name = &self.names.champions[kit.champion].name;
+                    match items(&kit.items) {
+                        items if items.is_empty() => name.clone(),
+                        items => format!("{name}: {items}"),
+                    }
+                })
+                .collect();
+            kits
+        };
+        let augments = |ids: &[String]| {
+            let ids: Vec<&str> = ids
+                .iter()
+                .filter_map(|id| self.augments.name_of(id))
+                .collect();
+            if ids.is_empty() {
+                Vec::new()
+            } else {
+                vec![ids.join(", ")]
+            }
+        };
+        let carousel = items(&comp.carousel);
+        let carousel = (!carousel.is_empty()).then_some(carousel);
+        let parts = [
+            ("Etapy", self.guide.hints(comp).to_vec()),
+            ("Wskazówki", comp.tips.clone()),
+            ("Na start", kits(&comp.early)),
+            ("Z karuzeli", carousel.into_iter().collect()),
+            ("Najlepsze augmenty", augments(&comp.augments)),
+            ("Dobre augmenty", augments(&comp.good_augments)),
+            ("Inne itemy", kits(&comp.other)),
+        ];
+        let mut lines = vec![format!("Źródło: {}", comp.source)];
+        for (title, part) in parts {
+            if !part.is_empty() {
+                lines.push(format!("# {title}"));
+                lines.extend(part);
+            }
+        }
+        Some((format!("{}  {}", comp.tier, comp.name), lines))
+    }
+
+    /// Looks at all sources once. `own_window` is the place of the overlay when
+    /// it hides something from the program. Returns whether something on show
+    /// changed.
+    pub fn tick(&mut self, own_window: Option<&RECT>) -> bool {
         let now = Instant::now();
         let before = self.live.clone();
         let game = screen::game_window();
@@ -350,7 +605,14 @@ impl Engine {
             Some(game) => self.look(game, own_window, now),
             None => self.live.playing = false,
         }
-        let changed = self.take_news() || self.live != before;
+        // Both of them end by themselves.
+        let (copied, choosing) = (self.copied.is_some(), self.choosing());
+        if !self.was_copied() {
+            self.copied = None;
+        }
+        let ended = copied != self.copied.is_some() || choosing != self.was_choosing;
+        self.was_choosing = choosing;
+        let changed = self.take_news() || self.live != before || ended;
         if changed {
             self.think();
             self.note(&before);
@@ -359,7 +621,7 @@ impl Engine {
         changed || measured
     }
 
-    fn look(&mut self, game: HWND, own_window: &RECT, now: Instant) {
+    fn look(&mut self, game: HWND, own_window: Option<&RECT>, now: Instant) {
         let (Some(log), Some(stats)) = (&mut self.log, &mut self.stats) else {
             return;
         };
@@ -379,6 +641,8 @@ impl Engine {
             };
             self.hand = Hand::default();
             self.others.clear();
+            self.history.clear();
+            self.offer_over = false;
             self.partner = Partner::default();
             if let Some(eyes) = &mut self.eyes {
                 eyes.forget();
@@ -400,13 +664,40 @@ impl Engine {
             self.live.own = Some(table.own);
             self.others = table.others;
         }
+        if self.live.phase == Some(Phase::Combat) {
+            self.live.offer = None;
+        }
+        let extras = Extras {
+            offer: self.expects_offer().then_some(&self.augments),
+            bench: self.settings.advice.then_some(&mut self.bench),
+        };
         let Some(eyes) = &mut self.eyes else { return };
-        match eyes.look(game, own_window, &self.names, now) {
+        match eyes.look(game, own_window, &self.names, extras, now) {
             Ok(seen) => {
                 self.problem = None;
                 for new in seen {
                     match new {
-                        Seen::Round(round) => self.live.round = Some(round),
+                        Seen::Round(round) => {
+                            if let Some(before) = self.live.round.filter(|old| *old != round) {
+                                self.history.push(Past {
+                                    round: before,
+                                    level: self.live.level,
+                                    gold: self.live.gold,
+                                    hp: self.live.own.as_ref().map(|own| own.hp),
+                                    chance: self.view.chance.map(|(mean, ..)| mean),
+                                });
+                            }
+                            if self.live.round != Some(round) {
+                                self.live.round = Some(round);
+                                self.live.offer = None;
+                                (self.round_since, self.offer_over) = (now, false);
+                            }
+                        }
+                        Seen::Offer(offer) => {
+                            self.offer_over = offer.is_none();
+                            self.live.offer = offer;
+                        }
+                        Seen::Items(items) => self.live.items = Some(items),
                         Seen::Gold(gold) => self.live.gold = gold,
                         Seen::Shop(shop) => {
                             self.hand.see_shop(shop);
@@ -501,15 +792,36 @@ impl Engine {
                 notes.push(format!("podpowiedź: kup {buy}"));
             }
         }
+        if live.offer != before.offer
+            && let Some(offer) = &live.offer
+        {
+            let cards = offer.iter().map(|card| match card {
+                Some(at) => {
+                    let grade = self.augments.grade(*at).unwrap_or("bez oceny");
+                    format!("{} ({grade})", self.augments.name(*at))
+                }
+                None => "?".into(),
+            });
+            let cards: Vec<String> = cards.collect();
+            notes.push(format!("augmenty: {} (ekran)", cards.join(", ")));
+        }
+        if live.items != before.items
+            && let Some(items) = &live.items
+        {
+            let items = items
+                .iter()
+                .map(|(id, count)| format!("{count}x {}", self.names.item(id)));
+            let items: Vec<String> = items.collect();
+            notes.push(format!("itemy na ławce: {} (ekran)", items.join(", ")));
+        }
         if self.events.len() < MAX_EVENTS {
             let stamped = notes.iter().map(|note| format!("{seconds:9.1} s  {note}"));
             self.events.extend(stamped);
         }
-        self.write_trace();
     }
 
     /// Everything that is known, for tests. Holds no names of players.
-    fn write_trace(&self) {
+    pub fn write_trace(&self) {
         let live = &self.live;
         if let Some(path) = &self.trace {
             let state = json!({
@@ -531,6 +843,30 @@ impl Engine {
                     format!("{}: {}", self.names.champions[one.champion].name, one.now)
                 }).collect::<Vec<_>>(),
                 "plan_level": self.view.level,
+                "offer": live.offer.map(|cards| cards.map(|card| {
+                    card.map(|at| (self.augments.name(at), self.augments.grade(at)))
+                })),
+                "best": self.view.best,
+                "items": live.items,
+                "build": self.view.items.builds.iter().map(|one| {
+                    let name = &self.names.champions[one.champion].name;
+                    format!("{} ({name})", self.names.item(&one.item))
+                }).collect::<Vec<_>>(),
+                "next": self.view.items.next,
+                "money": self.view.money.as_ref().map(|money| match money {
+                    Money::Save(missing) => json!({ "save": missing }),
+                    Money::Roll { champion, stars, chance, spend, .. } => json!({
+                        "roll": self.names.champions[*champion].name,
+                        "stars": stars, "chance": chance, "spend": spend,
+                    }),
+                }),
+                "fits": self.view.fits.iter().map(|fit| &self.guide.comps[fit.comp].name)
+                    .collect::<Vec<_>>(),
+                "past": self.history.len(),
+                "copied": self.was_copied(),
+                "page": self.page().map(|(title, _)| title),
+                "hidden": self.hidden,
+                "out": self.marks.out,
                 // No names here, only numbers.
                 "chance": self.view.chance,
                 "rivals": self.view.rivals.iter().map(|one| (one.hp, one.chance, one.shared))
@@ -610,7 +946,7 @@ pub fn mode(queue: u64) -> String {
         1100 => "Ranked".into(),
         1130 => "Hyper Roll".into(),
         DOUBLE_UP => "Double Up".into(),
-        1220 => "Tocker's Trials".into(),
+        TOCKERS => "Tocker's Trials".into(),
         other => format!("kolejka {other}"),
     }
 }

@@ -18,6 +18,10 @@ pub struct Champion {
     pub traits: Vec<String>,
     /// None for champions that are in the shop from the start.
     pub unlock: Option<Unlock>,
+    /// Number in the codes of the game's Team Planner.
+    pub planner: Option<u16>,
+    /// Ids of items that it uses well, the best first.
+    pub good: Vec<String>,
     spellings: Vec<String>,
 }
 
@@ -75,6 +79,8 @@ pub struct Names {
     pub champions: Vec<Champion>,
     traits: BTreeMap<String, Trait>,
     items: BTreeMap<String, String>,
+    /// The two components of each item that can be built.
+    pub recipes: BTreeMap<String, [String; 2]>,
     /// XP needed to leave level 1, 2 and so on.
     pub xp: Vec<u32>,
 }
@@ -98,6 +104,8 @@ impl Names {
                         level: unlock["level"].as_u64().map(|level| level as u8),
                         needs: Needs::parse(&unlock["needs"]),
                     }),
+                    planner: entry["planner"].as_u64().map(|number| number as u16),
+                    good: texts(&entry["good"]),
                     spellings: [Some(name), local]
                         .into_iter()
                         .flatten()
@@ -107,6 +115,11 @@ impl Names {
             })
             .collect();
         let items = data["items"].as_object().into_iter().flatten();
+        let recipes = data["recipes"].as_object().into_iter().flatten();
+        let recipe = |(id, parts): (&String, &Value)| {
+            let parts: [String; 2] = texts(parts).try_into().ok()?;
+            Some((id.clone(), parts))
+        };
         let traits = data["traits"].as_object().into_iter().flatten();
         let traits = traits.map(|(id, data)| {
             let steps = data["steps"].as_array().into_iter().flatten();
@@ -124,6 +137,7 @@ impl Names {
             items: items
                 .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
                 .collect(),
+            recipes: recipes.filter_map(recipe).collect(),
             xp: list("xp")
                 .iter()
                 .filter_map(|need| Some(need.as_u64()? as u32))
@@ -227,6 +241,10 @@ mod tests {
         let names = Names::embedded();
         assert!(names.champions.len() > 60);
         assert!(names.items.len() > 100);
+        assert!(names.recipes.len() > 40);
+        let parts = names.recipes.values().flatten();
+        assert!(parts.clone().all(|part| names.items.contains_key(part)));
+        assert!(names.champions.iter().all(|c| c.planner.is_some()));
         assert_eq!(names.xp.len(), 9);
         assert!(names.champions.iter().all(|c| !c.name.is_empty()));
         assert!(names.champions.iter().all(|c| (1..=7).contains(&c.cost)));
