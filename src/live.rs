@@ -20,7 +20,7 @@ use windows::Win32::{
 use crate::{
     client::{self, Log, Own, Phase, Stats},
     names::Names,
-    screen::{self, Eyes, Round, Seen},
+    screen::{self, Card, Eyes, Round, Seen, Shop},
 };
 
 /// Between two looks while a match runs, and while there is nothing to see.
@@ -43,7 +43,7 @@ pub struct Live {
     pub level: Option<u8>,
     pub xp: Option<u32>,
     pub gold: Option<u32>,
-    pub shop: Vec<usize>,
+    pub shop: Shop,
     pub own: Option<Own>,
     /// When the client wrote `own`.
     pub written: Option<SystemTime>,
@@ -192,7 +192,7 @@ impl Engine {
                     match new {
                         Seen::Round(round) => self.live.round = Some(round),
                         Seen::Gold(gold) => self.live.gold = Some(gold),
-                        Seen::Shop(cards) => self.live.shop = cards,
+                        Seen::Shop(shop) => self.live.shop = shop,
                         Seen::Level(level, xp) => {
                             (self.live.level, self.live.xp) = (Some(level), xp);
                         }
@@ -227,7 +227,11 @@ impl Engine {
         let seconds = self.started.at.elapsed().as_secs_f64();
         let mut notes = Vec::new();
         if live.playing != before.playing {
-            notes.push(if live.playing { "mecz trwa".into() } else { "poza meczem".into() });
+            notes.push(if live.playing {
+                "mecz trwa".into()
+            } else {
+                "poza meczem".into()
+            });
         }
         if live.queue != before.queue
             && let Some(queue) = live.queue
@@ -291,9 +295,17 @@ impl Engine {
         }
     }
 
+    /// Empty when the shop is not in sight.
     pub fn shop_names(&self) -> Vec<&str> {
-        let name = |at: &usize| self.names.champions.get(*at).map(|c| c.name.as_str());
-        self.live.shop.iter().filter_map(name).collect()
+        if self.live.shop == Shop::default() {
+            return Vec::new();
+        }
+        let name = |card: &Card| match card {
+            Card::Empty => "-",
+            Card::Unread => "?",
+            Card::Champion(at) => self.names.champions.get(*at).map_or("?", |c| &c.name),
+        };
+        self.live.shop.iter().map(name).collect()
     }
 
     /// A text file next to the program. Holds no names and no ids of players.
@@ -312,7 +324,10 @@ impl Engine {
             now.percent_since(&self.started),
         );
         if let Some(start) = &self.match_start {
-            text += &format!("CPU od początku meczu: {:.2}% jednego rdzenia\n", now.percent_since(start));
+            text += &format!(
+                "CPU od początku meczu: {:.2}% jednego rdzenia\n",
+                now.percent_since(start)
+            );
         }
         text += &format!(
             "RAM: {} MB\nOdczyty tekstu z ekranu: {}\nOstatni problem: {}\n\n",

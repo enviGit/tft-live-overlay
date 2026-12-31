@@ -10,8 +10,31 @@ $logs = Join-Path $Out "logs"
 New-Item -ItemType Directory -Force $logs | Out-Null
 $trace = Join-Path $Out "trace.jsonl"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type 'using System; using System.Runtime.InteropServices; public static class Dpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
-[void][Dpi]::SetProcessDPIAware()
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Native {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Mode {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+    public short Spec, Driver, Size, Extra; public int Fields, X, Y, Orientation, FixedOutput;
+    public short Color, Duplex, YResolution, TTOption, Collate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form;
+    public short LogPixels; public int Bits, Width, Height, Flags, Frequency, A, B, C, D, E, F, G, H;
+  }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int which, ref Mode mode);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsW(ref Mode mode, int flags);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string type, string title);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+  public static int Resize(int width, int height) {
+    var mode = new Mode(); mode.Size = (short)Marshal.SizeOf(mode);
+    EnumDisplaySettingsW(null, -1, ref mode);
+    mode.Width = width; mode.Height = height; mode.Fields = 0x180000;
+    return ChangeDisplaySettingsW(ref mode, 0);
+  }
+}
+"@
+[void][Native]::SetProcessDPIAware()
+if ($env:CI) { "Change to 1920 x 1080: $([Native]::Resize(1920, 1080)) (0 is success)" }
 $secretName = "Secret Player"; $secretId = "secret-puuid-0123456789"
 
 function Wait-Pumping([int]$Milliseconds) {
@@ -99,17 +122,30 @@ try {
     $round.Text = "1-3"; Expect "round 1-3" { param($s) $s.round -eq "1-3" }
     $level.Text = "Lvl. 5"; $xp.Text = "6/20"; Expect "level 5" { param($s) $s.level -eq 5 }
     $shop[0].Text = "Ahri"; Expect "a new card" { param($s) $s.shop[0] -eq "Ahri" }
+    $shop[1].Text = "Vi"; Expect "a very short name" { param($s) ($s.shop -join ",") -eq "Ahri,Vi,Jhin,Ashe,Jhin" }
+    $shop[3].Text = ""; Expect "a bought card" { param($s) ($s.shop -join ",") -eq "Ahri,Vi,Jhin,-,Jhin" }
+    $shop[3].Text = "Qqxzw"; Expect "an unreadable card" { param($s) ($s.shop -join ",") -eq "Ahri,Vi,Jhin,?,Jhin" }
+    $shop[3].Text = "Ashe"
     $round.Text = "2-10"; Expect "round 2-10" { param($s) $s.round -eq "2-10" }
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
-    Measure-Cpu "match, nothing changes" 12 { Write-Log (& $chatter) }
-    Measure-Cpu "match, gold every second and shop every 3 s" 15 {
+    Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
+    Measure-Cpu "match, gold every second and shop every 3 s" 12 {
         param($second)
         Write-Log (& $chatter)
         $gold.Text = "$(20 + $second)"
         if ($second % 3 -eq 0) { $shop[1].Text = @("Vi", "Ezreal", "Annie")[($second / 3) % 3] }
     }
-    $form.Refresh(); Wait-Pumping 6000
+    # Worst case: everything that is read keeps moving and never gives any text.
+    $random = New-Object Random 1
+    $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 100
+    $timer.Add_Tick({ foreach ($label in @($round, $level, $gold) + $shop) { $label.BackColor = [System.Drawing.Color]::FromArgb($random.Next(256), $random.Next(256), $random.Next(256)) } })
+    $timer.Start()
+    Measure-Cpu "match, everything flickers" 10 { Write-Log (& $chatter) }
+    $timer.Stop()
+    foreach ($label in @($round, $level, $gold) + $shop) { $label.BackColor = $form.BackColor }
+    $gold.Text = "48"; Expect "gold 48 after the flicker" { param($s) $s.gold -eq 48 } 12
+    Wait-Pumping 5000
     $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
     [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
     $shot.Save((Join-Path $Out "match.png"))
@@ -119,7 +155,11 @@ try {
     $process.Refresh()
     "Memory: {0:N0} MB private, {1:N0} MB working set" -f ($process.PrivateMemorySize64 / 1MB), ($process.WorkingSet64 / 1MB)
     if ($process.HasExited) { $failed += "the program closed by itself" }
-    foreach ($file in Get-ChildItem $Out -File -Include *.jsonl, *.txt -Recurse | Where-Object DirectoryName -ne $logs) {
+    # Closed the way a player closes it: that also writes the report.
+    [void][Native]::PostMessageW([Native]::FindWindowW("TftLiveOverlay", $null), 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    if (-not $process.WaitForExit(5000)) { $failed += "the program did not close" }
+    Copy-Item (Join-Path (Split-Path $Exe) "tft-live-raport.txt") $Out
+    foreach ($file in Get-ChildItem $Out -File | Where-Object Extension -in ".jsonl", ".txt") {
         if (Select-String -Path $file -Pattern $secretName, $secretId, "Other 1" -SimpleMatch -Quiet) { $failed += "$($file.Name) contains player data" }
     }
 }

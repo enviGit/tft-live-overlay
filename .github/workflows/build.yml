@@ -30,9 +30,9 @@ jobs:
             ~/.cargo/registry
             target
           key: check-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - if: ${{ !cancelled() }}
-        run: cargo test -- --nocapture
+        run: cargo test --locked -- --nocapture
       # The development machine cannot run rustfmt: apply with `git apply`.
       - if: ${{ !cancelled() }}
         run: |
@@ -58,7 +58,7 @@ jobs:
             ~/.cargo/registry
             target
           key: build-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
-      - run: cargo build --release
+      - run: cargo build --locked --release
       - run: |
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item "target/$env:TARGET/release/tft-live-overlay.exe" dist/

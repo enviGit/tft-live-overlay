@@ -139,7 +139,11 @@ mod tests {
     #[test]
     fn misread_names_are_found_and_noise_is_not() {
         let names = Names::embedded();
-        let find = |text: &str| names.closest(text).map(|at| names.champions[at].name.clone());
+        let find = |text: &str| {
+            names
+                .closest(text)
+                .map(|at| names.champions[at].name.clone())
+        };
         assert_eq!(find("Ahri").as_deref(), Some("Ahri"));
         assert_eq!(find("Aphe1ios").as_deref(), Some("Aphelios"));
         assert_eq!(find("4"), None);

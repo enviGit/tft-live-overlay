@@ -79,7 +79,10 @@ impl Match {
         } else if let Some(name) = after(line, b"Received an updated game name/tag line: ") {
             let name = String::from_utf8_lossy(name);
             self.riot_id = Some(name.trim().to_lowercase());
-        } else if has(line, b"for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS'") {
+        } else if has(
+            line,
+            b"for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS'",
+        ) {
             let game = after(line, b"\"playerCredentials\":{\"gameId\":")
                 .or_else(|| after(line, b"payload '{\"id\":"));
             self.game = game.and_then(number);
@@ -136,7 +139,11 @@ fn timestamp(line: &[u8]) -> Option<SystemTime> {
         return None;
     }
     // Days since 1970, counting years from March.
-    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
     let days = y * 365 + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1 - 719_468;
     let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
     Some(UNIX_EPOCH + Duration::from_millis(seconds * 1000 + ms))
@@ -230,7 +237,10 @@ impl Log {
 fn read_header(path: &Path) -> Option<(File, Vec<u8>)> {
     let mut file = File::open(path).ok()?;
     let mut header = Vec::new();
-    (&mut file).take(HEADER as u64).read_to_end(&mut header).ok()?;
+    (&mut file)
+        .take(HEADER as u64)
+        .read_to_end(&mut header)
+        .ok()?;
     Some((file, header))
 }
 
@@ -338,7 +348,8 @@ mod tests {
 
     use super::*;
 
-    const START: &str = "[2026.11.03-20.14.55:123][  1]LogTFT: Entering LobbyState[ETFTLobbyState::InGame]";
+    const START: &str =
+        "[2026.11.03-20.14.55:123][  1]LogTFT: Entering LobbyState[ETFTLobbyState::InGame]";
 
     fn log(lines: &[&str]) -> Match {
         let mut current = Match::default();
@@ -362,9 +373,12 @@ mod tests {
         assert!(current.running);
         assert_eq!((current.queue, current.number), (Some(1220), 1));
         assert_eq!(current.phase, None);
-        current.line(b"[x]Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]");
+        current.line(
+            b"[x]Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]",
+        );
         assert_eq!(current.phase, Some(Phase::Combat));
-        current.line(b"[x]Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]");
+        current
+            .line(b"[x]Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]");
         assert_eq!(current.phase, Some(Phase::Planning));
         current.line(b"[x]LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]");
         assert!(!current.running);
@@ -373,7 +387,8 @@ mod tests {
 
     #[test]
     fn coming_back_to_a_match_gives_its_queue() {
-        let current = log(&["[x] Found GameId=[77] that we can reconnect to. SetActiveQueue=[1100]"]);
+        let current =
+            log(&["[x] Found GameId=[77] that we can reconnect to. SetActiveQueue=[1100]"]);
         assert_eq!((current.game, current.queue), (Some(77), Some(1100)));
     }
 
@@ -416,11 +431,15 @@ mod tests {
     #[test]
     fn a_name_works_too_and_so_does_a_single_player() {
         let me = json!({ "riotIdGameName": "Some One", "riotIdTagLine": "EUNE", "health": 3 });
-        let current = log(&["[x]RGIOPIdentity: Received an updated game name/tag line: Some One#EUNE\r"]);
+        let current =
+            log(&["[x]RGIOPIdentity: Received an updated game name/tag line: Some One#EUNE\r"]);
         let other = json!({ "riotIdGameName": "Else", "riotIdTagLine": "EUW", "health": 9 });
         let both = stats(json!([other.clone(), me]));
         assert_eq!(own(&both, &current).unwrap().hp, 3);
-        assert_eq!(own(&stats(json!([other])), &Match::default()).unwrap().hp, 9);
+        assert_eq!(
+            own(&stats(json!([other])), &Match::default()).unwrap().hp,
+            9
+        );
         let waiting = json!([{ "health": -1, "boardPieces": [] }]);
         assert_eq!(own(&stats(waiting), &Match::default()), None);
     }
@@ -435,7 +454,8 @@ mod tests {
         log.follow();
         assert!(!log.current.running);
         let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
-        file.write_all(format!("{}\r\n", &START[40..]).as_bytes()).unwrap();
+        file.write_all(format!("{}\r\n", &START[40..]).as_bytes())
+            .unwrap();
         log.follow();
         assert!(log.current.running);
         log.check_for_new_file();

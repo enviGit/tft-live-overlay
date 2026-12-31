@@ -172,7 +172,11 @@ fn tick(window: HWND) {
     let update = with_app(|app| {
         let changed = app.engine.tick(&place);
         let first = app.timer_ms == 0;
-        let wanted = if app.engine.live.playing { PLAYING_MS } else { WAITING_MS };
+        let wanted = if app.engine.live.playing {
+            PLAYING_MS
+        } else {
+            WAITING_MS
+        };
         let timer = (app.timer_ms != wanted).then_some(wanted);
         app.timer_ms = wanted;
         if changed || first {
@@ -215,14 +219,19 @@ fn lines(engine: &Engine) -> Vec<(String, COLORREF)> {
         }
         lines.push((round, BRIGHT));
         let level = known(live.level.map(|level| level.to_string()));
-        let need = live.level.and_then(|level| engine.names.xp.get(usize::from(level) - 1));
+        let need = live
+            .level
+            .and_then(|level| engine.names.xp.get(usize::from(level) - 1));
         let xp = match (live.xp, need) {
             (Some(have), Some(need)) => format!(" ({have}/{need})"),
             _ => String::new(),
         };
         let gold = known(live.gold.map(|gold| gold.to_string()));
         let hp = known(live.own.as_ref().map(|own| own.hp.to_string()));
-        lines.push((format!("Złoto {gold}   Poziom {level}{xp}   HP {hp}"), GOLDEN));
+        lines.push((
+            format!("Złoto {gold}   Poziom {level}{xp}   HP {hp}"),
+            GOLDEN,
+        ));
         let shop = engine.shop_names();
         if !shop.is_empty() {
             lines.push((format!("Sklep: {}", shop.join(", ")), NORMAL));
@@ -230,8 +239,11 @@ fn lines(engine: &Engine) -> Vec<(String, COLORREF)> {
         if let Some(own) = &live.own {
             lines.push(("Plansza z ostatniej walki:".to_owned(), DIM));
             for unit in &own.units {
-                let items: Vec<String> =
-                    unit.items.iter().map(|item| engine.names.item(item)).collect();
+                let items: Vec<String> = unit
+                    .items
+                    .iter()
+                    .map(|item| engine.names.item(item))
+                    .collect();
                 let stars = "\u{2605}".repeat(unit.stars.into());
                 let name = engine.names.champion(&unit.id);
                 lines.push((format!("{name} {stars}  {}", items.join(", ")), NORMAL));
@@ -284,11 +296,33 @@ unsafe fn paint(window: HWND, app: &App) {
             SetTextColor(target, *color);
             let close = if row == 0 { app.scaled(CLOSE) } else { 0 };
             let room = area.right - 2 * margin - close;
-            draw(target, text, margin, margin + app.scaled(LINE) * row as i32, room);
+            draw(
+                target,
+                text,
+                margin,
+                margin + app.scaled(LINE) * row as i32,
+                room,
+            );
         }
         SetTextColor(target, DIM);
-        draw(target, "\u{00d7}", area.right - app.scaled(18), app.scaled(5), app.scaled(18));
-        let _ = BitBlt(screen, 0, 0, area.right, area.bottom, Some(target), 0, 0, SRCCOPY);
+        draw(
+            target,
+            "\u{00d7}",
+            area.right - app.scaled(18),
+            app.scaled(5),
+            app.scaled(18),
+        );
+        let _ = BitBlt(
+            screen,
+            0,
+            0,
+            area.right,
+            area.bottom,
+            Some(target),
+            0,
+            0,
+            SRCCOPY,
+        );
         SelectObject(target, old_font);
         SelectObject(target, old_bitmap);
         let _ = DeleteObject(back.into());
@@ -297,7 +331,6 @@ unsafe fn paint(window: HWND, app: &App) {
         let _ = EndPaint(window, &info);
     }
 }
-
 
 /// Whether a point given in screen coordinates is on the cross.
 fn on_close(window: HWND, lparam: LPARAM, on_screen: bool) -> bool {
@@ -334,7 +367,11 @@ unsafe extern "system" fn procedure(
         WM_ERASEBKGND => return LRESULT(1),
         // The whole window can be dragged, apart from the cross.
         WM_NCHITTEST => {
-            let hit = if on_close(window, lparam, true) { HTCLIENT } else { HTCAPTION };
+            let hit = if on_close(window, lparam, true) {
+                HTCLIENT
+            } else {
+                HTCAPTION
+            };
             return LRESULT(hit as isize);
         }
         WM_LBUTTONUP if on_close(window, lparam, false) => {

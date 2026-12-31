@@ -54,8 +54,13 @@ const LEVEL_SIDE: u32 = 192;
 const GOLD_SIDE: u32 = 96;
 /// Empty space around the text. OCR misses text at the very edge.
 const PADDING: u32 = 30;
-/// Names closer than this, as a fraction of the shop, are on the same card.
-const SAME_CARD: f32 = 0.08;
+/// Cards of the shop: where the first one starts and how wide each of them is,
+/// as fractions of the window's width.
+const CARDS: usize = 5;
+const FIRST_CARD: f32 = 0.2455;
+const CARD_WIDTH: f32 = 0.1047;
+/// Difference in brightness that only text on a card has.
+const WITH_TEXT: u8 = 80;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Round {
@@ -101,9 +106,22 @@ pub enum Seen {
     Round(Round),
     Level(u8, Option<u32>),
     Gold(u32),
-    /// Champions on sale from left to right, as places in `Names`.
-    Shop(Vec<usize>),
+    Shop(Shop),
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Card {
+    /// Bought, or the shop is not in sight.
+    #[default]
+    Empty,
+    /// There is a name that could not be read.
+    Unread,
+    /// Place in `Names`.
+    Champion(usize),
+}
+
+/// The five cards from left to right.
+pub type Shop = [Card; CARDS];
 
 /// The game's window. For tests a window with a given title takes its place.
 pub fn game_window() -> Option<HWND> {
@@ -114,7 +132,8 @@ pub fn game_window() -> Option<HWND> {
     let mut last = None;
     loop {
         // SAFETY: plain queries. The title comes from Windows, not from the game.
-        let window = unsafe { FindWindowExW(None, last, w!("UnrealWindow"), PCWSTR::null()) }.ok()?;
+        let window =
+            unsafe { FindWindowExW(None, last, w!("UnrealWindow"), PCWSTR::null()) }.ok()?;
         let mut title = [0; 64];
         let length = unsafe { GetWindowTextW(window, &mut title) } as usize;
         let title = String::from_utf16_lossy(&title[..length.min(64)]);
@@ -144,7 +163,10 @@ fn area(window: HWND) -> Option<RECT> {
 }
 
 fn place(area: &RECT, part: Part) -> RECT {
-    let (width, height) = ((area.right - area.left) as f32, (area.bottom - area.top) as f32);
+    let (width, height) = (
+        (area.right - area.left) as f32,
+        (area.bottom - area.top) as f32,
+    );
     let left = area.left + (part.x * width) as i32;
     let top = area.top + (part.y * height) as i32;
     RECT {
@@ -296,13 +318,13 @@ impl Eyes {
         }
         if free(SHOP) && watches.shop.is_due(looks(SHOP, 8)?, now) {
             self.reads += 1;
-            let shop = place(&area, SHOP);
-            let mut lines = self.ocr.read(&capture(&shop, 2, self.ocr.max_side)?)?;
-            lines.extend(self.ocr.read(&capture(&shop, 1, self.ocr.max_side)?)?);
-            let cards = find_cards(&lines, names);
-            // An empty shop is no failure, but it may also be covered.
-            watches.shop.done(!cards.is_empty());
-            seen.push(Seen::Shop(cards));
+            let place = place(&area, SHOP);
+            let large = capture(&place, 2, self.ocr.max_side)?;
+            let small = capture(&place, 1, self.ocr.max_side)?;
+            let shop = read_shop(&self.ocr, &large, &small, names)?;
+            let whole = shop != Shop::default() && !shop.contains(&Card::Unread);
+            watches.shop.done(whole);
+            seen.push(Seen::Shop(shop));
         }
         Ok(seen)
     }
@@ -401,7 +423,11 @@ impl Image {
     fn look(&self, cell: u32) -> Vec<u8> {
         let (columns, rows) = (self.width.div_ceil(cell), self.height.div_ceil(cell));
         let mut sums = vec![(0u32, 0u32); (columns * rows) as usize];
-        for (y, row) in self.pixels.chunks_exact(self.width as usize * 4).enumerate() {
+        for (y, row) in self
+            .pixels
+            .chunks_exact(self.width as usize * 4)
+            .enumerate()
+        {
             let first = (y as u32 / cell * columns) as usize;
             for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
                 let sum = &mut sums[first + x / cell as usize];
@@ -409,7 +435,38 @@ impl Image {
                 sum.1 += 1;
             }
         }
-        sums.iter().map(|(sum, count)| (sum / count.max(&1)) as u8).collect()
+        sums.iter()
+            .map(|(sum, count)| (sum / count.max(&1)) as u8)
+            .collect()
+    }
+
+    /// Difference between the brightest and the darkest place of a part.
+    fn contrast(&self, part: Part) -> u8 {
+        let (width, height) = (self.width as f32, self.height as f32);
+        let columns = (part.x * width) as usize..((part.x + part.w) * width) as usize;
+        let rows = (part.y * height) as usize..((part.y + part.h) * height) as usize;
+        let (mut low, mut high) = (u8::MAX, 0);
+        for row in rows {
+            for column in columns.clone() {
+                let at = (row * self.width as usize + column) * 4;
+                let Some(pixel) = self.pixels.get(at..at + 3) else {
+                    continue;
+                };
+                let bright = pixel[0].max(pixel[1]).max(pixel[2]);
+                (low, high) = (low.min(bright), high.max(bright));
+            }
+        }
+        high.saturating_sub(low)
+    }
+
+    /// The same picture three times next to each other.
+    fn three_times(&self) -> Self {
+        let rows = self.pixels.chunks_exact(self.width as usize * 4);
+        Self {
+            width: self.width * 3,
+            height: self.height,
+            pixels: rows.flat_map(|row| row.repeat(3)).collect(),
+        }
     }
 
     /// Dark text on white, enlarged, from a part of the image. Coloured text on
@@ -477,7 +534,11 @@ fn read_round(ocr: &Ocr, image: &Image) -> Result<Option<Round>, String> {
     Ok(lines.iter().find_map(|line| Round::find(&text(line))))
 }
 
-fn read_level(ocr: &Ocr, image: &Image, needed: &[u32]) -> Result<(Option<u8>, Option<u32>), String> {
+fn read_level(
+    ocr: &Ocr,
+    image: &Image,
+    needed: &[u32],
+) -> Result<(Option<u8>, Option<u32>), String> {
     let mut best = (None, None);
     for scale in [3, 2, 4] {
         let lines = ocr.read(&image.clear_text(WHOLE, scale, PADDING))?;
@@ -604,10 +665,53 @@ fn one_of_three(text: &str) -> Option<u32> {
         .filter(|gold| *gold <= 300)
 }
 
-/// Champions in the shop from left to right, repeats included. The lines may
-/// come from several reads of the same shop.
-fn find_cards(lines: &[Line], names: &Names) -> Vec<usize> {
-    let mut cards: Vec<(usize, f32)> = Vec::new();
+/// Reads all five cards. The second picture is the same shop in its real size.
+fn read_shop(ocr: &Ocr, large: &Image, small: &Image, names: &Names) -> Result<Shop, String> {
+    let mut lines = ocr.read(large)?;
+    lines.extend(ocr.read(small)?);
+    let mut shop = [Card::Empty; CARDS];
+    for (name, left) in find_names(&lines, names) {
+        if let Some(card) = card_at(left).and_then(|at| shop.get_mut(at))
+            && *card == Card::Empty
+        {
+            *card = Card::Champion(name);
+        }
+    }
+    // Without any name the shop is closed or covered.
+    if shop == [Card::Empty; CARDS] {
+        return Ok(shop);
+    }
+    for (at, card) in shop.iter_mut().enumerate() {
+        let place = name_on_card(at);
+        if *card != Card::Empty || small.contrast(place) < WITH_TEXT {
+            continue;
+        }
+        // OCR skips very short names, such as Vi, unless they are repeated.
+        let three = small.clear_text(place, 3, 12).three_times();
+        let words = ocr.read(&three)?.into_iter().flatten();
+        let found = words
+            .filter_map(|word| names.closest(&word.text))
+            .next();
+        *card = found.map_or(Card::Unread, Card::Champion);
+    }
+    Ok(shop)
+}
+
+/// The card with a name that starts at `left`, a fraction of `SHOP`.
+fn card_at(left: f32) -> Option<usize> {
+    let at = (SHOP.x + left * SHOP.w - FIRST_CARD) / CARD_WIDTH;
+    (at >= 0.0 && at < CARDS as f32).then_some(at as usize)
+}
+
+/// The name of a card as a part of `SHOP`, without the cost on its right.
+fn name_on_card(at: usize) -> Part {
+    let left = FIRST_CARD + at as f32 * CARD_WIDTH - SHOP.x;
+    part(left / SHOP.w, 0.55, 0.75 * CARD_WIDTH / SHOP.w, 0.40)
+}
+
+/// All champions in the lines with the left edge of each.
+fn find_names(lines: &[Line], names: &Names) -> Vec<(usize, f32)> {
+    let mut found = Vec::new();
     for line in lines {
         let mut start = 0;
         while start < line.len() {
@@ -618,21 +722,19 @@ fn find_cards(lines: &[Line], names: &Names) -> Vec<usize> {
             }
             let longest = (line.len() - start).min(3);
             let hit = (1..=longest).rev().find_map(|count| {
-                Some((names.closest(&text(&line[start..start + count]))?, count))
+                let name = names.closest(&text(&line[start..start + count]))?;
+                Some((name, count))
             });
-            let Some((name, count)) = hit else {
-                start += 1;
-                continue;
-            };
-            let left = line[start].left;
-            if cards.iter().all(|(_, other)| (other - left).abs() > SAME_CARD) {
-                cards.push((name, left));
+            match hit {
+                Some((name, count)) => {
+                    found.push((name, line[start].left));
+                    start += count;
+                }
+                None => start += 1,
             }
-            start += count;
         }
     }
-    cards.sort_by(|a, b| a.1.total_cmp(&b.1));
-    cards.into_iter().map(|(name, _)| name).collect()
+    found
 }
 
 #[cfg(test)]
@@ -703,7 +805,12 @@ mod tests {
                     pixels[(y * 40 + x) * 4..][..3].fill(240);
                 }
             }
-            Image { width: 40, height: 20, pixels }.look(4)
+            Image {
+                width: 40,
+                height: 20,
+                pixels,
+            }
+            .look(4)
         };
         assert_eq!(picture(10..12).len(), 50);
         assert!(differ(&picture(10..12), &picture(10..15)));
@@ -713,7 +820,10 @@ mod tests {
     #[test]
     fn numbers_are_checked() {
         let xp = [2, 2, 6, 10, 20, 36, 60, 68, 68];
-        assert_eq!(level_and_xp(&["Lvl.", "7", "6/60"], &xp), (Some(7), Some(6)));
+        assert_eq!(
+            level_and_xp(&["Lvl.", "7", "6/60"], &xp),
+            (Some(7), Some(6))
+        );
         assert_eq!(level_and_xp(&["Lvl.", "8", "6/60"], &xp), (Some(8), None));
         assert_eq!(level_and_xp(&["Lvl.", "12"], &xp), (None, None));
         assert_eq!(one_of_three("50 50 50"), Some(50));
@@ -722,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn cards_repeat_but_a_second_read_does_not_add_any() {
+    fn names_belong_to_the_card_they_start_on() {
         let names = Names::embedded();
         let line = |words: &[(&str, f32)]| -> Line {
             let word = |(text, left): &(&str, f32)| Word {
@@ -731,18 +841,29 @@ mod tests {
             };
             words.iter().map(word).collect()
         };
-        let first = line(&[("Jhin", 0.05), ("1", 0.12), ("Twisted", 0.44), ("Fate", 0.5)]);
-        let second = line(&[("Jhin", 0.06), ("Jhin", 0.25)]);
-        let found: Vec<&str> = find_cards(&[first, second], &names)
+        let lines = [line(&[("Jhin", 0.03), ("1", 0.12), ("Twisted", 0.42), ("Fate", 0.5)])];
+        let found: Vec<(&str, Option<usize>)> = find_names(&lines, &names)
             .into_iter()
-            .map(|at| names.champions[at].name.as_str())
+            .map(|(at, left)| (names.champions[at].name.as_str(), card_at(left)))
             .collect();
-        assert_eq!(found, ["Jhin", "Jhin", "Twisted Fate"]);
+        assert_eq!(found, [("Jhin", Some(0)), ("Twisted Fate", Some(2))]);
+        assert_eq!((card_at(0.0), card_at(0.99)), (None, None));
+        // The places of the names stay inside the picture.
+        for at in 0..CARDS {
+            let name = name_on_card(at);
+            assert!(name.x >= 0.0 && name.x + name.w <= 1.0);
+            assert_eq!(card_at(name.x + 0.01), Some(at));
+        }
     }
 
     #[test]
     fn the_overlay_can_cover_a_part() {
-        let rect = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
         assert!(overlap(&rect(0, 0, 10, 10), &rect(9, 9, 20, 20)));
         assert!(!overlap(&rect(0, 0, 10, 10), &rect(10, 0, 20, 10)));
     }
