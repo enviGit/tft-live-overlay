@@ -1,0 +1,663 @@
+{
+ "set": 19,
+ "patch": "19.2b",
+ "xp": [
+  2,
+  2,
+  6,
+  10,
+  20,
+  36,
+  60,
+  68,
+  68
+ ],
+ "champions": [
+  {
+   "id": "DA_19_Ahri",
+   "name": "Ahri",
+   "cost": 4
+  },
+  {
+   "id": "DA_AkaliKDA19",
+   "name": "Akali",
+   "cost": 5
+  },
+  {
+   "id": "DA_Akali_TrueDamage19",
+   "name": "Akali",
+   "cost": 5
+  },
+  {
+   "id": "DA_Alistar19",
+   "name": "Alistar",
+   "cost": 4
+  },
+  {
+   "id": "DA_Alune19",
+   "name": "Alune",
+   "cost": 4
+  },
+  {
+   "id": "DA_Amumu19",
+   "name": "Amumu",
+   "cost": 3
+  },
+  {
+   "id": "DA_Annie19",
+   "name": "Annie",
+   "cost": 2
+  },
+  {
+   "id": "DA_Aphelios19",
+   "name": "Aphelios",
+   "cost": 5
+  },
+  {
+   "id": "DA_Ashe19",
+   "name": "Ashe",
+   "cost": 2
+  },
+  {
+   "id": "DA_Aurora19",
+   "name": "Aurora",
+   "cost": 4
+  },
+  {
+   "id": "DA_Bard19",
+   "name": "Bard",
+   "cost": 3
+  },
+  {
+   "id": "DA_BaronNashor19",
+   "name": "Baron Nashor",
+   "cost": 7
+  },
+  {
+   "id": "DA_Braum19",
+   "name": "Braum",
+   "cost": 3
+  },
+  {
+   "id": "DA_Briar19",
+   "name": "Briar",
+   "cost": 3
+  },
+  {
+   "id": "DA_Camille19",
+   "name": "Camille",
+   "cost": 2
+  },
+  {
+   "id": "DA_DrMundo19",
+   "name": "Dr. Mundo",
+   "pl": "Dr Mundo",
+   "cost": 5
+  },
+  {
+   "id": "DA_Draven19",
+   "name": "Draven",
+   "cost": 3
+  },
+  {
+   "id": "DA_Ekko19",
+   "name": "Ekko",
+   "cost": 3
+  },
+  {
+   "id": "DA_Elise19",
+   "name": "Elise",
+   "cost": 1
+  },
+  {
+   "id": "DA_Evelynn19",
+   "name": "Evelynn",
+   "cost": 3
+  },
+  {
+   "id": "DA_Ezreal19",
+   "name": "Ezreal",
+   "cost": 2
+  },
+  {
+   "id": "DA_Galio19",
+   "name": "Galio",
+   "cost": 3
+  },
+  {
+   "id": "DA_Garen19",
+   "name": "Garen",
+   "cost": 4
+  },
+  {
+   "id": "DA_Gnar19",
+   "name": "Gnar",
+   "cost": 1
+  },
+  {
+   "id": "DA_Gragas19",
+   "name": "Gragas",
+   "cost": 2
+  },
+  {
+   "id": "DA_Graves19",
+   "name": "Graves",
+   "cost": 4
+  },
+  {
+   "id": "DA_Gwen19",
+   "name": "Gwen",
+   "cost": 5
+  },
+  {
+   "id": "DA_Illaoi19",
+   "name": "Illaoi",
+   "cost": 2
+  },
+  {
+   "id": "DA_Janna19",
+   "name": "Janna",
+   "cost": 5
+  },
+  {
+   "id": "DA_Jax19",
+   "name": "Jax",
+   "cost": 2
+  },
+  {
+   "id": "DA_Jhin19",
+   "name": "Jhin",
+   "cost": 4
+  },
+  {
+   "id": "DA_Jinx19",
+   "name": "Jinx",
+   "cost": 4
+  },
+  {
+   "id": "DA_KSante19",
+   "name": "K'Sante",
+   "pl": "K’Sante",
+   "cost": 3
+  },
+  {
+   "id": "DA_Kaisa19",
+   "name": "Kai'Sa",
+   "pl": "Kai’Sa",
+   "cost": 3
+  },
+  {
+   "id": "DA_Karthus19",
+   "name": "Karthus",
+   "cost": 2
+  },
+  {
+   "id": "DA_Katarina19",
+   "name": "Katarina",
+   "cost": 1
+  },
+  {
+   "id": "DA_Kayle19",
+   "name": "Kayle",
+   "cost": 4
+  },
+  {
+   "id": "DA_Kayn19",
+   "name": "Kayn",
+   "cost": 1
+  },
+  {
+   "id": "DA_Kennen19",
+   "name": "Kennen",
+   "cost": 1
+  },
+  {
+   "id": "DA_Kobuko19",
+   "name": "Kobuko",
+   "cost": 1
+  },
+  {
+   "id": "DA_LeeSin19",
+   "name": "Lee Sin",
+   "cost": 5
+  },
+  {
+   "id": "DA_Leona19",
+   "name": "Leona",
+   "cost": 4
+  },
+  {
+   "id": "DA_Lillia19",
+   "name": "Lillia",
+   "cost": 1
+  },
+  {
+   "id": "DA_Locke19",
+   "name": "Locke",
+   "cost": 4
+  },
+  {
+   "id": "DA_Lucian19",
+   "name": "Lucian",
+   "cost": 2
+  },
+  {
+   "id": "DA_Lulu19",
+   "name": "Lulu",
+   "cost": 2
+  },
+  {
+   "id": "DA_Lux19",
+   "name": "Lux",
+   "cost": 2
+  },
+  {
+   "id": "DA_Malzahar19",
+   "name": "Malzahar",
+   "cost": 3
+  },
+  {
+   "id": "DA_Mel19",
+   "name": "Mel",
+   "cost": 4
+  },
+  {
+   "id": "DA_MissFortune19",
+   "name": "Miss Fortune",
+   "cost": 5
+  },
+  {
+   "id": "DA_Mordekaiser19",
+   "name": "Mordekaiser",
+   "cost": 5
+  },
+  {
+   "id": "DA_Nasus19",
+   "name": "Nasus",
+   "cost": 2
+  },
+  {
+   "id": "DA_Neeko19",
+   "name": "Neeko",
+   "cost": 1
+  },
+  {
+   "id": "DA_Nidalee19",
+   "name": "Nidalee",
+   "cost": 5
+  },
+  {
+   "id": "DA_Nunu19",
+   "name": "Nunu & Willump",
+   "pl": "Nunu i Willump",
+   "cost": 5
+  },
+  {
+   "id": "DA_Olaf19",
+   "name": "Olaf",
+   "cost": 1
+  },
+  {
+   "id": "DA_Pyke19",
+   "name": "Pyke",
+   "cost": 5
+  },
+  {
+   "id": "DA_Qiyana19",
+   "name": "Qiyana",
+   "cost": 2
+  },
+  {
+   "id": "DA_Rakan19",
+   "name": "Rakan",
+   "cost": 7
+  },
+  {
+   "id": "DA_Rell19",
+   "name": "Rell",
+   "cost": 5
+  },
+  {
+   "id": "DA_RenataGlasc19",
+   "name": "Renata Glasc",
+   "cost": 2
+  },
+  {
+   "id": "DA_Renekton19",
+   "name": "Renekton",
+   "cost": 2
+  },
+  {
+   "id": "DA_Samira19",
+   "name": "Samira",
+   "cost": 2
+  },
+  {
+   "id": "DA_Senna19",
+   "name": "Senna",
+   "cost": 3
+  },
+  {
+   "id": "DA_Seraphine19_Indie",
+   "name": "Seraphine",
+   "cost": 2
+  },
+  {
+   "id": "DA_Sett19",
+   "name": "Sett",
+   "cost": 1
+  },
+  {
+   "id": "DA_Shyvana19",
+   "name": "Shyvana",
+   "cost": 4
+  },
+  {
+   "id": "DA_Smeech19",
+   "name": "Smeech",
+   "cost": 7
+  },
+  {
+   "id": "DA_Sona19",
+   "name": "Sona",
+   "cost": 7
+  },
+  {
+   "id": "DA_Swain19",
+   "name": "Swain",
+   "cost": 3
+  },
+  {
+   "id": "DA_Syndra19",
+   "name": "Syndra",
+   "cost": 3
+  },
+  {
+   "id": "DA_Taliyah19",
+   "name": "Taliyah",
+   "cost": 5
+  },
+  {
+   "id": "DA_Taric19",
+   "name": "Taric",
+   "cost": 1
+  },
+  {
+   "id": "DA_Teemo19",
+   "name": "Teemo",
+   "cost": 5
+  },
+  {
+   "id": "DA_Thresh19",
+   "name": "Thresh",
+   "cost": 4
+  },
+  {
+   "id": "DA_Tibbers19",
+   "name": "Tibbers",
+   "cost": 3
+  },
+  {
+   "id": "DA_Tristana19",
+   "name": "Tristana",
+   "cost": 2
+  },
+  {
+   "id": "DA_TwistedFate19",
+   "name": "Twisted Fate",
+   "cost": 5
+  },
+  {
+   "id": "DA_Varus19",
+   "name": "Varus",
+   "cost": 1
+  },
+  {
+   "id": "DA_Vayne19",
+   "name": "Vayne",
+   "cost": 4
+  },
+  {
+   "id": "DA_Vi19",
+   "name": "Vi",
+   "cost": 5
+  },
+  {
+   "id": "DA_Viego19",
+   "name": "Viego",
+   "cost": 3
+  },
+  {
+   "id": "DA_Vladimir19",
+   "name": "Vladimir",
+   "cost": 5
+  },
+  {
+   "id": "DA_Wukong19",
+   "name": "Wukong",
+   "cost": 4
+  },
+  {
+   "id": "DA_Xayah19",
+   "name": "Xayah",
+   "cost": 4
+  },
+  {
+   "id": "DA_Yasuo19",
+   "name": "Yasuo",
+   "cost": 4
+  },
+  {
+   "id": "DA_Yone19",
+   "name": "Yone",
+   "cost": 4
+  },
+  {
+   "id": "DA_Yorick19",
+   "name": "Yorick",
+   "cost": 4
+  },
+  {
+   "id": "DA_Yunara19",
+   "name": "Yunara",
+   "cost": 1
+  },
+  {
+   "id": "DA_Yuumi19",
+   "name": "Yuumi",
+   "cost": 4
+  },
+  {
+   "id": "DA_Zac19",
+   "name": "Zac",
+   "cost": 4
+  },
+  {
+   "id": "DA_Zeri19",
+   "name": "Zeri",
+   "cost": 5
+  },
+  {
+   "id": "DA_Ziggs19",
+   "name": "Ziggs",
+   "cost": 1
+  },
+  {
+   "id": "DA_Zoe19",
+   "name": "Zoe",
+   "cost": 1
+  }
+ ],
+ "items": {
+  "DA_AdaptiveHelm": "Specjalistyczny Hełm",
+  "DA_Artifact_AegisOfDawn": "Egida Świtu",
+  "DA_Artifact_AegisOfDusk": "Egida Zmierzchu",
+  "DA_Arcanist19_Emblem": "Emblemat Adepta Arkanów",
+  "DA_ArchangelsStaff": "Kostur Archanioła",
+  "DA_Component_BFSword": "K.W. Miecz",
+  "DA_Bard19_UniqueItem": "Róg Podróżnika Barda",
+  "DA_Oceansong19_Emblem": "Emblemat Plażowego Popu",
+  "DA_Artifact_BlightingJewel": "Klejnot Rozpadu",
+  "DA_Bloodthirster": "Krwiopijec",
+  "DA_BlueBuff": "Niebieskie Wzmocnienie",
+  "DA_Bodyguard19_Emblem": "Emblemat Ochroniarza",
+  "DA_BrambleVest": "Kamizelka Cierniowa",
+  "DA_Artifact_CappaJuice": "Sok Cappa",
+  "DA_Component_ChainVest": "Kamizelka Kolcza",
+  "DA_ChaliceOfPower": "Puchar Potęgi",
+  "DA_Consumable_ChampionDuplicator": "Powielacz Bohaterów",
+  "DA_Choreographer19_Emblem": "Emblemat Choreografa",
+  "DA_Virtuosos19_Emblem": "Emblemat Klasycznego",
+  "DA_Crownguard": "Obrońca Korony",
+  "DA_Artifact_Dawncore": "Rdzeń Świtu",
+  "DA_Artifact_DeathsDefiance": "Zaprzeczenie Śmierci",
+  "DA_Deathblade": "Ostrze Śmierci",
+  "DA_DragonsClaw": "Smoczy Szpon",
+  "DA_EdgeOfNight": "Ostrze Nocy",
+  "DA_IonicSpark19_GreaterEncore": "Bis",
+  "DA_IonicSpark19_SmallASConsumable": "Energiczny Urok",
+  "DA_Artifact_EternalPact": "Wieczny Pakt",
+  "DA_Evenshroud": "Zasłona Równości",
+  "DA_IonicSpark19_SmallADConsumable": "Nieustraszony Urok",
+  "DA_Artifact_Fishbones": "Rybeńka",
+  "DA_Artifact_NavoriFlickerblade": "Migoczące Ostrze",
+  "DA_Artifact_ForbiddenIdol": "Bluźnierczy Bożek",
+  "DA_Frontman19_Emblem": "Emblemat Frontmana",
+  "DA_Component_FryingPan": "Patelnia",
+  "DA_Artifact_GamblersBlade": "Ostrze Hazardzisty",
+  "DA_GargoyleStoneplate": "Kamienna Płyta Gargulca",
+  "DA_GiantSlayer": "Pogromca Olbrzymów",
+  "DA_Component_GiantsBelt": "Pas Giganta",
+  "DA_Artifact_GoldCollector": "Kolekcjoner Złota",
+  "DA_Consumable_GoldenItemRemover": "Złoty Usuwacz Przedmiotów",
+  "DA_GuinsoosRageblade": "Ostrze Gniewu Guinsoo",
+  "DA_HandOfJustice": "Ręka Sprawiedliwości",
+  "DA_Heartsteel19_Emblem": "Emblemat Heartsteel",
+  "DA_Heartsteel19_PrismaticQuestItem": "Zadanie pryzmatyczne HEARTSTEEL",
+  "DA_Artifact_HellfireHatchet": "Piekielny Toporek",
+  "DA_HextechGunblade": "Miecz-Pistolet Hextech",
+  "DA_Hitmaker19_Emblem": "Emblemat Hitmakera",
+  "DA_Artifact_HorizonFocus": "Skupienie Horyzontalne",
+  "DA_Artifact_Hullcrusher": "Kadłubołamacz",
+  "DA_IllBeats19_Emblem": "Emblemat IllBeats",
+  "DA_InfinityEdge": "Ostrze Nieskończoności",
+  "DA_Artifact_InfinityForce": "Moc Nieskończoności",
+  "DA_IonicSpark": "Ionic Spark",
+  "DA_IonicSpark19_Emblem": "Emblemat Ionic Spark",
+  "DA_IonicSpark19_PrismaticQuestItem": "Zadanie pryzmatyczne Ionic Spark",
+  "DA_Consumable_ItemRemover": "Usuwacz przedmiotów",
+  "DA_Jazz19_Emblem": "Emblemat Jazzu",
+  "DA_JeweledGauntlet": "Brylantowa Rękawica",
+  "DA_IonicSpark19_SmallHPConsumable": "Radosny Urok",
+  "DA_Juggernaut19_Emblem": "Emblemat Molocha",
+  "DA_KDA19_Emblem": "Emblemat K/DA",
+  "DA_KDA19_PrismaticQuestItem": "Zadanie pryzmatyczne K/DA",
+  "DA_KrakensFury": "Furia Krakena",
+  "DA_IonicSpark19_LargeAPConsumable": "Duży Heks-Miks",
+  "DA_IonicSpark19_LargeCritConsumable": "Duża Torba Sm(i)a(u)czków",
+  "DA_IonicSpark19_LargeHPConsumable": "Duży POSIEKANY Seler",
+  "DA_IonicSpark19_LargeASConsumable": "Duże Czipsy z Rekina",
+  "DA_LastWhisper": "Ostatni Szept",
+  "DA_Consumable_LesserChampionDuplicator": "Mniejszy Powielacz Bohaterów",
+  "DA_Artifact_LichBane": "Zmora Licza",
+  "DA_Artifact_LightshieldCrest": "Herb Dynastii Promiennej Tarczy",
+  "DA_IonicSpark19_SmallCritConsumable": "Szczęśliwy Urok",
+  "DA_LuckyItemChest": "Szczęśliwa Skrzynia Przedmiotów",
+  "DA_Artifact_LudensTempest": "Nawałnica Luden",
+  "DA_Artifact_Manazane": "Manazane",
+  "DA_MasterworkUpgrade": "Mistrzowskie Ulepszenie",
+  "DA_Artifact_Mittens": "Rękawiczki",
+  "DA_Artifact_MogulsMail": "Zbroja Magnata",
+  "DA_Morellonomicon": "Morellonomicon",
+  "DA_NashorsTooth": "Ząb Nashora",
+  "DA_Component_NeedlesslyLargeRod": "Absurdalnie Wielka Różdżka",
+  "DA_Component_NegatronCloak": "Płaszcz Negacji",
+  "DA_IonicSpark19_SmallAPConsumable": "Urok Namiętności",
+  "DA_Pentakill19_Emblem": "Emblemat Pentakill",
+  "DA_Pentakill19_PrismaticQuestItem": "Zadanie pryzmatyczne Pentakill",
+  "TFT_Emblem_CHANGEME": "Emblemat Geniusza",
+  "DA_ProtectorsVow": "Ślubowanie Protektora",
+  "DA_Quicksilver": "Żywe Srebro",
+  "DA_RabadonsDeathcap": "Zabójczy Kapelusz Rabadona",
+  "DA_AdaptiveHelm_Radiant": "Świetlisty Specjalistyczny Hełm",
+  "DA_ArchangelsStaffRadiant": "Świetlisty Kostur Archanioła",
+  "DA_BloodthirsterRadiant": "Świetlisty Krwiopijec",
+  "DA_BlueBuffRadiant": "Świetliste Niebieskie Wzmocnienie",
+  "DA_BrambleVestRadiant": "Świetlista Kamizelka Cierniowa",
+  "DA_CrownguardRadiant": "Świetlisty Obrońca Korony",
+  "DA_DeathbladeRadiant": "Świetliste Ostrze Śmierci",
+  "DA_DragonsClawRadiant": "Świetlisty Smoczy Szpon",
+  "DA_EdgeOfNightRadiant": "Świetliste Ostrze Nocy",
+  "DA_EvenshroudRadiant": "Świetlista Zasłona Równości",
+  "DA_GargoyleStoneplate_Radiant": "Świetlista Kamienna Płyta Gargulca",
+  "DA_GiantSlayer_Radiant": "Świetlisty Pogromca Olbrzymów",
+  "DA_GuinsoosRagebladeRadiant": "Świetliste Ostrze Gniewu Guinsoo",
+  "DA_HandOfJusticeRadiant": "Świetlista Ręka Sprawiedliwości",
+  "DA_HextechGunbladeRadiant": "Świetlisty Miecz-Pistolet Hextech",
+  "DA_InfinityEdgeRadiant": "Świetliste Ostrze Nieskończoności",
+  "DA_IonicSparkRadiant": "Świetlista Ionic Spark",
+  "DA_JeweledGauntletRadiant": "Świetlista Brylantowa Rękawica",
+  "DA_KrakensFury_Radiant": "Świetlista Furia Krakena",
+  "DA_LastWhisperRadiant": "Świetlisty Ostatni Szept",
+  "DA_RadiantLuckyItemChest": "Świetlista Szczęśliwa Skrzynia Przedmiotów",
+  "DA_MorellonomiconRadiant": "Świetlisty Morellonomicon",
+  "DA_NashorsToothRadiant": "Świetlisty Ząb Nashora",
+  "DA_ProtectorsVowRadiant": "Świetliste Ślubowanie Protektora",
+  "DA_QuicksilverRadiant": "Świetliste Żywe Srebro",
+  "DA_RabadonsDeathcap_Radiant": "Świetlisty Zabójczy Kapelusz Rabadona",
+  "DA_RedBuffRadiant": "Świetliste Czerwone Wzmocnienie",
+  "DA_SpearOfShojinRadiant": "Świetlista Włócznia Shojin",
+  "DA_SpiritVisage_Radiant": "Świetliste Oblicze Ducha",
+  "DA_SteadfastHeartRadiant": "Świetliste Niezłomne Serce",
+  "DA_SteraksGageRadiant": "Świetlista Gruboskórność Steraka",
+  "DA_StrikersFlailRadiant": "Świetlisty Korbacz Napastnika",
+  "DA_SunfireCape_Radiant": "Świetlista Słoneczna Peleryna",
+  "DA_ThiefsGlovesRadiant": "Świetliste Rękawice Złodzieja",
+  "DA_TitansResolve_Radiant": "Świetlista Determinacja Kolosa",
+  "DA_VoidStaffRadiant": "Świetlisty Kostur Pustki",
+  "DA_WarmogsArmorRadiant": "Świetlista Plemienna Zbroja",
+  "DA_RanduinsOmen": "Omen Randuina",
+  "DA_Artifact_RapidFireCannon": "Ognista Armata",
+  "DA_Component_RecurveBow": "Wygięty Łuk",
+  "DA_RedBuff": "Czerwone Wzmocnienie",
+  "DA_Reforger": "Przekuwacz",
+  "DA_Renegade19_Emblem": "Emblemat Renegata",
+  "DA_DemonVision19_Emblem": "Emblemat Rocka",
+  "DA_ScissorSalvager": "Odzyskiwacz",
+  "DA_Heavenscale19_HeavenlyPrayer": "Zwój Niebiańskiej Modlitwy",
+  "DA_Heavenscale19_DangerousItem": "Zwój Bestii",
+  "DA_Artifact_SeekersArmguard": "Naramiennik Poszukiwacza",
+  "DA_Artifact_SilvermereDawn": "Świt Srebrzystej",
+  "DA_Mosher19_Emblem": "Emblemat Pogromcy",
+  "DA_IonicSpark19_LesserEncore": "Mały Bis",
+  "DA_Component_SparringGloves": "Rękawice Sparingowe",
+  "DA_Component_Spatula": "Szpatułka",
+  "DA_SpearOfShojin": "Włócznia Shojin",
+  "DA_SpiritVisage": "Oblicze Ducha",
+  "DA_Artifact_StatikkShiv": "Kosa Statikka",
+  "DA_SteadfastHeart": "Niezłomne Serce",
+  "DA_SteraksGage": "Gruboskórność Steraka",
+  "DA_StrikersFlail": "Korbacz Napastnika",
+  "DA_SunfireCape": "Słoneczna Peleryna",
+  "DA_Swiftstriker19_Emblem": "Emblemat Napastnika",
+  "DA_TacticiansCape": "Peleryna Taktyka",
+  "DA_TacticiansCrown": "Korona Taktyka",
+  "DA_TacticiansShield": "Tarcza Taktyka",
+  "DA_Item_Artifact_TalismanOfAscension": "Talizman Wstąpienia",
+  "DA_Component_TearOfTheGoddess": "Łza Bogini",
+  "DA_Artifact_TheIndomitable": "Niezłomność",
+  "DA_ThiefsGloves": "Rękawice Złodzieja",
+  "TFT_Consumable_ChampionDuplicator_I": "Malutki Powielacz Bohaterów",
+  "DA_TitansResolve": "Determinacja Kolosa",
+  "DA_Artifact_TitanicHydra": "Kolosalna Hydra",
+  "DA_TrueDamage19_Emblem": "Emblemat True Damage",
+  "DA_TrueDamage19_PrismaticQuestItem": "Zadanie pryzmatyczne True Damage",
+  "DA_Artifact_VoidGauntlet": "Rękawica Pustki",
+  "DA_VoidStaff": "Kostur Pustki",
+  "DA_WarmogsArmor": "Plemienna Zbroja",
+  "DA_Artifact_WitsEnd": "Koniec Rozumu",
+  "DA_ZekesHerald": "Herold Zeke’a",
+  "DA_Artifact_ZhonyasParadox": "Paradoks Zhonyi",
+  "DA_ZZRotPortal": "Portal Zz’Rot"
+ }
+}

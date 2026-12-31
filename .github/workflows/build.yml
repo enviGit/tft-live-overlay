@@ -1,0 +1,74 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TARGET: x86_64-pc-windows-msvc
+  CARGO_TERM_COLOR: always
+
+# Windows minutes count double in a private repository, so there are only two jobs.
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt -t $env:TARGET && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
+      - run: cargo clippy --all-targets -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo test -- --nocapture
+      # The development machine cannot run rustfmt: apply with `git apply`.
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo fmt
+          cmd /c "git diff > format.patch"
+          if ((Get-Item format.patch).Length -gt 0) { throw "Not formatted, see the artifact" }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: format
+          path: |
+            format.patch
+            Cargo.lock
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal -t $env:TARGET && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: build-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
+      - run: cargo build --release
+      - run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item "target/$env:TARGET/release/tft-live-overlay.exe" dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tft-live-overlay-x64
+          path: dist/
+      - run: ./tools/smoke.ps1 -Exe dist/tft-live-overlay.exe -Out smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: smoke/

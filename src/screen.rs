@@ -1,0 +1,749 @@
+//! Small parts of the game's window: round, level, gold and shop. Every part is
+//! compared with how it looked before, and text recognition, which is the
+//! expensive step, runs only after a change. Never touches the game process.
+
+use std::{
+    ffi::c_void,
+    time::{Duration, Instant},
+};
+
+use windows::{
+    Win32::{
+        Foundation::{HWND, POINT, RECT},
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
+            CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HALFTONE,
+            ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
+        },
+        UI::WindowsAndMessaging::{
+            FindWindowExW, FindWindowW, GetClientRect, GetForegroundWindow, GetWindowTextW,
+        },
+    },
+    core::{HSTRING, PCWSTR, w},
+};
+
+use crate::{
+    names::Names,
+    ocr::{Line, Ocr, Word},
+};
+
+/// A part of the game's window, as fractions of its size.
+#[derive(Clone, Copy)]
+pub struct Part {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+const fn part(x: f32, y: f32, w: f32, h: f32) -> Part {
+    Part { x, y, w, h }
+}
+
+// Places and sizes come from recorded games, see `tft-lite-overlay`.
+const ROUND: Part = part(0.388, 0.0, 0.04, 0.036);
+const LEVEL: Part = part(0.14, 0.812, 0.10, 0.036);
+const GOLD: Part = part(0.478, 0.812, 0.05, 0.036);
+const SHOP: Part = part(0.24, 0.90, 0.54, 0.10);
+const WHOLE: Part = part(0.0, 0.0, 1.0, 1.0);
+/// Tightly around the digits, as a part of `ROUND`.
+const ROUND_DIGITS: Part = part(0.1, 0.11, 0.8, 0.83);
+/// Longest side on a 1080p screen; more pixels bring nothing.
+const ROUND_SIDE: u32 = 77;
+const LEVEL_SIDE: u32 = 192;
+const GOLD_SIDE: u32 = 96;
+/// Empty space around the text. OCR misses text at the very edge.
+const PADDING: u32 = 30;
+/// Names closer than this, as a fraction of the shop, are on the same card.
+const SAME_CARD: f32 = 0.08;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Round {
+    pub stage: u8,
+    pub round: u8,
+}
+
+impl Round {
+    /// Finds "3-2" in text read from the screen.
+    fn find(text: &str) -> Option<Self> {
+        let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let digit = |at: usize| chars.get(at).and_then(|c| c.to_digit(10));
+        (0..chars.len()).find_map(|at| {
+            // OCR may return any of the longer dashes.
+            let dash = matches!(
+                chars.get(at + 1)?,
+                '-' | '\u{2010}'..='\u{2015}' | '\u{2212}'
+            );
+            let stage = digit(at)?;
+            let alone = at == 0 || digit(at - 1).is_none();
+            let digits: Vec<u32> = (at + 2..).map_while(digit).collect();
+            let round = digits.iter().fold(0, |sum, next| (sum * 10 + next).min(99));
+            // Tocker's Trials goes up to 3-10.
+            (dash && alone && (1..=9).contains(&stage) && (1..=10).contains(&round)).then_some(
+                Self {
+                    stage: stage as u8,
+                    round: round as u8,
+                },
+            )
+        })
+    }
+}
+
+impl std::fmt::Display for Round {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.stage, self.round)
+    }
+}
+
+/// Something new on the screen.
+#[derive(Debug, PartialEq)]
+pub enum Seen {
+    Round(Round),
+    Level(u8, Option<u32>),
+    Gold(u32),
+    /// Champions on sale from left to right, as places in `Names`.
+    Shop(Vec<usize>),
+}
+
+/// The game's window. For tests a window with a given title takes its place.
+pub fn game_window() -> Option<HWND> {
+    if let Ok(title) = std::env::var("TFT_LIVE_WINDOW") {
+        // SAFETY: the title outlives the call.
+        return unsafe { FindWindowW(PCWSTR::null(), &HSTRING::from(title)) }.ok();
+    }
+    let mut last = None;
+    loop {
+        // SAFETY: plain queries. The title comes from Windows, not from the game.
+        let window = unsafe { FindWindowExW(None, last, w!("UnrealWindow"), PCWSTR::null()) }.ok()?;
+        let mut title = [0; 64];
+        let length = unsafe { GetWindowTextW(window, &mut title) } as usize;
+        let title = String::from_utf16_lossy(&title[..length.min(64)]);
+        if title.trim().starts_with("TFT") || title.contains("Teamfight Tactics") {
+            return Some(window);
+        }
+        last = Some(window);
+    }
+}
+
+/// Where the inside of the window is on the screen.
+fn area(window: HWND) -> Option<RECT> {
+    let (mut inside, mut corner) = (RECT::default(), POINT::default());
+    // SAFETY: both structs outlive the calls.
+    unsafe {
+        GetClientRect(window, &mut inside).ok()?;
+        if !ClientToScreen(window, &mut corner).as_bool() {
+            return None;
+        }
+    }
+    (inside.right > 0 && inside.bottom > 0).then_some(RECT {
+        left: corner.x,
+        top: corner.y,
+        right: corner.x + inside.right,
+        bottom: corner.y + inside.bottom,
+    })
+}
+
+fn place(area: &RECT, part: Part) -> RECT {
+    let (width, height) = ((area.right - area.left) as f32, (area.bottom - area.top) as f32);
+    let left = area.left + (part.x * width) as i32;
+    let top = area.top + (part.y * height) as i32;
+    RECT {
+        left,
+        top,
+        right: left + ((part.w * width) as i32).max(1),
+        bottom: top + ((part.h * height) as i32).max(1),
+    }
+}
+
+fn overlap(a: &RECT, b: &RECT) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/// Remembers how a part looked and tells when it is worth reading.
+#[derive(Default)]
+struct Watch {
+    last: Vec<u8>,
+    read: Vec<u8>,
+    moving_since: Option<Instant>,
+    /// Reads in a row that gave nothing.
+    misses: u32,
+    last_read: Option<Instant>,
+}
+
+/// Something that keeps moving, such as an animation, is read this often.
+const MOVING: Duration = Duration::from_secs(2);
+const LONGEST_WAIT: Duration = Duration::from_secs(8);
+
+impl Watch {
+    /// True when the part changed and has settled, or could not be read before
+    /// and deserves another try.
+    fn is_due(&mut self, look: Vec<u8>, now: Instant) -> bool {
+        let settled = !differ(&self.last, &look);
+        self.last = look;
+        let rested = |wait: Duration| {
+            self.last_read
+                .is_none_or(|last| now.duration_since(last) >= wait)
+        };
+        let retry = Duration::from_millis(400 << self.misses.min(5)).min(LONGEST_WAIT);
+        let due = if !differ(&self.read, &self.last) {
+            self.moving_since = None;
+            self.misses > 0 && rested(retry)
+        } else if settled {
+            // Changes that keep giving nothing are not worth every tick.
+            self.misses < 3 || rested(MOVING)
+        } else {
+            let since = *self.moving_since.get_or_insert(now);
+            now.duration_since(since) >= MOVING && rested(retry)
+        };
+        if due {
+            self.read.clone_from(&self.last);
+            self.moving_since = None;
+            self.last_read = Some(now);
+        }
+        due
+    }
+
+    fn done(&mut self, success: bool) {
+        self.misses = if success { 0 } else { self.misses + 1 };
+    }
+}
+
+/// Cells of the picture that differ by more than noise.
+fn differ(a: &[u8], b: &[u8]) -> bool {
+    a.len() != b.len() || a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 14)
+}
+
+#[derive(Default)]
+struct Watches {
+    round: Watch,
+    level: Watch,
+    gold: Watch,
+    shop: Watch,
+}
+
+pub struct Eyes {
+    ocr: Ocr,
+    watches: Watches,
+    /// A round that does not fit, until it is seen a second time.
+    odd_round: Option<Round>,
+    round: Option<Round>,
+    /// Text recognitions so far, for the report.
+    pub reads: u32,
+}
+
+impl Eyes {
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {
+            ocr: Ocr::new()?,
+            watches: Watches::default(),
+            odd_round: None,
+            round: None,
+            reads: 0,
+        })
+    }
+
+    pub fn forget(&mut self) {
+        self.watches = Watches::default();
+        (self.round, self.odd_round) = (None, None);
+    }
+
+    /// One look at the game. `own` is the overlay's window, which may cover a part.
+    pub fn look(
+        &mut self,
+        game: HWND,
+        own: &RECT,
+        names: &Names,
+        now: Instant,
+    ) -> Result<Vec<Seen>, String> {
+        // Something else may be in front of the game. Tests bring their own window.
+        // SAFETY: a plain query.
+        let in_front = unsafe { GetForegroundWindow() } == game;
+        if !in_front && std::env::var_os("TFT_LIVE_WINDOW").is_none() {
+            return Ok(Vec::new());
+        }
+        let area = area(game).ok_or("the game window is gone")?;
+        let free = |part: Part| !overlap(&place(&area, part), own);
+        let looks = |part: Part, cell: u32| -> Result<Vec<u8>, String> {
+            Ok(capture(&place(&area, part), 1, u32::MAX)?.look(cell))
+        };
+        let mut seen = Vec::new();
+        let watches = &mut self.watches;
+
+        if free(ROUND) && watches.round.is_due(looks(ROUND, 4)?, now) {
+            self.reads += 1;
+            let image = capture(&place(&area, ROUND), 1, ROUND_SIDE)?;
+            let found = read_round(&self.ocr, &image)?;
+            let new = found.filter(|new| fits(self.round, &mut self.odd_round, *new));
+            watches.round.done(new.is_some());
+            if let Some(new) = new {
+                self.round = Some(new);
+                seen.push(Seen::Round(new));
+            }
+        }
+        if free(LEVEL) && watches.level.is_due(looks(LEVEL, 4)?, now) {
+            self.reads += 1;
+            let image = capture(&place(&area, LEVEL), 1, LEVEL_SIDE)?;
+            let (level, xp) = read_level(&self.ocr, &image, &names.xp)?;
+            watches.level.done(level.is_some());
+            seen.extend(level.map(|level| Seen::Level(level, xp)));
+        }
+        if free(GOLD) && watches.gold.is_due(looks(GOLD, 4)?, now) {
+            self.reads += 1;
+            let image = capture(&place(&area, GOLD), 1, GOLD_SIDE)?;
+            let gold = read_gold(&self.ocr, &image)?;
+            watches.gold.done(gold.is_some());
+            seen.extend(gold.map(Seen::Gold));
+        }
+        if free(SHOP) && watches.shop.is_due(looks(SHOP, 8)?, now) {
+            self.reads += 1;
+            let shop = place(&area, SHOP);
+            let mut lines = self.ocr.read(&capture(&shop, 2, self.ocr.max_side)?)?;
+            lines.extend(self.ocr.read(&capture(&shop, 1, self.ocr.max_side)?)?);
+            let cards = find_cards(&lines, names);
+            // An empty shop is no failure, but it may also be covered.
+            watches.shop.done(!cards.is_empty());
+            seen.push(Seen::Shop(cards));
+        }
+        Ok(seen)
+    }
+}
+
+/// Rounds only go forward. One that does not is believed the second time.
+fn fits(known: Option<Round>, odd: &mut Option<Round>, new: Round) -> bool {
+    let plausible = known.is_none_or(|old| new >= old && new.stage <= old.stage + 1);
+    if plausible || *odd == Some(new) {
+        *odd = None;
+        return true;
+    }
+    *odd = Some(new);
+    false
+}
+
+/// Top-down BGRA pixels.
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+/// Copies a part of the screen, enlarged `scale` times, within `max_side` pixels.
+fn capture(from: &RECT, scale: u32, max_side: u32) -> Result<Image, String> {
+    let (w, h) = (from.right - from.left, from.bottom - from.top);
+    let fit = (max_side as f32 / w.max(h) as f32).min(scale as f32);
+    let out_w = ((w as f32 * fit) as i32).max(1);
+    let out_h = ((h as f32 * fit) as i32).max(1);
+    let mut pixels = vec![0u8; out_w as usize * out_h as usize * 4];
+    let mut header = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: out_w,
+            biHeight: -out_h, // negative = top-down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: every handle is released below on all paths, and `pixels` holds
+    // exactly out_w * out_h 32-bit pixels, as described by `header`.
+    let (copied, lines) = unsafe {
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, out_w, out_h);
+        let previous = SelectObject(memory, bitmap.into());
+        SetStretchBltMode(memory, HALFTONE);
+        let copied = StretchBlt(
+            memory,
+            0,
+            0,
+            out_w,
+            out_h,
+            Some(screen),
+            from.left,
+            from.top,
+            w,
+            h,
+            SRCCOPY,
+        )
+        .as_bool();
+        SelectObject(memory, previous);
+        let lines = GetDIBits(
+            memory,
+            bitmap,
+            0,
+            out_h as u32,
+            Some(pixels.as_mut_ptr().cast::<c_void>()),
+            &mut header,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(memory);
+        ReleaseDC(None, screen);
+        (copied, lines)
+    };
+    if !copied || lines != out_h {
+        return Err("Windows returned no screen image".into());
+    }
+    // GDI leaves alpha at 0; OCR expects opaque pixels.
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel[3] = 255;
+    }
+    Ok(Image {
+        width: out_w as u32,
+        height: out_h as u32,
+        pixels,
+    })
+}
+
+impl Image {
+    /// Brightness of the picture in cells of `cell` pixels.
+    fn look(&self, cell: u32) -> Vec<u8> {
+        let (columns, rows) = (self.width.div_ceil(cell), self.height.div_ceil(cell));
+        let mut sums = vec![(0u32, 0u32); (columns * rows) as usize];
+        for (y, row) in self.pixels.chunks_exact(self.width as usize * 4).enumerate() {
+            let first = (y as u32 / cell * columns) as usize;
+            for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+                let sum = &mut sums[first + x / cell as usize];
+                sum.0 += u32::from(pixel[0].max(pixel[1]).max(pixel[2]));
+                sum.1 += 1;
+            }
+        }
+        sums.iter().map(|(sum, count)| (sum / count.max(&1)) as u8).collect()
+    }
+
+    /// Dark text on white, enlarged, from a part of the image. Coloured text on
+    /// a busy background becomes readable for OCR.
+    fn clear_text(&self, part: Part, scale: u32, padding: u32) -> Self {
+        let (width, height) = (self.width as f32, self.height as f32);
+        let (left, top) = (part.x * width, part.y * height);
+        let wide = ((part.w * width) as u32 * scale).max(1);
+        let tall = ((part.h * height) as u32 * scale).max(1);
+        let bright = |x: usize, y: usize| {
+            let x = x.min(self.width as usize - 1);
+            let y = y.min(self.height as usize - 1);
+            let at = (y * self.width as usize + x) * 4;
+            let [b, g, r] = [0, 1, 2].map(|channel| self.pixels[at + channel]);
+            f32::from(b.max(g).max(r))
+        };
+        let mut light = Vec::with_capacity((wide * tall) as usize);
+        for y in 0..tall {
+            for x in 0..wide {
+                let place =
+                    |at: u32, start: f32| (start + (at as f32 + 0.5) / scale as f32 - 0.5).max(0.0);
+                let (x, y) = (place(x, left), place(y, top));
+                let (column, row) = (x as usize, y as usize);
+                let (dx, dy) = (x.fract(), y.fract());
+                let upper = bright(column, row) * (1.0 - dx) + bright(column + 1, row) * dx;
+                let lower = bright(column, row + 1) * (1.0 - dx) + bright(column + 1, row + 1) * dx;
+                light.push(upper * (1.0 - dy) + lower * dy);
+            }
+        }
+        // The darkest fifth counts as the background.
+        let mut sorted = light.clone();
+        sorted.sort_by(f32::total_cmp);
+        let (low, high) = (sorted[sorted.len() / 5], sorted[sorted.len() - 1]);
+        let (full_w, full_h) = (wide + 2 * padding, tall + 2 * padding);
+        let mut pixels = vec![255; (full_w * full_h * 4) as usize];
+        for (index, value) in light.into_iter().enumerate() {
+            let (x, y) = (index as u32 % wide + padding, index as u32 / wide + padding);
+            let dark = ((value - low) / (high - low + 1.0)).clamp(0.0, 1.0);
+            let at = ((y * full_w + x) * 4) as usize;
+            pixels[at..at + 3].fill((255.0 * (1.0 - dark)) as u8);
+        }
+        Self {
+            width: full_w,
+            height: full_h,
+            pixels,
+        }
+    }
+}
+
+fn text(line: &[Word]) -> String {
+    let words: Vec<&str> = line.iter().map(|word| word.text.as_str()).collect();
+    words.join(" ")
+}
+
+/// Sizes are tried until one gives a round.
+fn read_round(ocr: &Ocr, image: &Image) -> Result<Option<Round>, String> {
+    for scale in [3, 5, 2] {
+        let lines = ocr.read(&image.clear_text(ROUND_DIGITS, scale, PADDING))?;
+        if let Some(round) = lines.iter().find_map(|line| Round::find(&text(line))) {
+            return Ok(Some(round));
+        }
+    }
+    // The tight cut assumes the usual interface size.
+    let lines = ocr.read(&image.clear_text(WHOLE, 3, PADDING))?;
+    Ok(lines.iter().find_map(|line| Round::find(&text(line))))
+}
+
+fn read_level(ocr: &Ocr, image: &Image, needed: &[u32]) -> Result<(Option<u8>, Option<u32>), String> {
+    let mut best = (None, None);
+    for scale in [3, 2, 4] {
+        let lines = ocr.read(&image.clear_text(WHOLE, scale, PADDING))?;
+        let words: Vec<&str> = lines.iter().flatten().map(|word| &*word.text).collect();
+        let (level, xp) = level_and_xp(&words, needed);
+        best = (best.0.or(level), best.1.or(xp));
+        if best.0.is_some() && best.1.is_some() {
+            break;
+        }
+    }
+    Ok(best)
+}
+
+/// From words such as "Lvl.", "7", "6/60".
+fn level_and_xp(words: &[&str], needed: &[u32]) -> (Option<u8>, Option<u32>) {
+    let level = words
+        .iter()
+        .filter_map(|word| word.trim_end_matches('.').parse::<u8>().ok())
+        .find(|level| (1..=11).contains(level));
+    let xp = words.iter().find_map(|word| {
+        let (have, need) = word.split_once('/')?;
+        let (have, need): (u32, u32) = (have.parse().ok()?, need.parse().ok()?);
+        let expected = *needed.get(usize::from(level?) - 1)?;
+        (need == expected && have < need).then_some(have)
+    });
+    (level, xp)
+}
+
+fn read_gold(ocr: &Ocr, image: &Image) -> Result<Option<u32>, String> {
+    for scale in [3, 4] {
+        let Some(number) = repeat_number(&image.clear_text(WHOLE, scale, 0)) else {
+            continue;
+        };
+        let lines = ocr.read(&number)?;
+        let words = lines.iter().flatten().map(|word| &*word.text);
+        if let Some(gold) = one_of_three(&words.collect::<String>()) {
+            return Ok(Some(gold));
+        }
+    }
+    Ok(None)
+}
+
+/// OCR does not see a single digit, but it does see three of them. The coin in
+/// front and the border around are left out. `image` is dark on white.
+fn repeat_number(image: &Image) -> Option<Image> {
+    const TIMES: usize = 3;
+    let (width, height) = (image.width as usize, image.height as usize);
+    let dark = |at: usize| image.pixels[at * 4] < 145;
+    let mut seen = vec![false; width * height];
+    // Connected shapes: left and right end, and their pixels.
+    let mut shapes: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+    for start in 0..width * height {
+        if seen[start] || !dark(start) {
+            continue;
+        }
+        seen[start] = true;
+        let mut shape = vec![start];
+        let mut next = 0;
+        while let Some(at) = shape.get(next).copied() {
+            next += 1;
+            let (x, y) = (at % width, at / width);
+            let around = [
+                (x > 0).then(|| at - 1),
+                (x + 1 < width).then(|| at + 1),
+                (y > 0).then(|| at - width),
+                (y + 1 < height).then(|| at + width),
+            ];
+            for other in around.into_iter().flatten() {
+                if !seen[other] && dark(other) {
+                    seen[other] = true;
+                    shape.push(other);
+                }
+            }
+        }
+        let span = |of: fn(usize, usize) -> usize| {
+            let all = shape.iter().map(|at| of(*at, width));
+            (all.clone().min().unwrap_or(0), all.max().unwrap_or(0))
+        };
+        let ((left, right), (top, bottom)) = (span(|at, w| at % w), span(|at, w| at / w));
+        let inside = left > 0 && top > 0 && right + 1 < width && bottom + 1 < height;
+        if inside && (bottom - top) * 10 >= height * 3 {
+            shapes.push((left, right, shape));
+        }
+    }
+    // Digits stand close together, the coin a little further to the left.
+    shapes.sort();
+    let mut digits: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+    for shape in shapes {
+        if digits
+            .last()
+            .is_some_and(|last| shape.0 > last.1 + height / 10)
+        {
+            digits.clear();
+        }
+        digits.push(shape);
+    }
+    let left = digits.first()?.0;
+    let right = digits.iter().map(|digit| digit.1).max()?;
+
+    let padding = PADDING as usize;
+    let step = right - left + 1 + 10;
+    let (full_w, full_h) = (TIMES * step + 2 * padding, height + 2 * padding);
+    let mut pixels = vec![255; full_w * full_h * 4];
+    for at in digits.iter().flat_map(|digit| &digit.2) {
+        for time in 0..TIMES {
+            let x = at % width - left + time * step + padding;
+            let to = ((at / width + padding) * full_w + x) * 4;
+            pixels[to..to + 3].copy_from_slice(&image.pixels[at * 4..at * 4 + 3]);
+        }
+    }
+    Some(Image {
+        width: full_w as u32,
+        height: full_h as u32,
+        pixels,
+    })
+}
+
+/// "646464" is 64. Anything that does not repeat was misread.
+fn one_of_three(text: &str) -> Option<u32> {
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    let (first, rest) = digits.split_at(digits.len() / 3);
+    let same = !first.is_empty() && rest == first.repeat(2);
+    same.then(|| first.parse().ok())?
+        .filter(|gold| *gold <= 300)
+}
+
+/// Champions in the shop from left to right, repeats included. The lines may
+/// come from several reads of the same shop.
+fn find_cards(lines: &[Line], names: &Names) -> Vec<usize> {
+    let mut cards: Vec<(usize, f32)> = Vec::new();
+    for line in lines {
+        let mut start = 0;
+        while start < line.len() {
+            // A cost next to a name is not a part of it.
+            if !line[start].text.chars().any(char::is_alphabetic) {
+                start += 1;
+                continue;
+            }
+            let longest = (line.len() - start).min(3);
+            let hit = (1..=longest).rev().find_map(|count| {
+                Some((names.closest(&text(&line[start..start + count]))?, count))
+            });
+            let Some((name, count)) = hit else {
+                start += 1;
+                continue;
+            };
+            let left = line[start].left;
+            if cards.iter().all(|(_, other)| (other - left).abs() > SAME_CARD) {
+                cards.push((name, left));
+            }
+            start += count;
+        }
+    }
+    cards.sort_by(|a, b| a.1.total_cmp(&b.1));
+    cards.into_iter().map(|(name, _)| name).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_is_read_once_after_it_settles() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut watch = Watch::default();
+        // The first look has nothing to compare with.
+        assert!(!watch.is_due(vec![10; 4], at(0)));
+        assert!(watch.is_due(vec![12; 4], at(400)));
+        watch.done(true);
+        // Noise is no change.
+        assert!(!watch.is_due(vec![20; 4], at(800)));
+        assert!(!watch.is_due(vec![90; 4], at(1200)));
+        assert!(watch.is_due(vec![90; 4], at(1600)));
+        watch.done(true);
+        assert!(!watch.is_due(vec![90; 4], at(60_000)));
+        // A shop that opens is read at once, even after many misses.
+        watch.misses = 5;
+        assert!(!watch.is_due(vec![0; 4], at(60_400)));
+        assert!(watch.is_due(vec![0; 4], at(60_800)));
+    }
+
+    #[test]
+    fn something_that_keeps_moving_is_read_rarely() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        let mut reads = 0;
+        for tick in 0..150u64 {
+            let look = vec![if tick % 2 == 0 { 0 } else { 200 }; 4];
+            let now = start + Duration::from_millis(tick * 400);
+            if watch.is_due(look, now) {
+                reads += 1;
+                watch.done(false);
+            }
+        }
+        // A minute of an animation that never gives any text.
+        assert!((4..=12).contains(&reads), "{reads}");
+    }
+
+    #[test]
+    fn rounds_go_forward_unless_seen_twice() {
+        let round = |stage, round| Round { stage, round };
+        let mut odd = None;
+        assert!(fits(None, &mut odd, round(4, 5)));
+        assert!(fits(Some(round(2, 7)), &mut odd, round(3, 1)));
+        assert!(!fits(Some(round(3, 1)), &mut odd, round(8, 1)));
+        assert!(!fits(Some(round(3, 1)), &mut odd, round(2, 1)));
+        assert!(fits(Some(round(3, 1)), &mut odd, round(2, 1)));
+        assert_eq!(Round::find("x 4 \u{2014} 2"), Some(round(4, 2)));
+        assert_eq!(Round::find("0 4 \u{2013} 2 16"), None);
+        assert_eq!(Round::find("16"), None);
+        assert_eq!(Round::find("3-10"), Some(round(3, 10)));
+        assert_eq!(Round::find("3-11"), None);
+        assert_eq!(Round::find("3-0"), None);
+    }
+
+    #[test]
+    fn a_changed_digit_changes_the_look() {
+        let picture = |bright: std::ops::Range<usize>| {
+            let mut pixels = vec![30u8; 40 * 20 * 4];
+            for y in 6..14 {
+                for x in bright.clone() {
+                    pixels[(y * 40 + x) * 4..][..3].fill(240);
+                }
+            }
+            Image { width: 40, height: 20, pixels }.look(4)
+        };
+        assert_eq!(picture(10..12).len(), 50);
+        assert!(differ(&picture(10..12), &picture(10..15)));
+        assert!(!differ(&picture(10..12), &picture(10..12)));
+    }
+
+    #[test]
+    fn numbers_are_checked() {
+        let xp = [2, 2, 6, 10, 20, 36, 60, 68, 68];
+        assert_eq!(level_and_xp(&["Lvl.", "7", "6/60"], &xp), (Some(7), Some(6)));
+        assert_eq!(level_and_xp(&["Lvl.", "8", "6/60"], &xp), (Some(8), None));
+        assert_eq!(level_and_xp(&["Lvl.", "12"], &xp), (None, None));
+        assert_eq!(one_of_three("50 50 50"), Some(50));
+        assert_eq!(one_of_three("e 64 64 6"), None);
+        assert_eq!(one_of_three(""), None);
+    }
+
+    #[test]
+    fn cards_repeat_but_a_second_read_does_not_add_any() {
+        let names = Names::embedded();
+        let line = |words: &[(&str, f32)]| -> Line {
+            let word = |(text, left): &(&str, f32)| Word {
+                text: (*text).to_owned(),
+                left: *left,
+            };
+            words.iter().map(word).collect()
+        };
+        let first = line(&[("Jhin", 0.05), ("1", 0.12), ("Twisted", 0.44), ("Fate", 0.5)]);
+        let second = line(&[("Jhin", 0.06), ("Jhin", 0.25)]);
+        let found: Vec<&str> = find_cards(&[first, second], &names)
+            .into_iter()
+            .map(|at| names.champions[at].name.as_str())
+            .collect();
+        assert_eq!(found, ["Jhin", "Jhin", "Twisted Fate"]);
+    }
+
+    #[test]
+    fn the_overlay_can_cover_a_part() {
+        let rect = |left, top, right, bottom| RECT { left, top, right, bottom };
+        assert!(overlap(&rect(0, 0, 10, 10), &rect(9, 9, 20, 20)));
+        assert!(!overlap(&rect(0, 0, 10, 10), &rect(10, 0, 20, 10)));
+    }
+}

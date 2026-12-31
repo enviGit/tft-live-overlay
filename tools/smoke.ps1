@@ -1,0 +1,130 @@
+# Plays a short fake match: writes the files that the TFT client would write,
+# draws the parts of the screen that are read, and checks that the program
+# notices everything by itself. Measures the processor time on the way.
+param([Parameter(Mandatory)][string]$Exe, [string]$Out = "smoke")
+$ErrorActionPreference = "Stop"
+$Exe = (Resolve-Path $Exe).Path
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$logs = Join-Path $Out "logs"
+New-Item -ItemType Directory -Force $logs | Out-Null
+$trace = Join-Path $Out "trace.jsonl"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Dpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+[void][Dpi]::SetProcessDPIAware()
+$secretName = "Secret Player"; $secretId = "secret-puuid-0123456789"
+
+function Wait-Pumping([int]$Milliseconds) {
+    $until = [DateTime]::Now.AddMilliseconds($Milliseconds)
+    while ([DateTime]::Now -lt $until) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 }
+}
+function Write-Log([string[]]$Lines) {
+    $stamp = [DateTime]::UtcNow.ToString("yyyy.MM.dd-HH.mm.ss:fff")
+    $text = ($Lines | ForEach-Object { "[$stamp][  1]$_`r`n" }) -join ""
+    $file = [IO.File]::Open((Join-Path $logs "TFT.log"), "Append", "Write", "ReadWrite, Delete")
+    $bytes = [Text.Encoding]::UTF8.GetBytes($text); $file.Write($bytes, 0, $bytes.Length); $file.Dispose()
+}
+function Write-Stats([int]$Hp, [string[]]$Units) {
+    $piece = { param($id) @{ championName = $id; starLevel = 2; itemNames = @("DA_AdaptiveHelm"); price = 1 } }
+    $me = @{ PUUID = $secretId; riotIdGameName = $secretName; riotIdTagLine = "TEST"; health = $Hp; ffaStanding = 1; boardPieces = @($Units | ForEach-Object { & $piece $_ }) }
+    $others = 1..7 | ForEach-Object { @{ PUUID = "other-$_"; riotIdGameName = "Other $_"; riotIdTagLine = "TEST"; health = 11; ffaStanding = $_ + 1; boardPieces = @(& $piece "DA_Vi19") } }
+    @{ gameId = 77; queueId = 1220; statsBlock = @{ players = @($others) + $me } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $logs "TFTEoGStats.json") -Encoding utf8
+}
+function Get-State { if (Test-Path $trace) { Get-Content $trace -Tail 1 | ConvertFrom-Json } }
+$failed = @()
+function Expect([string]$What, [scriptblock]$Check, [int]$Seconds = 8) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
+        $state = Get-State
+        if ($state -and (& $Check $state)) { "OK    {0}: after {1:N1} s" -f $What, $watch.Elapsed.TotalSeconds; return }
+        Wait-Pumping 50
+    }
+    "FAIL  ${What}: $(Get-State | ConvertTo-Json -Compress)"
+    $script:failed += $What
+}
+function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {}) {
+    $process.Refresh(); $before = $process.TotalProcessorTime.TotalMilliseconds
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    for ($second = 0; $second -lt $Seconds; $second++) {
+        & $EverySecond $second
+        Wait-Pumping ([Math]::Max(0, ($second + 1) * 1000 - $watch.ElapsedMilliseconds))
+    }
+    $process.Refresh()
+    $percent = ($process.TotalProcessorTime.TotalMilliseconds - $before) / $watch.ElapsedMilliseconds * 100
+    "CPU   {0}: {1:N2}% of one core" -f $What, $percent | Tee-Object -Variable line | Out-Host
+    $script:costs += $line
+}
+$costs = @()
+
+Write-Log "Log file open", "RGIOPIdentity: Received an updated game name/tag line: $secretName#TEST", "LogTFT: Entering LobbyState[ETFTLobbyState::Frontend]"
+$env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW = "TFT smoke"
+$process = Start-Process $Exe -PassThru
+try {
+    Start-Sleep 2
+    Measure-Cpu "waiting for the game" 8
+
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = "TFT smoke"; $form.FormBorderStyle = "None"; $form.WindowState = "Maximized"
+    $form.BackColor = [System.Drawing.Color]::FromArgb(16, 20, 28)
+    $form.Show(); Wait-Pumping 500
+    $area = $form.ClientRectangle
+    "Screen: $($area.Width) x $($area.Height)"
+    function Add-Text([string]$Text, [double]$X, [double]$Y) {
+        $label = New-Object System.Windows.Forms.Label
+        $label.Text = $Text; $label.AutoSize = $true; $label.ForeColor = [System.Drawing.Color]::White
+        $label.Font = New-Object System.Drawing.Font "Segoe UI", 10
+        $label.Location = New-Object System.Drawing.Point ([int]($X * $area.Width)), ([int]($Y * $area.Height))
+        $label.Padding = 0; $label.Margin = 0
+        $form.Controls.Add($label); $label
+    }
+    $round = Add-Text "1-2" 0.393 0.008
+    $level = Add-Text "Lvl. 4" 0.146 0.818
+    $xp = Add-Text "2/10" 0.205 0.818
+    $gold = Add-Text "12" 0.490 0.818
+    $shop = 0..4 | ForEach-Object { Add-Text @("Jax", "Ezreal", "Jhin", "Ashe", "Jhin")[$_] (0.255 + 0.105 * $_) 0.96 }
+
+    Write-Log "RMS for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS' payload '{`"id`":77,`"queueId`":1220,`"playerCredentials`":{`"gameId`":77,`"puuid`":`"$secretId`"}}'", "LogTFT: Entering LobbyState[ETFTLobbyState::InGame]"
+    Expect "the match started" { param($s) $s.playing -and $s.queue -eq 1220 }
+    Expect "round 1-2" { param($s) $s.round -eq "1-2" }
+    Expect "level 4" { param($s) $s.level -eq 4 }
+    Expect "gold 12" { param($s) $s.gold -eq 12 }
+    Expect "five cards in the shop" { param($s) ($s.shop -join ",") -eq "Jax,Ezreal,Jhin,Ashe,Jhin" }
+
+    Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]"
+    Expect "combat" { param($s) $s.phase -eq "walka" }
+    Write-Stats 3 "DA_19_Ahri", "DA_Ashe19"
+    Expect "own HP and board from the file" { param($s) $s.hp -eq 3 -and $s.units -eq 2 }
+    $gold.Text = "54"; Expect "gold 54" { param($s) $s.gold -eq 54 }
+    $gold.Text = "7"; Expect "gold 7" { param($s) $s.gold -eq 7 }
+    $round.Text = "1-3"; Expect "round 1-3" { param($s) $s.round -eq "1-3" }
+    $level.Text = "Lvl. 5"; $xp.Text = "6/20"; Expect "level 5" { param($s) $s.level -eq 5 }
+    $shop[0].Text = "Ahri"; Expect "a new card" { param($s) $s.shop[0] -eq "Ahri" }
+    $round.Text = "2-10"; Expect "round 2-10" { param($s) $s.round -eq "2-10" }
+
+    $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
+    Measure-Cpu "match, nothing changes" 12 { Write-Log (& $chatter) }
+    Measure-Cpu "match, gold every second and shop every 3 s" 15 {
+        param($second)
+        Write-Log (& $chatter)
+        $gold.Text = "$(20 + $second)"
+        if ($second % 3 -eq 0) { $shop[1].Text = @("Vi", "Ezreal", "Annie")[($second / 3) % 3] }
+    }
+    $form.Refresh(); Wait-Pumping 6000
+    $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
+    $shot.Save((Join-Path $Out "match.png"))
+
+    Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
+    Expect "the match ended" { param($s) -not $s.playing }
+    $process.Refresh()
+    "Memory: {0:N0} MB private, {1:N0} MB working set" -f ($process.PrivateMemorySize64 / 1MB), ($process.WorkingSet64 / 1MB)
+    if ($process.HasExited) { $failed += "the program closed by itself" }
+    foreach ($file in Get-ChildItem $Out -File -Include *.jsonl, *.txt -Recurse | Where-Object DirectoryName -ne $logs) {
+        if (Select-String -Path $file -Pattern $secretName, $secretId, "Other 1" -SimpleMatch -Quiet) { $failed += "$($file.Name) contains player data" }
+    }
+}
+finally {
+    if (-not $process.HasExited) { Stop-Process $process }
+}
+""; $costs
+if ($failed) { throw "Failed: $($failed -join '; ')" }

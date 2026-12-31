@@ -1,0 +1,7 @@
+# Dev machine is ARM64, the gaming PC is x64: always build for x64.
+[build]
+target = "x86_64-pc-windows-msvc"
+
+# Static CRT, so the target PC needs no Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
