@@ -20,7 +20,7 @@ use windows::{
 use crate::{
     lang::tr,
     paint::{Align, Font, Op, Rect, Surface, picture, with_icons},
-    screen::{CARD_WIDTH, CARDS, FIRST_CARD, keep_out},
+    screen::{CARD_WIDTH, CARDS, FIRST_CARD, OFFER_CARDS, keep_out},
     ui,
     web::{ICON, Icons},
 };
@@ -43,7 +43,6 @@ const HEX_WIDTH: f32 = 114.7;
 const TAGS_AT: f32 = 0.876;
 const TAG_HEIGHT: f32 = 0.022;
 /// Middles of the three augment cards, and the free place under them.
-const OFFER: [f32; 3] = [0.2757, 0.5, 0.7236];
 const GRADES_AT: f32 = 0.769;
 const GRADE_HEIGHT: f32 = 0.034;
 
@@ -58,11 +57,8 @@ pub enum State {
     Missing,
     /// On sale right now.
     InShop,
-    /// Bought.
+    /// Bought. Nobody writes down where it stands, so its hex stays marked.
     Held,
-    /// It fought already, so it most likely stands here. Only its items and
-    /// stars are drawn, below its feet.
-    Fielded,
 }
 
 /// One champion of the plan on its hex.
@@ -170,7 +166,7 @@ impl Marks {
             self.offer.hide();
         } else if !self.offer.visible || grades != self.grades {
             let screen = Screen::new(size(area));
-            let canvas = tag_row(&screen, &grades, &OFFER, [GRADES_AT, GRADE_HEIGHT], grade);
+            let canvas = tag_row(&screen, &grades, &OFFER_CARDS, [GRADES_AT, GRADE_HEIGHT], grade);
             self.offer
                 .put(above, &canvas, area, w!("TFT Live augments"));
             self.grades = grades;
@@ -371,34 +367,27 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
     // belongs here, how many stars it needs and which items.
     let size = 19.0 * scale;
     let y = y + 24.0 * scale;
-    let portrait = unit.state != State::Fielded;
-    if portrait {
-        let (line, width) = match unit.state {
-            State::InShop => (GOLD, 2.4),
-            _ => (color, 1.6),
-        };
-        canvas.polygon(&hex, line, 0.7, Some(width * scale));
-    }
+    let (line, width) = match unit.state {
+        State::InShop => (GOLD, 2.4),
+        _ => (color, 1.6),
+    };
+    canvas.polygon(&hex, line, 0.7, Some(width * scale));
     let (icon_step, star_step) = (size + 2.0 * scale, 10.0 * scale);
-    let icon_count = unit.items.len() + usize::from(portrait);
-    let mut at = x - (icon_count as f32 - 1.0) * icon_step / 2.0;
-    if portrait {
-        match icon {
-            Some(icon) => canvas.icon([at, y], size, icon, size / 2.0),
-            // Still on its way from the network.
-            None => canvas.disc([at, y], size / 2.0, color),
-        }
-        canvas.ring([at, y], size / 2.0, color, 1.4 * scale);
-        at += icon_step;
+    let mut at = x - unit.items.len() as f32 * icon_step / 2.0;
+    match icon {
+        Some(icon) => canvas.icon([at, y], size, icon, size / 2.0),
+        // Still on its way from the network.
+        None => canvas.disc([at, y], size / 2.0, color),
     }
+    canvas.ring([at, y], size / 2.0, color, 1.4 * scale);
     for item in &unit.items {
+        at += icon_step;
         if let Some(icon) = icons.get(item) {
             canvas.icon([at, y], size, icon, 4.5 * scale);
         }
-        at += icon_step;
     }
     // Under the icons, where the hex gets narrow.
-    let y = if icon_count > 0 { y + 13.0 * scale } else { y };
+    let y = y + 13.0 * scale;
     for star in 0..unit.stars {
         let x = x + (f32::from(star) - f32::from(unit.stars - 1) / 2.0) * star_step;
         canvas.star([x, y], 5.6 * scale, DARK);
@@ -817,14 +806,6 @@ mod tests {
             assert_eq!(canvas.pixel(x, y), [0; 4]);
             assert_eq!(marks.tiles.len(), 1);
         }
-        // After a fight only stars and items are left, below the feet.
-        let canvas = marks.paint_board(&[unit(3, 6, State::Fielded)]);
-        let painted = canvas.pixels.as_chunks::<4>().0.iter().enumerate();
-        let painted: Vec<f32> = painted
-            .filter(|(_, pixel)| pixel[3] > 0)
-            .map(|(at, _)| canvas.top as f32 + (at / canvas.width) as f32)
-            .collect();
-        assert!(!painted.is_empty() && painted.iter().all(|row| *row > y + 10.0));
         // Nothing is cut off at the edges, not even in the last row.
         for row in 0..4 {
             for corner in screen.hex(row, 0).iter().chain(&screen.hex(row, 6)) {

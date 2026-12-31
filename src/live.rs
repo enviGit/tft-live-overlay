@@ -20,10 +20,10 @@ use crate::{
     coach::{self, Fate, Fit, Money},
     encounters::Encounters,
     guide::{Comp, Guide, Late, Spot},
-    items::{self, Cause, Held, Items, Source, Use},
+    items::{self, Held, Items, Source},
     lang::{self, fill, tr},
     marks::{Drawing, Marks, Placed, State, Tag},
-    names::{Effect, Names},
+    names::{Effect, Kind, Names},
     paint::add_icons,
     planner,
     rivals::{self, Partner, Rival, Taken},
@@ -39,6 +39,10 @@ pub const PLAYING_MS: u32 = 400;
 /// take as long as one look at everything.
 pub const QUICK_MS: u32 = 130;
 pub const QUICK_LOOKS: u32 = 3;
+/// While a choice of augments may come up or is there.
+pub const OFFER_MS: u32 = 200;
+/// Augments come up right after a fight.
+const OFFER_COMES: Duration = Duration::from_secs(6);
 pub const WAITING_MS: u32 = 2000;
 const NEW_FILE_EVERY: Duration = Duration::from_secs(5);
 /// The program may stay open for days.
@@ -155,41 +159,6 @@ impl Till {
     }
 }
 
-/// A duplicator that is gone from the bench has copied the champion that it was
-/// meant for right now. One that is back at once was only moved around.
-fn see_copy(
-    hand: &mut Hand,
-    gives: &[Use],
-    last: Option<(usize, Instant)>,
-    [before, after]: [&Held; 2],
-    now: Instant,
-) -> Option<(usize, Instant)> {
-    let mut last = last;
-    let count = |held: &Held, id: &str| held.get(id).copied().unwrap_or(0);
-    for one in gives {
-        if !matches!(one.cause, Cause::Copies(_)) {
-            continue;
-        }
-        let Some(champion) = one.champion else {
-            continue;
-        };
-        if count(after, &one.item) < count(before, &one.item) {
-            hand.copy(champion);
-            last = Some((champion, now));
-        }
-    }
-    let back = |id: &String| id.contains("Duplicator") && count(after, id) > count(before, id);
-    if let Some((champion, since)) = last
-        && now > since
-        && now.duration_since(since) < items::MOVED
-        && after.keys().any(back)
-    {
-        hand.undo_copy(champion);
-        return None;
-    }
-    last
-}
-
 const DOUBLE_UP: u64 = 1160;
 const TOCKERS: u64 = 1220;
 /// After the client wrote the board down, its items are known. What the bench
@@ -232,8 +201,8 @@ pub struct Engine {
     copied: Option<Instant>,
     till: Till,
     placed: items::Placed,
-    /// Who was copied by a duplicator, and when.
-    doubled: Option<(usize, Instant)>,
+    /// Who was copied by a duplicator, how often, and when.
+    doubled: Option<(usize, u32, Instant)>,
     board_since: Option<Instant>,
     looks: u32,
     /// Place of the chosen comp in the guide.
@@ -626,10 +595,7 @@ impl Engine {
             .map(|spot| {
                 let at = self.stands_on(spot);
                 let champion = &self.names.champions[at];
-                let mut fielded = self.live.own.iter().flat_map(|own| &own.units);
-                let state = if fielded.any(|unit| unit.id == champion.id) {
-                    State::Fielded
-                } else if self.has(at) {
+                let state = if self.has(at) {
                     State::Held
                 } else if self.settings.advice && self.in_shop(at) {
                     State::InShop
@@ -722,6 +688,15 @@ impl Engine {
             self.web.update(self.settings.updates);
         }
         changed
+    }
+
+    /// Whether the player may be waiting for the grades of augments.
+    pub fn is_offer_near(&self) -> bool {
+        let live = &self.live;
+        let planned = self.till.planning;
+        let new = planned.is_some_and(|since| since.elapsed() < OFFER_COMES);
+        let wanted = live.playing && live.in_front && self.settings.augments;
+        wanted && live.phase != Some(Phase::Combat) && (new || live.clear == Some(false))
     }
 
     /// Whether quick looks between the others are worth it.
@@ -834,6 +809,38 @@ impl Engine {
         }
     }
 
+    /// A duplicator that is gone from the bench has copied somebody, most likely
+    /// the champion that it is meant for. One that is back soon was only moved.
+    fn see_copy(&mut self, after: &Held, now: Instant) {
+        let none = Held::new();
+        let before = self.live.items.as_ref().unwrap_or(&none);
+        let count = |held: &Held, id: &str| held.get(id).copied().unwrap_or(0);
+        let limit = |id: &str| match self.names.kind(id) {
+            Some(Kind::Duplicator(limit)) => Some(limit),
+            _ => None,
+        };
+        let less = |id: &&String| count(after, id) < count(before, id);
+        let used = before.keys().filter(less).find_map(|id| limit(id));
+        let more = |id: &&String| count(after, id) > count(before, id);
+        let back = after.keys().filter(more).any(|id| limit(id).is_some());
+        if let Some(limit) = used {
+            let meant = self.facts().to_copy(self.comp(), limit);
+            if let Some((champion, stars, missing)) = meant {
+                // Nobody uses one for three stars before the last copy, so one
+                // more was bought unseen. The next fight tells for sure.
+                let last = stars == 3 && missing == 2;
+                let copies = if last { 2 } else { 1 };
+                (0..copies).for_each(|_| self.hand.copy(champion));
+                self.doubled = Some((champion, copies, now));
+            }
+        } else if back
+            && let Some((champion, copies, since)) = self.doubled.take()
+            && now.duration_since(since) < items::MOVED
+        {
+            (0..copies).for_each(|_| self.hand.undo_copy(champion));
+        }
+    }
+
     /// Takes over one thing that was read on the screen.
     fn take_in(&mut self, new: Seen, now: Instant) {
         match new {
@@ -860,20 +867,14 @@ impl Engine {
             Seen::Shift(shift) => self.live.shift = shift,
             Seen::Offer(offer) => self.live.offer = offer,
             Seen::Items(items) => {
-                let known = self.live.items.as_ref();
+                let known = self.live.items.clone();
                 let new_board = self.board_since.is_some_and(|at| now - at < BOARD_IS_NEW);
-                if let Some(before) = known.filter(|_| !new_board) {
+                if let Some(before) = &known.filter(|_| !new_board) {
                     let count = |held: &Held| held.values().map(|&count| usize::from(count)).sum();
                     let (old, left): (usize, usize) = (count(before), count(&items));
                     if old.saturating_sub(left) <= FAST_HANDS {
                         self.placed.see(before, &items, &self.names, now);
-                        self.doubled = see_copy(
-                            &mut self.hand,
-                            &self.view.items.gives,
-                            self.doubled,
-                            [before, &items],
-                            now,
-                        );
+                        self.see_copy(&items, now);
                     }
                 }
                 self.live.items = Some(items);

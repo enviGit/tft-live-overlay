@@ -616,7 +616,7 @@
   "Gold": "Złoto",
   "Level": "Poziom",
   "Keep this shop until combat": "Zostaw ten sklep do walki",
-  "{name}. Reward: {reward}": "{name}. Nagroda: {reward}",
+  "{name}. Likely reward: {reward}": "{name}. Prawdopodobna nagroda: {reward}",
   "another copy": "kolejna kopia",
   "Buy": "Kup",
   "As planned": "Według planu",
@@ -1137,6 +1137,8 @@
   "Then use {item}": "Potem użyj: {item}",
   "Keep": "Zachowaj:",
   "makes {stars}": "od razu {stars}",
-  "for the last copy of {stars}": "na ostatnią kopię do {stars}"
+  "for the last copy of {stars}": "na ostatnią kopię do {stars}",
+  "has room for items": "ma miejsce na itemy",
+  "Windows does not keep the panel out of screenshots on this computer. The program cannot read what lies under it.": "Na tym komputerze Windows nie ukrywa okienka na zrzutach. Program nie odczyta tego, co jest pod nim."
  }
 }

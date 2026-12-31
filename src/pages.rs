@@ -35,6 +35,7 @@ pub struct Pages<'a> {
     pub tab: Option<Tab>,
     /// Another program may already use the key that hides everything.
     pub has_key: bool,
+    pub is_seen: bool,
     /// Where the knob of a switch is, from 0 to 1.
     pub knob: &'a dyn Fn(Switch, bool) -> f32,
 }
@@ -372,7 +373,7 @@ impl Pages<'_> {
             rows.push(
                 Row::new(tr("Keep this shop until combat"))
                     .sub(fill(
-                        "{name}. Reward: {reward}",
+                        "{name}. Likely reward: {reward}",
                         &[("name", &name), ("reward", &reward)],
                     ))
                     .lead(Lead::Sign(sign::STAR, PURPLE))
@@ -503,6 +504,7 @@ impl Pages<'_> {
         match cause {
             Cause::Guide => tr("from the guide").into(),
             Cause::Suits => tr("a good item here").into(),
+            Cause::Room => tr("has room for items").into(),
             Cause::Step(id, step) => {
                 let name = name(id);
                 fill(
@@ -786,10 +788,12 @@ impl Pages<'_> {
                 .opens(Screen::Languages),
             self.switch(tr("Visible in screenshots"), Switch::Shots),
         ]);
-        body.note(
-            tr("While screenshots show the panel, the program cannot read what lies under it."),
-            THIRD,
-        );
+        let note = if self.is_seen {
+            tr("Windows does not keep the panel out of screenshots on this computer. The program cannot read what lies under it.")
+        } else {
+            tr("While screenshots show the panel, the program cannot read what lies under it.")
+        };
+        body.note(note, if self.is_seen { ORANGE } else { THIRD });
         self.update(body);
         body.card(&[self.switch(tr("Update by itself"), Switch::Updates)]);
         body.card(&[Row::new(tr("Quit")).color(RED).action(Action::Quit)]);
@@ -1291,6 +1295,7 @@ mod tests {
                 screen,
                 tab: None,
                 has_key: true,
+                is_seen: true,
                 knob: &knob,
             };
             let scene = pages.build();

@@ -13,7 +13,10 @@ use windows::{
         },
         System::{
             LibraryLoader::GetModuleHandleW,
-            Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL},
+            Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+                THREAD_PRIORITY_NORMAL,
+            },
             WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
         },
         UI::{
@@ -22,8 +25,8 @@ use windows::{
                 SetProcessDpiAwarenessContext,
             },
             Input::KeyboardAndMouse::{
-                MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetCapture, TME_LEAVE,
-                TRACKMOUSEEVENT, TrackMouseEvent, VK_F8,
+                GetAsyncKeyState, MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetCapture,
+                TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_F8, VK_LBUTTON, VK_RBUTTON,
             },
             Shell::{
                 NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -35,7 +38,7 @@ use windows::{
                 GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
                 KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MA_NOACTIVATE, MB_ICONERROR,
                 MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
-                RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_SHOWNOACTIVATE,
+                RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SM_SWAPBUTTON, SW_HIDE, SW_SHOWNOACTIVATE,
                 SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetTimer,
                 SetWindowPos, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu,
                 TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED,
@@ -51,7 +54,7 @@ use windows::{
 
 use crate::{
     lang::{LANGUAGES, tr},
-    live::{Engine, PLAYING_MS, QUICK_LOOKS, QUICK_MS, WAITING_MS},
+    live::{Engine, OFFER_MS, PLAYING_MS, QUICK_LOOKS, QUICK_MS, WAITING_MS},
     paint::{self, Layer, Surface},
     panel::{Content, Frame, Panel, Sheet},
     screen::{game_window, keep_out},
@@ -509,7 +512,16 @@ fn tray(window: HWND, show: bool) {
 /// Looks at the game once.
 fn tick(window: HWND) {
     // A look waits for Windows several times, and a movement would stutter.
-    if with_app(|app| app.moving || app.grip.is_some()) == Some(true) {
+    // The game may take the mouse away, and then nobody says that the button is
+    // up again.
+    let busy = with_app(|app| {
+        if app.grip.is_some() && !is_pressed() {
+            app.grip = None;
+            app.panel.press(None);
+        }
+        app.moving || app.grip.is_some()
+    });
+    if busy == Some(true) {
         return;
     }
     let mut place = RECT::default();
@@ -525,7 +537,9 @@ fn tick(window: HWND) {
         } else {
             app.engine.tick(own)
         };
-        let wanted = if app.engine.is_busy() {
+        let wanted = if app.engine.is_offer_near() {
+            OFFER_MS
+        } else if app.engine.is_busy() {
             QUICK_MS
         } else if app.engine.live.playing {
             PLAYING_MS
@@ -540,8 +554,17 @@ fn tick(window: HWND) {
         return;
     };
     if let Some(milliseconds) = timer {
+        // Nobody waits for the rest, so there the game goes first.
+        let priority = if milliseconds == OFFER_MS {
+            THREAD_PRIORITY_NORMAL
+        } else {
+            THREAD_PRIORITY_BELOW_NORMAL
+        };
         // SAFETY: the window belongs to this thread.
-        unsafe { SetTimer(Some(window), LOOK, milliseconds, None) };
+        unsafe {
+            SetTimer(Some(window), LOOK, milliseconds, None);
+            let _ = SetThreadPriority(GetCurrentThread(), priority);
+        }
     }
     if changed {
         refresh(window);
@@ -555,6 +578,7 @@ fn refresh(window: HWND) {
         if app.out != out {
             app.out = keep_out(window, out);
         }
+        app.panel.is_seen = out && !app.out;
         app.engine.draw(window);
         app.in_menu
     });
@@ -624,6 +648,17 @@ fn mouse() -> [i32; 2] {
     // SAFETY: `point` outlives the call.
     let _ = unsafe { GetCursorPos(&mut point) };
     [point.x, point.y]
+}
+
+/// Whether the button that clicks is down right now. Windows tells about the
+/// physical buttons, which some people have swapped.
+fn is_pressed() -> bool {
+    // SAFETY: plain calls.
+    unsafe {
+        let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        let button = if swapped { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(button.0.into()) < 0
+    }
 }
 
 fn button_down(window: HWND, lparam: LPARAM) {

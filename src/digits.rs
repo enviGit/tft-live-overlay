@@ -356,7 +356,7 @@ pub fn gold(image: &Image, height: f32) -> Option<Gold> {
     None
 }
 
-/// A short number without a coin, such as that of the free rerolls.
+/// A short number that stands alone, such as that of the free rerolls.
 pub fn count(image: &Image, height: f32) -> Option<u32> {
     let glyphs = glyphs(&Plane::new(image), height);
     let digits: Vec<Glyph> = glyphs.into_iter().filter(|g| g.digit.is_some()).collect();
@@ -477,13 +477,13 @@ mod tests {
         } in &samples
         {
             let (kind, text) = label.split_at(1);
-            if kind == "f" {
+            if kind == "f" || kind == "p" {
                 let count = count(image, *height).map(|count| count.to_string());
                 assert_eq!(count.as_deref(), Some(text), "{label}");
                 continue;
             }
             let (gold, stage) = (gold(image, *height), stage(image, *height));
-            if kind == "g" || kind == "p" {
+            if kind == "g" {
                 let gold = gold.unwrap_or_else(|| panic!("{label} not seen"));
                 assert_eq!((gold.value.to_string(), stage), (text.into(), None));
                 assert!(gold.bright > 180, "{label}: {}", gold.bright);

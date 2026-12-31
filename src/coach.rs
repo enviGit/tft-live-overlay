@@ -672,7 +672,15 @@ mod tests {
         // They are worth something without spare gold, too.
         game.gold = 30;
         let only = ask(&game);
-        assert!(matches!(only, Some(Money::Roll { spend: 0, keep: 0, chance: 1.., .. })));
+        assert!(matches!(
+            only,
+            Some(Money::Roll {
+                spend: 0,
+                keep: 0,
+                chance: 1..,
+                ..
+            })
+        ));
         (game.gold, game.free) = (70, 0);
         // Others who hold it make it harder.
         let rival = Player {
@@ -721,12 +729,18 @@ mod tests {
         game.hold(&[duplicator]);
         assert_eq!(need(&game), Some((4, Some(duplicator.into()))));
         let gives = game.facts().items(Some(&comp)).gives;
-        assert_eq!((gives[0].champion, &gives[0].cause), (Some(carry), &Cause::Last(3)));
+        assert_eq!(
+            (gives[0].champion, &gives[0].cause),
+            (Some(carry), &Cause::Last(3))
+        );
         // With eight copies it is time to use it.
         (0..4).for_each(|_| game.hand.copy(carry));
         assert_eq!(need(&game), None);
         let gives = game.facts().items(Some(&comp)).gives;
-        assert_eq!((gives[0].champion, &gives[0].cause), (Some(carry), &Cause::Copies(3)));
+        assert_eq!(
+            (gives[0].champion, &gives[0].cause),
+            (Some(carry), &Cause::Copies(3))
+        );
     }
 
     #[test]

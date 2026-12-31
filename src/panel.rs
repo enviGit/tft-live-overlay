@@ -88,6 +88,8 @@ pub struct Panel {
     small: Option<bool>,
     /// Another program may already use the key that hides everything.
     pub has_key: bool,
+    /// Windows shows the panel in screenshots although it should not.
+    pub is_seen: bool,
     /// Height of the monitor in the units of the panel.
     pub room: f32,
 }
@@ -106,6 +108,7 @@ impl Panel {
             pressed: None,
             small: None,
             has_key,
+            is_seen: false,
             room: 1080.0,
         }
     }
@@ -129,6 +132,7 @@ impl Panel {
             screen: self.screen,
             tab: self.tab,
             has_key: self.has_key,
+            is_seen: self.is_seen,
             knob: &knob,
         };
         self.scene = pages.build();

@@ -693,7 +693,7 @@
   "Gold": "Gold",
   "Level": "Level",
   "Keep this shop until combat": "Shop bis zum Kampf behalten",
-  "{name}. Reward: {reward}": "{name}. Belohnung: {reward}",
+  "{name}. Likely reward: {reward}": "{name}. Wahrscheinliche Belohnung: {reward}",
   "another copy": "noch eine Kopie",
   "Buy": "Kauf",
   "{missing} gold missing": "Es fehlen {missing} Gold",
@@ -1185,6 +1185,8 @@
   "Then use {item}": "Dann {item} nutzen",
   "Keep": "Behalten:",
   "makes {stars}": "ergibt {stars}",
-  "for the last copy of {stars}": "für die letzte Kopie zu {stars}"
+  "for the last copy of {stars}": "für die letzte Kopie zu {stars}",
+  "has room for items": "hat Platz für Items",
+  "Windows does not keep the panel out of screenshots on this computer. The program cannot read what lies under it.": "Windows hält das Fenster auf diesem Computer nicht aus Screenshots heraus. Was darunter liegt, kann das Programm nicht lesen."
  }
 }

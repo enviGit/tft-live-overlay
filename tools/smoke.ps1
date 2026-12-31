@@ -397,6 +397,15 @@ try {
     Set-Dark $false
     Expect "the choice is over" { param($s) $null -eq $s.offer -and -not (Test-Drawing "TFT Live augments") }
     Expect "the plan is back" { Test-Drawing "TFT Live board" }
+    # The panel lies on a card, on a computer where pictures always show it.
+    Show-InPictures $true; Move-Panel -300 0
+    Set-Dark $true
+    foreach ($at in 0..2) { $cards[$at].Text = $names[$at]; $texts[$at].Text = "Gain 3 gold now." }
+    Expect "grades next to the panel" { param($s) $s.offer -and ($s.offer | ForEach-Object { if ($_) { $_[1] } }) -join "," -eq "S,C,A+" }
+    foreach ($label in $cards + $texts) { $label.Text = "" }
+    Set-Dark $false
+    Expect "the second choice is over" { param($s) $null -eq $s.offer }
+    Move-Panel 300 0; Show-InPictures $false
 
     # Items on the bench, with the icons that the program downloaded.
     function Get-Icon([string]$Id) {

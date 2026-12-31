@@ -73,6 +73,11 @@ const SALE: Part = part(0.36, 0.905, 0.20, 0.042);
 /// The names on the cards of an augment choice, and all of the cards.
 const OFFER_NAMES: Part = part(0.18, 0.465, 0.64, 0.085);
 const OFFER: Part = part(0.18, 0.25, 0.64, 0.50);
+/// Middles of the cards, and how far their text goes to each side.
+pub const OFFER_CARDS: [f32; 3] = [0.2757, 0.5, 0.7236];
+const OFFER_TEXT: f32 = 0.066;
+/// Text is this bright in every colour, unlike the moving cards behind it.
+const LIGHT: u8 = 120;
 /// The box under the round that tells in round 1-1 what is special in this
 /// match. It has up to four lines and grows downwards.
 const ENCOUNTER: Part = part(0.385, 0.072, 0.23, 0.115);
@@ -295,9 +300,10 @@ struct Watch {
 /// Something that keeps moving, such as an animation, is read this often.
 const MOVING: Duration = Duration::from_secs(2);
 const LONGEST_WAIT: Duration = Duration::from_secs(8);
-/// The augments fly in on cards that never stand still, and the player waits
-/// for them.
+/// The player waits for the grades of the augments.
 const HASTE: Duration = Duration::from_millis(500);
+/// Reads of the same cards in a row.
+const TRIES: u32 = 4;
 
 impl Watch {
     /// True when the part changed and has settled, or could not be read before
@@ -443,7 +449,7 @@ pub struct Eyes {
     watches: Watches,
     round_strip: Strip<digits::Stage>,
     gold_strip: Strip<digits::Gold>,
-    price_strip: Strip<digits::Gold>,
+    price_strip: Strip<u32>,
     free_strip: Strip<u32>,
     round: Steady<Round>,
     gold: Steady<u32>,
@@ -665,10 +671,10 @@ impl Eyes {
             self.see_encounter(&area, encounters, &mut seen)?;
         }
         match extras.offer {
+            // Also with the panel in front of a card: it makes way as soon as
+            // the other two are known.
             Some(augments) if self.clear != Some(true) || self.names_of_offer.is_some() => {
-                if free(OFFER_NAMES) {
-                    self.see_offer(&area, augments, &mut seen)?;
-                }
+                self.see_offer(&area, augments, &mut seen)?;
             }
             _ => {
                 self.watches.offer = Watch::default();
@@ -729,15 +735,17 @@ impl Eyes {
     /// the mouse, the last number stays.
     fn see_rerolls(&mut self, button: &Image, height: f32, seen: &mut Vec<Seen>) {
         let price = button.part(inside(REROLL_PRICE, REROLL));
-        let read = |image: &Image| digits::gold(image, height * PRICE_DIGIT);
+        let read = |image: &Image| digits::count(image, height * PRICE_DIGIT);
         let free = self.price_strip.find(&price, read).map(|price| {
-            if price.value > 0 {
+            if price > 0 {
                 return 0;
             }
             let count = button.part(inside(REROLL_FREE, REROLL));
             let read = |image: &Image| digits::count(image, height * FREE_DIGIT);
             // It costs nothing, so there is at least this one.
-            self.free_strip.find(&count, read).map_or(1, |count| count.max(1))
+            self.free_strip
+                .find(&count, read)
+                .map_or(1, |count| count.max(1))
         });
         if let Some(free) = self.free.see(free) {
             self.glance.is_free = free > 0;
@@ -896,17 +904,17 @@ impl Eyes {
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
         let part = self.names_of_offer.unwrap_or(OFFER_NAMES);
-        let look = capture(&place(area, part), 1.0, u32::MAX)?.look(8);
+        let small = capture(&place(area, part), 1.0, u32::MAX)?;
+        let look = small.names_only(part).look(12);
         let misses = self.watches.offer.misses;
-        let now = Instant::now();
-        let is_due = if self.names_of_offer.is_none() {
-            let longest = 2 * HASTE;
-            let watch = &mut self.watches.offer;
-            watch.is_due_within(look, now, HASTE, longest)
+        // The same text will not turn into names by reading it again.
+        let longest = if misses < TRIES {
+            2 * HASTE
         } else {
-            self.watches.offer.is_due(look, now)
+            LONGEST_WAIT
         };
-        if !is_due {
+        let watch = &mut self.watches.offer;
+        if !watch.is_due_within(look, Instant::now(), HASTE, longest) {
             return Ok(());
         }
         // The names stand somewhere else than expected, perhaps.
@@ -927,7 +935,9 @@ impl Eyes {
                 self.names_of_offer = Some(names);
             }
             seen.push(Seen::Offer(Some(found.cards)));
-        } else if self.watches.offer.is_lost() && self.names_of_offer.take().is_some() {
+        } else if (self.clear == Some(true) || self.watches.offer.is_lost())
+            && self.names_of_offer.take().is_some()
+        {
             seen.push(Seen::Offer(None));
         }
         Ok(())
@@ -1082,6 +1092,29 @@ impl Image {
         sums.iter()
             .map(|(sum, count)| (sum / count.max(&1)) as u8)
             .collect()
+    }
+
+    /// White where the cards of an offer have light text, black elsewhere. The
+    /// cards glow and move all the time, their text does not. `part` is the
+    /// place of the picture on the screen.
+    fn names_only(&self, part: Part) -> Self {
+        let width = self.width as usize;
+        let on_card = |column: usize| {
+            let x = part.x + (column as f32 + 0.5) / width as f32 * part.w;
+            let mut cards = OFFER_CARDS.iter();
+            cards.any(|middle| (x - middle).abs() < OFFER_TEXT)
+        };
+        let on_card: Vec<bool> = (0..width).map(on_card).collect();
+        let pixels = self.pixels.as_chunks::<4>().0.iter().enumerate();
+        let pixels = pixels.flat_map(|(at, [b, g, r, _])| {
+            let light = on_card[at % width] && *b.min(g).min(r) > LIGHT;
+            [if light { 255 } else { 0 }; 4]
+        });
+        Self {
+            width: self.width,
+            height: self.height,
+            pixels: pixels.collect(),
+        }
     }
 
     /// A copy of a part.
