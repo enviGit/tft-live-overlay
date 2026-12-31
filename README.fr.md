@@ -49,7 +49,7 @@ Riot n'autorise pas d'autres programmes à conseiller selon l'état de la partie
 | En attente du jeu | 0,01 % | |
 | Moment calme d'une partie | 0,6 % | |
 | Les PO et la boutique changent sans arrêt | 2 % | |
-| Pire cas, tout l'écran clignote | 8 % | |
+| Tout l'écran clignote | 8 % | |
 | Mémoire | | 45 Mo |
 | Téléchargement | | 1 Mo |
 

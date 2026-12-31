@@ -49,7 +49,7 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 | Warten auf das Spiel | 0,01 % | |
 | Ruhiger Teil eines Matches | 0,6 % | |
 | Gold und Shop ändern sich ständig | 2 % | |
-| Schlimmster Fall, alles flackert | 8 % | |
+| Der ganze Bildschirm flackert | 8 % | |
 | Arbeitsspeicher | | 45 MB |
 | Download | | 1 MB |
 

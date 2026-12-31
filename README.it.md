@@ -49,7 +49,7 @@ Riot non permette ad altri programmi di dare consigli in base allo stato della p
 | In attesa del gioco | 0,01% | |
 | Momento tranquillo di una partita | 0,6% | |
 | Oro e negozio cambiano di continuo | 2% | |
-| Caso peggiore, tutto lo schermo lampeggia | 8% | |
+| Tutto lo schermo lampeggia | 8% | |
 | Memoria | | 45 MB |
 | Download | | 1 MB |
 

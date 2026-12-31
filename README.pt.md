@@ -49,7 +49,7 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 | Esperando o jogo | 0,01% | |
 | Parte calma de uma partida | 0,6% | |
 | Ouro e loja mudam o tempo todo | 2% | |
-| Pior caso, a tela inteira pisca | 8% | |
+| A tela inteira pisca | 8% | |
 | Memória | | 45 MB |
 | Download | | 1 MB |
 
