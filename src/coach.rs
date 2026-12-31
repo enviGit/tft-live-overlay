@@ -123,8 +123,7 @@ impl Facts<'_> {
                 .collect()
         } else {
             let known = self.units.iter();
-            let known =
-                known.filter_map(|unit| Some((self.names.by_id(&unit.id)?, unit)));
+            let known = known.filter_map(|unit| Some((self.names.by_id(&unit.id)?, unit)));
             let mut known: Vec<_> = known.collect();
             known.sort_by_key(|(at, unit)| {
                 let cost = self.names.champions[*at].cost;
@@ -581,7 +580,10 @@ mod tests {
         let [first, second] = game.names.recipes[&item].clone();
         game.hold(&[&first, &second]);
         let found = game.facts().items(None);
-        assert_eq!((&found.builds[0].item, found.builds[0].champion), (&item, ahri));
+        assert_eq!(
+            (&found.builds[0].item, found.builds[0].champion),
+            (&item, ahri)
+        );
         assert_eq!(Game::new().facts().items(None), Items::default());
     }
 
@@ -622,7 +624,14 @@ mod tests {
         };
         game.level = 8;
         let found = game.facts().money(&fast);
-        assert!(matches!(found, Some(Money::Roll { spend: 38, keep: 0, .. })));
+        assert!(matches!(
+            found,
+            Some(Money::Roll {
+                spend: 38,
+                keep: 0,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -662,13 +671,25 @@ mod tests {
         let mut game = Game::new();
         let fate = Fate::embedded(&game.names);
         let best = |game: &Game, cards| fate.best(&game.cards(cards), &game.names);
-        assert_eq!(best(&game, ["Jhin", "Jhin", "Ashe", "Jhin", "Jhin"]), Some("jhins"));
+        assert_eq!(
+            best(&game, ["Jhin", "Jhin", "Ashe", "Jhin", "Jhin"]),
+            Some("jhins")
+        );
         assert_eq!(best(&game, ["Jhin"; 5]), Some("five"));
         assert_eq!(best(&game, ["Graves"; 5]), Some("graves"));
-        assert_eq!(best(&game, ["Ashe", "Viego", "Qiyana", "Mel", "Elise"]), Some("royal"));
-        assert_eq!(best(&game, ["Ashe", "Sona", "Sona", "Rakan", "Elise"]), Some("sevens"));
+        assert_eq!(
+            best(&game, ["Ashe", "Viego", "Qiyana", "Mel", "Elise"]),
+            Some("royal")
+        );
+        assert_eq!(
+            best(&game, ["Ashe", "Sona", "Sona", "Rakan", "Elise"]),
+            Some("sevens")
+        );
         // The same three, but not next to each other.
-        assert_eq!(best(&game, ["Sona", "Ashe", "Sona", "Rakan", "Elise"]), Some("three"));
+        assert_eq!(
+            best(&game, ["Sona", "Ashe", "Sona", "Rakan", "Elise"]),
+            Some("three")
+        );
         assert_eq!(best(&game, ["?"; 5]), None);
 
         let shop = game.cards(["Jhin"; 5]);

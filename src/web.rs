@@ -130,7 +130,8 @@ impl Web {
                     return;
                 };
                 if let Some(path) = path {
-                    let data = json!({ "shape": SHAPE, "set": set, "fetched": now(), "list": list });
+                    let data =
+                        json!({ "shape": SHAPE, "set": set, "fetched": now(), "list": list });
                     let _ = fs::write(path, data.to_string());
                 }
                 let _ = sender.send(news);

@@ -215,7 +215,11 @@ fn place(area: &RECT, part: Part) -> RECT {
 /// Takes a window out of every picture of the screen, so that the program sees
 /// the game behind it. Works from Windows 10 2004 on. Tells whether it is out.
 pub fn keep_out(window: HWND, out: bool) -> bool {
-    let affinity = if out { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    let affinity = if out {
+        WDA_EXCLUDEFROMCAPTURE
+    } else {
+        WDA_NONE
+    };
     // SAFETY: a plain call for a window of this thread.
     unsafe { SetWindowDisplayAffinity(window, affinity) }.is_ok() && out
 }
@@ -414,7 +418,7 @@ impl Eyes {
         }
         self.looks = self.looks.wrapping_add(1);
         if let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
-            && self.looks % ITEMS_EVERY == 0
+            && self.looks.is_multiple_of(ITEMS_EVERY)
             && free(ITEMS)
             && watches.items.is_due(looks(ITEMS, 8)?, now)
         {

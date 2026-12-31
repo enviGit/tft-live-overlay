@@ -225,10 +225,10 @@ try {
     $names = "Trade Sector", "Commerce Core", "Solo Plate"
     $cards = 0..2 | ForEach-Object { Add-Text $names[$_] (0.24 + 0.22 * $_) 0.5 }
     $texts = 0..2 | ForEach-Object { Add-Text "Gain 3 gold now." (0.24 + 0.22 * $_) 0.6 }
-    Expect "grades of the augments" { param($s) ($s.offer | ForEach-Object { $_[1] }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
+    Expect "grades of the augments" { param($s) $s.offer -and ($s.offer | ForEach-Object { if ($_) { $_[1] } }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
     Expect "the grades are drawn" { Test-Drawing "TFT Live augments" }
     Save-Screen "augments"
-    $cards[0].Text = "Cooking Pot"; Expect "a new augment" { param($s) $s.offer -and $null -eq $s.offer[0][1] -and $s.best -eq 2 }
+    $cards[0].Text = "Cooking Pot"; Expect "a new augment" { param($s) $s.offer -and $s.offer[0] -and $null -eq $s.offer[0][1] -and $s.best -eq 2 }
     foreach ($label in $cards + $texts) { $label.Text = "" }
     Expect "the choice is over" { param($s) $null -eq $s.offer -and -not (Test-Drawing "TFT Live augments") }
     Expect "the plan is back" { Test-Drawing "TFT Live board" }

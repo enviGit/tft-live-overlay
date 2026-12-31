@@ -98,7 +98,7 @@ mod tests {
             let found = chance(&question);
             assert!((found - expected).abs() < 0.01, "{found} is not {expected}");
         };
-        let ask = |cost, odds, copies, kinds, gone, need, gold| Question {
+        let ask = |cost, odds, copies: u32, kinds: u32, gone: u32, need, gold| Question {
             cost,
             odds,
             left: copies - gone,

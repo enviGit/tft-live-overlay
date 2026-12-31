@@ -272,7 +272,11 @@ fn advice(engine: &Engine, lines: &mut Lines) {
     }
     if let Some((name, reward)) = &view.hand {
         wrap(lines, &format!("Układ w sklepie: {name}"), GOLDEN);
-        wrap(lines, &format!("Zostaw go do walki. Nagroda: {reward}"), NORMAL);
+        wrap(
+            lines,
+            &format!("Zostaw go do walki. Nagroda: {reward}"),
+            NORMAL,
+        );
     }
     let buys = engine.buys(", ");
     if !buys.is_empty() {

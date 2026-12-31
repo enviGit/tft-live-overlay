@@ -203,7 +203,9 @@ impl Guide {
                     })
                 })
                 .collect(),
-            hints: hints.map(|(key, lines)| (key.clone(), texts(lines))).collect(),
+            hints: hints
+                .map(|(key, lines)| (key.clone(), texts(lines)))
+                .collect(),
             tempo: plans
                 .map(|(key, steps)| {
                     let steps = steps.as_array().into_iter().flatten();
@@ -380,7 +382,10 @@ mod tests {
         assert!(guide.comps.iter().all(|comp| !comp.tips.is_empty()));
         assert!(guide.comps.iter().all(|comp| !guide.hints(comp).is_empty()));
         assert_eq!((guide.odds(8, 4), guide.odds(3, 5)), (Some(0.3), Some(0.0)));
-        assert_eq!((guide.odds(0, 1), guide.odds(12, 1), guide.odds(8, 6)), (None, None, None));
+        assert_eq!(
+            (guide.odds(0, 1), guide.odds(12, 1), guide.odds(8, 6)),
+            (None, None, None)
+        );
         assert_eq!(guide.sheets.len(), 10);
         assert!(guide.sheets.iter().all(|sheet| sheet.lines.len() > 3));
         assert_eq!(

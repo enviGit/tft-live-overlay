@@ -306,7 +306,10 @@ mod tests {
         let found = augments.find(&lines);
         let ids = found.cards.map(|card| &*augments.list[card.unwrap()].name);
         let name = |id: &str| augments.name_of(id).unwrap();
-        assert_eq!((ids[0], ids[2]), (name("DA_TradeSector"), name("DA_SoloPlate")));
+        assert_eq!(
+            (ids[0], ids[2]),
+            (name("DA_TradeSector"), name("DA_SoloPlate"))
+        );
         assert!((found.top - 0.4).abs() < 0.001 && (found.bottom - 0.5).abs() < 0.001);
         assert_eq!(augments.find(&[]).cards, [None; 3]);
     }

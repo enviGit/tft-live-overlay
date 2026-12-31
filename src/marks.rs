@@ -188,7 +188,8 @@ impl Marks {
             let start = Instant::now();
             let screen = Screen::new(size(area));
             let canvas = tag_row(&screen, &grades, &OFFER, GRADES_AT, GRADE_HEIGHT);
-            self.offer.put(above, &canvas, area, w!("TFT Live augments"));
+            self.offer
+                .put(above, &canvas, area, w!("TFT Live augments"));
             self.grades = grades;
             self.count(start);
         }
