@@ -772,7 +772,11 @@ mod tests {
     fn pictures_are_laid_over_each_other() {
         let red = |size: [i32; 2]| {
             let mut surface = Surface::new(size).unwrap();
-            surface.pixels().as_chunks_mut::<4>().0.fill([0, 0, 255, 255]);
+            surface
+                .pixels()
+                .as_chunks_mut::<4>()
+                .0
+                .fill([0, 0, 255, 255]);
             surface
         };
         let mut below = red([8, 4]);

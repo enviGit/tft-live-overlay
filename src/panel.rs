@@ -26,7 +26,7 @@ const HIGHEST: f32 = 760.0;
 const AROUND: f32 = 8.0;
 
 /// Drawings of one moment that are moved, faded and cut together.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sheet {
     ops: Vec<Op>,
     clip: Option<Rect>,
