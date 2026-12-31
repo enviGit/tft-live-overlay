@@ -457,7 +457,10 @@ mod tests {
             ..Comp::default()
         };
         assert_eq!(augments.best(&cards, Some(&comp), &names, &[]), Some(0));
-        assert_eq!(augments.best(&[Some(solo), None, None], None, &names, &[]), None);
+        assert_eq!(
+            augments.best(&[Some(solo), None, None], None, &names, &[]),
+            None
+        );
         assert_eq!((grade(5.3), grade(1.0), grade(0.2)), ("S+", "D", "D-"));
     }
     #[test]

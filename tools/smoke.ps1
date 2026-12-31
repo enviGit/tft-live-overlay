@@ -447,7 +447,11 @@ try {
     }
     Expect "two champions in the first row" { param($s) @($s.stands | Where-Object { $_[0] -eq 0 }).Count -eq 2 }
     "Places: $($places | ConvertTo-Json -Compress) > $((Get-State).stands | ConvertTo-Json -Compress)"
-    Push "Open(Augments)"; Show-InPictures $true; Save-Panel "augments-taken"; Push "Back"; Save-Panel "augments-main"
+    Show-InPictures $true; Wait-Pumping 800; Save-Panel "augments-main"; Push "Open(Augments)"; Save-Panel "augments-taken"
+    # A wrong guess is taken back with a click, and with another one it is there again.
+    $guesses = @((Get-State).augments).Count
+    Push "Augment(*"; Expect "a corrected augment" { param($s) @($s.augments).Count -eq $guesses - 1 }
+    Push "Back"
     Show-InPictures $false
 
     # Items on the bench, with the icons that the program downloaded.
@@ -690,6 +694,18 @@ try {
     Expect "a comp with an early board" { param($s) $s.comp -like "*Flex" -and $s.panel.screen -eq "Main" }
     Save-Panel "early"; Set-Round "4-2"; Expect "round 4-2 again" { param($s) $s.round -eq "4-2" }
 
+    # A Rock emblem that nobody planned: Pyke is not needed for the trait any more.
+    foreach ($at in 0..12) {
+        if ((Get-State).comp -eq "Trickshot Vayne") { break }
+        Push "Open(Comps)"; Push "Tab(All)"
+        if (@((Get-State).panel.zones | Where-Object { $_[0] -eq "Comp(Some($at))" }).Count) { Push "Comp(Some($at))" } else { Push "Back" }
+    }
+    Expect "Trickshot Vayne" { param($s) $s.comp -eq "Trickshot Vayne" -and -not $s.spare }
+    $boxes[0].Image = Get-Icon "DA_DemonVision19_Emblem"; $boxes[0].Visible = $true
+    Expect "an emblem frees a place" { param($s) $s.spare -and $s.spare[1] -eq "Pyke" -and @($s.spare[2]) -contains "Rell" }
+    Show-InPictures $true; Save-Panel "spare"; Show-InPictures $false
+    $boxes[0].Visible = $false; Expect "the emblem is gone" { param($s) -not $s.spare }
+
     # F8 hides everything and brings it back.
     $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
     [Native]::Press(0x77)
@@ -715,12 +731,12 @@ try {
         Close-Program "during a match, $time"
     }
     # Once for real, as on a new computer: the comps and grades of TFTAcademy.
-    Remove-Item $academy, $graded, $emblems, (Join-Path $beside "tft-live-settings.json")
+    Remove-Item $academy, $graded, $kinds, (Join-Path $beside "tft-live-settings.json")
     $process = Start-Process $Exe -PassThru
     Expect "comps from TFTAcademy" { param($s) $s.comps -gt 10 } 20
     "Comps: $((Get-State).comps)"
     Expect "grades from TFTAcademy" { (Test-Path $graded) -and ((Get-Content $graded -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 200 } 20
-    Expect "tiers of emblems" { (Test-Path $emblems) -and ((Get-Content $emblems -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 10 } 20
+    Expect "tiers of items" { (Test-Path $kinds) -and ((Get-Content $kinds -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 10 } 20
     Expect "no tips and no rivals at first" { param($s) $s.playing -and $s.shop.Count -eq 5 -and $s.buy -eq "" -and $s.fits.Count -eq 0 -and $s.rivals.Count -eq 0 -and $null -eq $s.chance }
     Show-InPictures $true; Save-Panel "first-start"
     Push "Open(Settings)"; Save-Panel "first-settings"; Save-Scrolled "first-settings-2"; Push "Back"

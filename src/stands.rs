@@ -110,7 +110,10 @@ fn pairs<K: Ord>(hexes: &mut [Hex], tough: impl Fn(usize) -> K) {
     };
     let groups = [(0, ahead(hexes, true)), (3, ahead(hexes, false))];
     // Too many for one row: better the guide than half of a plan.
-    if groups.iter().any(|(_, group)| of_two(group.len()).is_none()) {
+    if groups
+        .iter()
+        .any(|(_, group)| of_two(group.len()).is_none())
+    {
         return;
     }
     for (row, mut group) in groups {
@@ -157,7 +160,11 @@ mod tests {
                 single.sort_unstable();
                 single.dedup();
                 assert_eq!(single.len(), comp.board.len(), "{} {wishes:?}", comp.name);
-                assert!(hexes.iter().all(|[row, column]| *row < 4 && *column < COLUMNS));
+                assert!(
+                    hexes
+                        .iter()
+                        .all(|[row, column]| *row < 4 && *column < COLUMNS)
+                );
             }
         }
     }
@@ -169,9 +176,13 @@ mod tests {
             let hexes = arrange(&comp.board, &names, &[Wish::Front(2)]);
             let first = row(&hexes, 0);
             assert_eq!(first.len(), 2, "{}", comp.name);
-            let least = first.iter().map(|at| names.toughness(comp.board[*at].champion));
+            let least = first
+                .iter()
+                .map(|at| names.toughness(comp.board[*at].champion));
             let sent = (0..hexes.len()).filter(|at| comp.board[*at].row == 0 && hexes[*at][0] != 0);
-            let most = sent.map(|at| names.toughness(comp.board[at].champion)).max();
+            let most = sent
+                .map(|at| names.toughness(comp.board[at].champion))
+                .max();
             assert!(most <= least.min(), "{}", comp.name);
         }
     }

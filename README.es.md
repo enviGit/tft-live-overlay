@@ -14,6 +14,8 @@ Un compañero para Teamfight Tactics que sigue la partida por sí solo. Un únic
 
 - **Plan en el tablero** - dónde va cada campeón de tu composición y qué lleva, en pequeño para que se vea el tablero. Desaparece durante el combate y vuelve justo después
 - **Aumentos** - una nota de la S a la D bajo cada carta. Si trata de un atributo que no juegas, lo dice en su lugar
+- **Elección de objetos** - notas bajo las cartas de un yunque o un cofre, con los campeones de tu composición que quieren cada objeto
+- **Aumentos que mueven campeones** - con Twin Guardians, Find Your Center o Strange Duet, el plan del tablero cambia los sitios
 - **Composiciones** - los atributos principales con su número, objetos, sustitutos, emblemas, aumentos, el inicio y qué cambian otras variantes. Fija tus favoritas con la estrella
 - **Final de partida** - quién entra en los niveles 9 y 10 y a quién sustituye cada uno
 - **Desbloqueos** - la regla de cada campeón bloqueado, tu progreso cuando el tablero lo muestra y a quién poner para lograrlo. Con Smeech, también a quién cambiar durante un combate
@@ -32,11 +34,11 @@ Riot no permite que otros programas aconsejen según el estado de la partida ni 
 
 - **Tienda** - una etiqueta sobre las cartas que merece la pena comprar, con el motivo: en el plan, pareja, estrella, desbloquea a otro
 - **Objetos** - qué construir y para quién, varias opciones buenas si la mejor no es posible y qué componente buscar. No recomienda dos veces reducir curación, armadura o resistencia mágica. También señala los objetos que lleva quien no debe, y un limpiador magnético de tu banquillo va antes que vender
-- **Artefactos, objetos radiantes y emblemas** - a quién dar lo que tienes en el banquillo
+- **Artefactos, objetos radiantes y emblemas** - a quién dar lo que tienes en el banquillo. Un emblema también puede liberar un sitio: el panel dice quién ya no hace falta y quién es mejor
 - **Tablero** - quién del banquillo o de la tienda lo mejoraría: para el siguiente nivel de un atributo, para el plan o como coste 5 al final
 - **Oro** - cuándo subir de nivel, cuándo y por quién tirar, hasta tres campeones a la vez, y la probabilidad de la próxima copia y de todas las que faltan
 - **Composiciones que encajan** - según campeones, objetos, artefactos, emblemas y encounter, con un plan B
-- **Aumentos** - el mejor para tu composición
+- **Aumentos y elección de objetos** - lo mejor para tu composición. Con Pandora's Items cuentan más los aumentos que dan objetos, y el panel dice qué componente guardar
 
 **Rivales y probabilidad**
 

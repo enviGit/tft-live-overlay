@@ -14,6 +14,8 @@ Um companheiro para Teamfight Tactics que acompanha a partida sozinho. Um único
 
 - **Plano no tabuleiro** - onde fica cada campeão da sua composição e o que ele usa, pequeno o bastante para ver o tabuleiro. Some durante o combate e volta logo depois
 - **Aprimoramentos** - uma nota de S a D embaixo de cada carta. Se for de uma característica que você não joga, isso aparece no lugar da nota
+- **Escolha de itens** - notas embaixo das cartas de uma bigorna ou de um baú, com os campeões da sua composição que querem cada item
+- **Aprimoramentos que movem campeões** - com Twin Guardians, Find Your Center ou Strange Duet, o plano no tabuleiro muda os lugares
 - **Composições** - as características principais com a quantidade, itens, substitutos, emblemas, aprimoramentos, começo de jogo e o que muda em outras variantes. Fixe as favoritas com a estrela
 - **Fim de jogo** - quem entra nos níveis 9 e 10 e quem substitui quem
 - **Desbloqueios** - a regra de cada campeão bloqueado, seu progresso quando o tabuleiro mostra e quem colocar para conseguir. No caso do Smeech, também quem trocar por um combate
@@ -32,11 +34,11 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 
 - **Loja** - uma etiqueta sobre as cartas que valem a compra, com o motivo: no plano, par, estrela, desbloqueia alguém
 - **Itens** - o que montar e para quem, várias opções boas quando a melhor não dá e qual componente procurar. Reduzir cura, armadura ou resistência mágica não é sugerido duas vezes. Também aponta itens no campeão errado, e um removedor de item do seu banco vem antes da venda
-- **Artefatos, itens radiantes e emblemas** - quem deve receber o que está no seu banco
+- **Artefatos, itens radiantes e emblemas** - quem deve receber o que está no seu banco. Um emblema também pode liberar um lugar: o painel diz quem não é mais necessário e quem é melhor
 - **Tabuleiro** - quem do banco ou da loja o deixaria melhor: para o próximo nível de uma característica, para o plano ou como custo 5 no fim do jogo
 - **Ouro** - quando subir de nível, quando e por quem rolar, até três campeões de uma vez, e a chance da próxima cópia e de todas as que faltam
 - **Composições que combinam** - por campeões, itens, artefatos, emblemas e encounter, com um plano B
-- **Aprimoramentos** - a melhor escolha para a sua composição
+- **Aprimoramentos e escolha de itens** - a melhor escolha para a sua composição. Com Pandora's Items, aprimoramentos que dão itens contam mais, e o painel diz qual componente guardar
 
 **Adversários e chance**
 

@@ -14,6 +14,8 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 
 - **Plan na planszy** - gdzie stoi każda postać kompozycji i co nosi, narysowane tak, żeby nie zasłaniać planszy. Znika na czas walki i wraca zaraz po niej
 - **Augmenty** - ocena od S do D pod każdą kartą. Gdy augment dotyczy cechy, której nie grasz, zobaczysz to zamiast oceny
+- **Wybór itemów** - oceny pod kartami kowadła i skrzyni, razem z postaciami Twojej kompozycji, którym dany item się przyda
+- **Augmenty, które przestawiają postacie** - przy Twin Guardians, Find Your Center i Strange Duet plan na planszy zmienia ustawienie
 - **Kompozycje** - główne cechy z liczbą postaci, itemy, zamienniki, emblematy, augmenty, początek gry i to, czym różnią się inne warianty. Ulubione przypniesz gwiazdką
 - **Późna gra** - kto dochodzi na 9 i 10 poziomie i kto kogo zastępuje
 - **Odblokowania** - zasada dla każdej zablokowanej postaci, Twój postęp tam, gdzie widać go na planszy, i kogo wystawić. Przy Smeechu także kogo podmienić na jedną walkę
@@ -32,11 +34,11 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 
 - **Sklep** - etykieta nad kartami wartymi kupienia, z powodem: do planu, para, gwiazdka, odblokowuje inną postać
 - **Itemy** - co zbudować i dla kogo, kilka dobrych itemów do wyboru, gdy nie da się złożyć najlepszego, i jakiego komponentu szukać. Nie poleca drugi raz zmniejszania leczenia, pancerza ani odporności na magię. Pokazuje też itemy, które nosi nie ta postać, a usuwacz przedmiotów z Twojej ławki proponuje przed sprzedażą
-- **Artefakty, radianty i emblematy** - komu dać to, co leży na ławce
+- **Artefakty, radianty i emblematy** - komu dać to, co leży na ławce. Emblemat potrafi też zwolnić miejsce: panel mówi, kto nie jest już potrzebny i kto będzie lepszy
 - **Plansza** - kto z ławki albo ze sklepu by ją poprawił: pod następny próg cechy, pod plan albo jako 5-cost w późnej grze
 - **Złoto** - kiedy wbić poziom, kiedy rollować i za kim, nawet za trzema postaciami naraz, oraz jaka jest szansa na następną kopię i na wszystkie brakujące
 - **Pasujące kompozycje** - według postaci, itemów, artefaktów, emblematów i encountera, z planem B
-- **Augmenty** - najlepszy wybór dla kompozycji
+- **Augmenty i wybór itemów** - najlepszy wybór dla kompozycji. Przy Pandora's Items augmenty dające itemy liczą się bardziej, a panel mówi, który komponent zachować
 
 **Rywale i szansa**
 

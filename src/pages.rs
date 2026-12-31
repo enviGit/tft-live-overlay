@@ -463,6 +463,28 @@ impl Pages<'_> {
         rows.extend(view.items.builds.iter().map(|one| self.to_build(one)));
         rows.extend(view.items.gives.iter().filter_map(|one| self.to_give(one)));
         rows.extend(view.misplaced.as_ref().map(|one| self.to_move(one)));
+        // It has been done once somebody better is there instead.
+        let spare = view.spare.as_ref().filter(|one| {
+            engine.has(one.champion) || !one.instead.iter().any(|at| engine.has(*at))
+        });
+        if let Some(one) = spare {
+            let emblem = engine.names.item(&one.emblem);
+            let given = engine.names.trait_of(&one.emblem).unwrap_or_default();
+            let who: Vec<&str> = one.instead.iter().map(|at| self.name(*at)).collect();
+            let sub = fill(
+                "{name} is not needed for {trait} any more. Better: {who}",
+                &[
+                    ("name", &self.name(one.champion)),
+                    ("trait", &engine.names.trait_name(given)),
+                    ("who", &who.join(", ")),
+                ],
+            );
+            rows.push(
+                Row::new(fill("{item} frees a place", &[("item", &emblem)]))
+                    .sub(sub)
+                    .lead(Lead::Item(one.emblem.clone())),
+            );
+        }
         if let Some((part, champion)) = &view.keep {
             let rest = tr("What stays on the bench changes every round.");
             let sub = match champion {

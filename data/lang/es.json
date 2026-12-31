@@ -1244,6 +1244,8 @@
   "The program takes the card that your pointer was on. Choose another one if it is wrong.": "El programa toma la carta en la que estaba el puntero. Elige otra si no es correcta.",
   "Hold on to {item}": "Guarda {item}",
   "Put it on {name}.": "Ponlo en {name}.",
-  "What stays on the bench changes every round.": "Lo que queda en el banquillo cambia cada ronda."
+  "What stays on the bench changes every round.": "Lo que queda en el banquillo cambia cada ronda.",
+  "{item} frees a place": "{item} libera un sitio",
+  "{name} is not needed for {trait} any more. Better: {who}": "{name} ya no hace falta para {trait}. Mejor: {who}"
  }
 }

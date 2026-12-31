@@ -14,6 +14,8 @@ Un compagnon pour Teamfight Tactics qui suit la partie tout seul. Un seul `.exe`
 
 - **Plan sur le plateau** - où placer chaque champion de votre composition et ce qu'il porte, en petit pour laisser voir le plateau. Il disparaît pendant le combat et revient juste après
 - **Optimisations** - une note de S à D sous chaque carte. Si l'optimisation concerne un trait que vous ne jouez pas, c'est écrit à la place
+- **Choix d'objets** - des notes sous les cartes d'une enclume ou d'un coffre, avec les champions de votre composition qui veulent chaque objet
+- **Optimisations qui déplacent des champions** - avec Twin Guardians, Find Your Center ou Strange Duet, le plan sur le plateau change les places
 - **Compositions** - les traits principaux avec leur nombre, objets, remplacements, emblèmes, optimisations, début de partie et ce que changent les autres variantes. L'étoile épingle vos favorites
 - **Fin de partie** - qui arrive aux niveaux 9 et 10 et qui remplace qui
 - **Déblocages** - la règle de chaque champion verrouillé, votre progression quand le plateau la montre et qui aligner pour y arriver. Pour Smeech, aussi qui échanger le temps d'un combat
@@ -32,11 +34,11 @@ Riot n'autorise pas d'autres programmes à conseiller selon l'état de la partie
 
 - **Boutique** - une étiquette au-dessus des cartes à acheter, avec la raison : dans le plan, paire, étoile, débloque quelqu'un
 - **Objets** - quoi fabriquer et pour qui, plusieurs bons objets quand le meilleur est hors de portée, et le composant à chercher. La réduction des soins, de l'armure ou de la résistance magique n'est pas conseillée deux fois. Les objets portés par le mauvais champion sont signalés aussi, et un suppresseur d'objet de votre banc passe avant la vente
-- **Artéfacts, objets radieux et emblèmes** - à qui donner ce qui attend sur votre banc
+- **Artéfacts, objets radieux et emblèmes** - à qui donner ce qui attend sur votre banc. Un emblème peut aussi libérer une place : le panneau dit qui n'est plus nécessaire et qui est meilleur
 - **Plateau** - qui, sur le banc ou dans la boutique, le rendrait meilleur : pour le palier suivant d'un trait, pour le plan ou comme champion à 5 PO en fin de partie
 - **PO** - quand monter de niveau, quand et pour qui relancer, jusqu'à trois champions à la fois, et la chance d'avoir la prochaine copie et toutes celles qui manquent
 - **Compositions adaptées** - selon vos champions, objets, artéfacts, emblèmes et l'encounter, avec un plan B
-- **Optimisations** - le meilleur choix pour votre composition
+- **Optimisations et choix d'objets** - le meilleur choix pour votre composition. Avec Pandora's Items, les optimisations qui donnent des objets comptent plus, et le panneau nomme le composant à garder
 
 **Adversaires et chances**
 

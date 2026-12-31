@@ -860,7 +860,11 @@ impl<'a> Facts<'a> {
 
     /// The component on the bench that is worth keeping most, with a champion
     /// at hand that can wear it until its other half comes.
-    pub fn to_keep(&self, comp: Option<&Comp>, builds: &[Build]) -> Option<(String, Option<usize>)> {
+    pub fn to_keep(
+        &self,
+        comp: Option<&Comp>,
+        builds: &[Build],
+    ) -> Option<(String, Option<usize>)> {
         let is_used = |part: &String| {
             let mut recipes = builds.iter().filter_map(|one| {
                 let recipe = self.names.recipes.get(&one.item)?;

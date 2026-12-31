@@ -14,6 +14,8 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 
 - **Plan on the board** - where each champion of your comp stands and what it wears, drawn small enough to see the board. It goes away while you fight and is back right after
 - **Augments** - a grade from S to D under each card. One that is about a trait you do not play says so instead
+- **Item choices** - grades under the cards of an anvil or a chest, with the champions of your comp that want each item
+- **Augments that move champions** - with Twin Guardians, Find Your Center or Strange Duet the plan on the board changes its places
 - **Comps** - the main traits with their numbers, items, replacements, emblems, augments, an early game, and what other variants do differently. Pin your favourites with the star
 - **Late game** - who joins on level 9 and 10, and who takes whose place
 - **Unlocks** - the rule for every locked champion, your progress where the board can tell, and who to field for it. For Smeech that includes whom to swap for one fight
@@ -32,11 +34,11 @@ Riot does not allow other programs to advise by the state of the game or to show
 
 - **Shop** - a label above the cards worth buying, and why: in plan, pair, star up, unlocks another champion
 - **Items** - what to build and for whom, a choice of good items when the best one is out of reach, and which component to look for next. Less healing, armor or magic resist is not suggested twice. Items that sit on the wrong champion are pointed out as well, and a remover from your bench comes before selling anybody
-- **Artifacts, radiant items and emblems** - who should get what lies on your bench
+- **Artifacts, radiant items and emblems** - who should get what lies on your bench. An emblem can also free a place: the panel says who is not needed any more and who is better
 - **Board** - who on the bench or in the shop would make it better: for the next step of a trait, for the plan, or a 5-cost late in the match
 - **Gold** - when to level, when to roll and for whom, up to three champions at once, and the chance to hit the next copy and all that are missing
 - **Comps that fit** - by your champions, items, artifacts, emblems and the encounter, with a plan B
-- **Augments** - the best pick for your comp
+- **Augments and item choices** - the best pick for your comp. With Pandora's Items, augments that give items count more, and the panel names the component to hold on to
 
 **Rivals and chance**
 

@@ -35,6 +35,7 @@ use crate::{
     rivals::{self, Partner, Rival, Taken},
     screen::{self, CHEAPER, Card, Extras, Eyes, Round, Seen, Shop},
     settings::Settings,
+    spare::Spare,
     stands,
     update::{self, Update},
     web::{ICON, Look, News, Web},
@@ -109,6 +110,8 @@ pub struct View {
     pub best: Option<usize>,
     /// What the items of an anvil are good for, and the place of the best one.
     pub choices: Vec<Choice>,
+    /// Whom an emblem makes needless.
+    pub spare: Option<Spare>,
     /// A component to keep while the bench is shuffled, and who can wear it.
     pub keep: Option<(String, Option<usize>)>,
     pub best_item: Option<usize>,
@@ -131,10 +134,50 @@ pub struct View {
 /// The offer is gone for so long at most when the program notices it.
 const POINTED_LASTS: Duration = Duration::from_millis(2500);
 
-/// Whether two offers are one and the same. A single reroll changes one card.
-fn is_same_offer(one: &Cards, other: &Cards) -> bool {
-    let same = one.iter().zip(other).filter(|(a, b)| a.is_some() && a == b);
-    same.count() > 1
+/// Notices which augment was taken. The game writes that nowhere, but the
+/// pointer was on its card.
+#[derive(Default)]
+struct Choosing {
+    /// Every card of the offer that is open.
+    shown: BTreeSet<usize>,
+    /// The last one under the pointer.
+    pointed: Option<(usize, Instant)>,
+    /// The last offer that went away and what seems to have been taken.
+    closed: Option<(BTreeSet<usize>, Option<usize>)>,
+}
+
+impl Choosing {
+    /// A card that was not read at this moment changes nothing.
+    fn point(&mut self, cards: &Cards, slot: usize, now: Instant) {
+        if let Some(at) = cards[slot] {
+            self.pointed = Some((at, now));
+        }
+    }
+
+    /// Somebody who looks at the board in between has taken nothing. Tells the
+    /// guess that was wrong.
+    fn open(&mut self, cards: &Cards) -> Option<usize> {
+        self.shown.extend(cards.iter().flatten());
+        let (before, _) = self.closed.as_ref()?;
+        // A single reroll changes one card.
+        let same = cards.iter().flatten().filter(|at| before.contains(at));
+        if same.count() > 1 {
+            return self.closed.take()?.1;
+        }
+        // The cards come up one by one.
+        if cards.iter().all(Option::is_some) {
+            self.closed = None;
+        }
+        None
+    }
+
+    fn close(&mut self, now: Instant, known: &[usize]) -> Option<usize> {
+        let pointed = self.pointed.take();
+        let pointed = pointed.filter(|(_, since)| now.duration_since(*since) < POINTED_LASTS);
+        let taken = pointed.map(|(at, _)| at).filter(|at| !known.contains(at));
+        self.closed = Some((std::mem::take(&mut self.shown), taken));
+        taken
+    }
 }
 
 /// A round as it was when the next one came.
@@ -268,11 +311,7 @@ pub struct Engine {
     pub augments: Augments,
     pub encounters: Encounters,
     anvils: Anvils,
-    /// The card under the pointer while augments are on offer, and since when
-    /// nothing newer is known.
-    pointed: Option<(usize, Instant)>,
-    /// The last offer that went away and what seems to have been taken.
-    closed: Option<(Cards, Option<usize>)>,
+    choice: Choosing,
     /// XP for each level in this match.
     pub needed: Vec<u32>,
     /// How often a level was cheaper than usual.
@@ -350,8 +389,7 @@ impl Engine {
             augments,
             encounters: Encounters::embedded(),
             anvils,
-            pointed: None,
-            closed: None,
+            choice: Choosing::default(),
             cheap: 0,
             hidden: false,
             unfolded: false,
@@ -632,6 +670,7 @@ impl Engine {
         let live = &self.live;
         let units = live.own.as_ref().map_or(&[][..], |own| &own.units[..]);
         let comp = self.comp();
+        let mut left = None;
         if live.playing && self.settings.advice {
             let late: Vec<usize> = self.late().iter().map(|one| one.champion).collect();
             let facts = Facts {
@@ -654,8 +693,12 @@ impl Engine {
                 view.level = self.guide.level_up(comp, round, level, live.xp, needed);
             }
             let facts = self.facts();
-            view.items = facts.items(comp);
-            view.against = facts.against(comp);
+            view.spare = comp.and_then(|comp| facts.spare(comp));
+            left = view.spare.as_ref().zip(comp).map(|(one, comp)| one.left(comp));
+            // Whoever is not needed gets no items.
+            let wearers = left.as_ref().or(comp);
+            view.items = facts.items(wearers);
+            view.against = facts.against(wearers);
             // Saving for a level and rolling exclude each other.
             view.money = comp
                 .filter(|_| view.level.is_none())
@@ -680,7 +723,7 @@ impl Engine {
                     });
                 }
             }
-            view.misplaced = comp.and_then(|comp| facts.misplaced(comp));
+            view.misplaced = wearers.and_then(|comp| facts.misplaced(comp));
             view.fits = facts.fits();
             view.plan_b = self
                 .chosen
@@ -689,16 +732,16 @@ impl Engine {
             view.hand = hand.cloned();
         }
         if let Some(cards) = live.offer.as_ref().filter(|_| self.settings.advice) {
-            view.best = self
-                .augments
-                .best(cards, comp, &self.names, &live.augments);
+            view.best = self.augments.best(cards, comp, &self.names, &live.augments);
         }
         if self.settings.advice && self.augments.shuffles(&live.augments) {
-            view.keep = self.facts().to_keep(comp, &view.items.builds);
+            let wearers = left.as_ref().or(comp);
+            view.keep = self.facts().to_keep(wearers, &view.items.builds);
         }
         if let Some(cards) = &live.anvil {
             let advice = self.settings.advice;
-            view.choices = self.facts().choices_of(comp, cards, advice);
+            let wearers = left.as_ref().or(comp);
+            view.choices = self.facts().choices_of(wearers, cards, advice);
             view.best_item = anvils::best(&view.choices).filter(|_| advice);
         }
         if live.playing && self.settings.rivals && !units.is_empty() {
@@ -960,7 +1003,7 @@ impl Engine {
             self.match_number = current.number;
             self.match_start = now;
             self.cheap = 0;
-            (self.pointed, self.closed) = (None, None);
+            self.choice = Choosing::default();
             self.live = Live {
                 open: true,
                 in_front: self.live.in_front,
@@ -1022,10 +1065,10 @@ impl Engine {
             bench: self.settings.advice.then_some(&mut self.bench),
             tockers: self.live.queue == Some(TOCKERS),
         };
-        if self.live.offer.is_some()
+        if let Some(cards) = &self.live.offer
             && let Some(slot) = screen::pointed_card(game)
         {
-            self.pointed = Some((slot, now));
+            self.choice.point(cards, slot, now);
         }
         let Some(eyes) = &mut self.eyes else { return };
         match eyes.look(game, own_window, &self.names, extras) {
@@ -1167,25 +1210,14 @@ impl Engine {
         }
     }
 
-    /// Notices which augment was taken. The game writes that nowhere, but the
-    /// pointer was on its card.
     fn see_offer(&mut self, offer: Option<Cards>, now: Instant) {
         if let Some(cards) = &offer {
             self.live.offered.extend(cards.iter().flatten());
-            // Somebody who looks at the board in between has taken nothing.
-            if self.live.offer.is_none()
-                && let Some((before, guess)) = self.closed.take()
-                && is_same_offer(&before, cards)
-            {
-                self.live.augments.retain(|at| Some(*at) != guess);
-            }
-        } else if let Some(cards) = self.live.offer {
-            let pointed = self.pointed.take();
-            let pointed = pointed.filter(|(_, since)| now.duration_since(*since) < POINTED_LASTS);
-            let taken = pointed.and_then(|(slot, _)| cards[slot]);
-            let taken = taken.filter(|at| !self.live.augments.contains(at));
+            let wrong = self.choice.open(cards);
+            self.live.augments.retain(|at| Some(*at) != wrong);
+        } else if self.live.offer.is_some() {
+            let taken = self.choice.close(now, &self.live.augments);
             self.live.augments.extend(taken);
-            self.closed = Some((cards, taken));
         }
         self.live.offer = offer;
     }
@@ -1256,6 +1288,11 @@ impl Engine {
                 "augments": live.augments.iter().map(|at| self.augments.name(*at))
                     .collect::<Vec<_>>(),
                 "keep": self.view.keep,
+                "spare": self.view.spare.as_ref().map(|one| {
+                    let name = |at: usize| &*self.names.champions[at].name;
+                    let instead: Vec<_> = one.instead.iter().map(|at| name(*at)).collect();
+                    json!([one.emblem, name(one.champion), instead])
+                }),
                 "stands": self.placed().iter().map(|unit| [unit.row, unit.col])
                     .collect::<Vec<_>>(),
                 "anvil": live.anvil.iter().flatten().zip(&self.view.choices).map(|(card, one)| {
@@ -1373,6 +1410,30 @@ pub fn mode(queue: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_augment_under_the_pointer_was_taken() {
+        let (now, mut choice) = (Instant::now(), Choosing::default());
+        let later = |seconds| now + Duration::from_secs(seconds);
+        let cards = [Some(1), Some(2), Some(3)];
+        assert_eq!(choice.open(&cards), None);
+        choice.point(&cards, 1, now);
+        // The cards fade away, and one is not read any more.
+        choice.point(&[Some(1), None, None], 1, now);
+        assert_eq!(choice.close(later(1), &[]), Some(2));
+        // The same cards again, one after the other and one of them new.
+        assert_eq!(choice.open(&[Some(9), None, None]), None);
+        assert_eq!(choice.open(&[Some(9), Some(2), None]), None);
+        assert_eq!(choice.open(&[Some(9), Some(2), Some(3)]), Some(2));
+        choice.point(&[Some(9), Some(2), Some(3)], 0, later(5));
+        assert_eq!(choice.close(later(5), &[]), Some(9));
+        // The next offer has other cards.
+        assert_eq!(choice.open(&[Some(4), Some(5), Some(3)]), None);
+        assert_eq!(choice.open(&[Some(9), Some(2), Some(3)]), None);
+        // The pointer was there too long ago.
+        choice.point(&cards, 0, later(5));
+        assert_eq!(choice.close(later(9), &[]), None);
+    }
 
     #[test]
     fn gold_of_the_round_is_not_a_sale() {

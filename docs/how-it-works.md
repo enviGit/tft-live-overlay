@@ -8,7 +8,8 @@ As of 2026-12-31, set 19. Since November 2026 TFT has its own client on Unreal E
 |---|---|---|
 | Start and end of a match, mode, planning or combat | log of the TFT client | at once |
 | HP, boards of all players, stars, items | statistics file of the TFT client | when a combat starts |
-| Round, level, XP, gold, shop, augments, items on the bench | small parts of the screen | usually within a second |
+| Round, level, XP, gold, shop, augments, items on the bench, cards of anvils and chests | small parts of the screen | usually within a second |
+| Augment that was taken | the card under the mouse pointer when the choice goes away; the player can correct it in the panel | at once |
 | Champions that were sold | gold that comes in, the price at the shop while one is dragged there, the key that sells (chosen in the settings, no other key is looked at) | at once with the key or by dragging, else after 3 seconds |
 | Comps, grades of augments | [TFTAcademy](https://tftacademy.com/), guides from BunnyMuffins that come with the program | twice a day at most, or when the player asks |
 | New versions | releases of this repository | twice a day at most, or when the player asks |
@@ -31,6 +32,7 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - A part is copied, reduced and compared with how it looked before. Only a change that has settled is read.
 - Round and gold are read by the shape of their digits. The rest goes through the text recognition of Windows.
 - Items on the bench are found by comparing them with the icons.
+- Cards of an anvil or a chest are read by the names of the items, only while the gold is not visible, because the choice hides the shop. Their place was measured on a recording at 1920x1080.
 - The encounter is read once, from the text in round 1-1. Tocker's Trials has none.
 - When a menu, the Team Planner or a choice of augments covers the board, the drawings on the game go away.
 - The program asks Windows to leave its own windows out of pictures of the screen, so that it sees the game behind them. Windows 10 refuses that for a transparent window that was already painted, unless the window is visible and becomes transparent anew, so the program does that first. Where Windows still does not help, the settings say so, and what lies under the panel is not read.
@@ -43,11 +45,15 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - **Effects.** Less healing, armor and magic resist do not add up, so the program knows which items and champions cause them. It cannot see effects from augments.
 - **Chance to hit** is for the next copy and for the whole goal of the advice, such as all copies that three stars still need. With several champions to roll for, the panel also gives the chance to see any of them. Free rerolls count, and so does a duplicator when it makes the last copy. Copies that rivals hold on their benches are not known.
 - **Who gets an item** follows the guide, then the lists of good items. Without either, the stats of the item have to fit the role that the game gives the champion. An artifact waits for the champion whose list has it, even when that one is full. When several champions use an item, the one that wears more gets it, so that one is finished before the next. The guide has the last word on the carry.
-- **A better board** compares strength from stars, items, costs and traits, with the comp as a goal. Champions from the shop are weighed against the gold and the interest that they cost. It is a rule of thumb, not statistics. Whoever waits on the bench counts as fielded while there is a free place, because the board is only known from the last fight. It never tells anybody to take items off for that, and it does not know what your augments change.
+- **A better board** compares strength from stars, items, costs and traits, with the comp as a goal. Champions from the shop are weighed against the gold and the interest that they cost. It is a rule of thumb, not statistics. Whoever waits on the bench counts as fielded while there is a free place, because the board is only known from the last fight. It never tells anybody to take items off for that, and it does not know how much stronger your augments make somebody.
 - **Many traits at once**, as Smeech needs, are searched among the champions you hold, those in the shop and cheap ones. A board like that may lose the fight.
 - **Places for items.** Nobody gets a fourth item. Thief's Gloves take all three places, and what they roll for one round is left out where the board is read. What went from the bench to a champion since the last fight counts for the one that the advice named, and that is a guess until the next fight begins. Items that come back together were on somebody who was sold, or a remover took them off.
 - **Hands of Twisted Fate.** The rewards come from the League of Legends Wiki, those of four of a kind from [TFTips](https://tftips.app/en/set19/tables/twisted-fate-hands), because players have seen other ones than the wiki lists. Take them as likely.
 - **Fitting comps** need two champions that you have, on the final board or on the guide's board for the early game. The missing copies of a pair in the shop count like one. With less than that, up to three comps with a single champion fill the list. A comp made for an augment (tier X) comes only after that augment was on offer.
+- **Taken augments.** The game writes them nowhere, so the program looks where the pointer is while a choice is open, and only then. Whoever chooses in another way corrects it in the panel.
+- **What augments do** is worked out from their descriptions by `tools/make_data.py`: whether they give items, shuffle the bench or ask for places on the board. Twin Guardians keeps the two toughest champions in the first row. Strange Duet puts champions in pairs, unless there are too many of them for that. Other effects are not known.
+- **An emblem frees a place** when a champion of the comp is only there for that trait: no step of the plan may get lost, and somebody of the same cost or more has to switch on another one. The carry and champions with two items or more always stay.
+- **Grades of items** come from TFTAcademy. The best pick also weighs who in the comp can still wear the item, and which component finishes one now. Tactician's items have no grade.
 - **Duplicators** wait for the last copy of three stars in a reroll. Other comps use them for a second star: first on somebody who unlocks a champion of the comp (Annie for Tibbers), then on one that holds items. The smallest one finishes any pair of a 1-cost.
 - **Late game** comes from TFTAcademy. A guide that is silent about it borrows from the comp with the most champions in common, and the panel names it.
 - **Advice** follows plain rules from the guide of the comp, not statistics.

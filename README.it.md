@@ -14,6 +14,8 @@ Un compagno per Teamfight Tactics che segue la partita da solo. Un unico `.exe` 
 
 - **Piano sulla scacchiera** - dove sta ogni campione della tua composizione e cosa indossa, in piccolo per lasciar vedere la scacchiera. Sparisce durante lo scontro e torna subito dopo
 - **Impianti** - un voto da S a D sotto ogni carta. Se riguarda un tratto che non giochi, lo dice al posto del voto
+- **Scelta degli oggetti** - voti sotto le carte di un'incudine o di un forziere, con i campioni della tua composizione che vogliono ogni oggetto
+- **Impianti che spostano i campioni** - con Twin Guardians, Find Your Center o Strange Duet il piano sulla board cambia i posti
 - **Composizioni** - i tratti principali con il numero di campioni, oggetti, alternative, emblemi, impianti, inizio partita e cosa cambiano le altre varianti. Le preferite si fissano con la stella
 - **Fase finale** - chi entra ai livelli 9 e 10 e chi sostituisce chi
 - **Sblocchi** - la regola di ogni campione bloccato, i tuoi progressi quando la scacchiera li mostra e chi schierare per riuscirci. Per Smeech anche chi scambiare per uno scontro
@@ -32,11 +34,11 @@ Riot non permette ad altri programmi di dare consigli in base allo stato della p
 
 - **Negozio** - un'etichetta sopra le carte che vale la pena comprare, con il motivo: nel piano, coppia, stella, sblocca qualcuno
 - **Oggetti** - cosa costruire e per chi, più oggetti validi se il migliore non è possibile e quale componente cercare. Riduzione di cure, armatura o resistenza magica non viene consigliata due volte. Segnala anche gli oggetti sul campione sbagliato, e una rimozione oggetti in panchina viene prima della vendita
-- **Artefatti, oggetti radiosi ed emblemi** - a chi dare ciò che hai in panchina
+- **Artefatti, oggetti radiosi ed emblemi** - a chi dare ciò che hai in panchina. Un emblema può anche liberare un posto: il pannello dice chi non serve più e chi è meglio
 - **Scacchiera** - chi dalla panchina o dal negozio la migliorerebbe: per il livello successivo di un tratto, per il piano o come campione da 5 a fine partita
 - **Oro** - quando salire di livello, quando e per chi cercare, fino a tre campioni insieme, e la probabilità della prossima copia e di tutte quelle che mancano
 - **Composizioni adatte** - in base a campioni, oggetti, artefatti, emblemi ed encounter, con un piano B
-- **Impianti** - la scelta migliore per la tua composizione
+- **Impianti e scelta degli oggetti** - la scelta migliore per la tua composizione. Con Pandora's Items contano di più gli impianti che danno oggetti, e il pannello dice quale componente tenere
 
 **Avversari e probabilità**
 

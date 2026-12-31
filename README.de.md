@@ -14,6 +14,8 @@ Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine nativ
 
 - **Plan auf dem Feld** - wo jeder Champion deiner Aufstellung steht und was er trägt, klein genug, um das Feld zu sehen. Im Kampf verschwindet er, danach ist er sofort wieder da
 - **Augmentierungen** - eine Note von S bis D unter jeder Karte. Gehört die Augmentierung zu einem Attribut, das du nicht spielst, steht das stattdessen dort
+- **Itemauswahl** - Noten unter den Karten eines Ambosses oder einer Truhe, mit den Champions deiner Aufstellung, die das Item wollen
+- **Augmentierungen, die Champions versetzen** - mit Twin Guardians, Find Your Center oder Strange Duet ändert der Plan auf dem Brett die Plätze
 - **Aufstellungen** - die wichtigsten Attribute mit Anzahl, Items, Ersatz, Embleme, Augmentierungen, frühes Spiel und was andere Varianten anders machen. Favoriten heftest du mit dem Stern an
 - **Spätes Spiel** - wer auf Level 9 und 10 dazukommt und wer wen ersetzt
 - **Freischalten** - die Regel für jeden gesperrten Champion, dein Fortschritt, soweit das Feld ihn zeigt, und wen du dafür aufstellst. Bei Smeech auch, wen du für einen Kampf tauschst
@@ -32,11 +34,11 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 
 - **Shop** - ein Schild über den Karten, die sich lohnen, mit Grund: im Plan, Paar, Stern, schaltet jemanden frei
 - **Items** - was du für wen baust, mehrere gute Items, wenn das beste nicht möglich ist, und welche Komponente du als nächste suchst. Weniger Heilung, Rüstung oder Magieresistenz wird nicht doppelt empfohlen. Auch Items am falschen Champion werden gezeigt, und ein Gegenstandsentferner von deiner Bank kommt vor dem Verkauf
-- **Artefakte, strahlende Items und Embleme** - wer bekommen soll, was auf deiner Bank liegt
+- **Artefakte, strahlende Items und Embleme** - wer bekommen soll, was auf deiner Bank liegt. Ein Emblem kann auch einen Platz frei machen: Das Fenster zeigt, wer nicht mehr gebraucht wird und wer besser ist
 - **Feld** - wer von der Bank oder aus dem Shop es besser macht: für die nächste Stufe eines Attributs, für den Plan oder als 5er spät im Match
 - **Gold** - wann du levelst, wann und für wen du rollst, für bis zu drei Champions zugleich, und die Chance auf die nächste Kopie und auf alle, die fehlen
 - **Passende Aufstellungen** - nach Champions, Items, Artefakten, Emblemen und Encounter, mit Plan B
-- **Augmentierungen** - die beste Wahl für deine Aufstellung
+- **Augmentierungen und Itemauswahl** - die beste Wahl für deine Aufstellung. Mit Pandora's Items zählen Augmentierungen, die Items geben, mehr, und das Fenster nennt die Komponente, die du behalten solltest
 
 **Gegner und Chance**
 

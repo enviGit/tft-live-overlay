@@ -1240,6 +1240,8 @@
   "The program takes the card that your pointer was on. Choose another one if it is wrong.": "O programa considera a carta em que estava o ponteiro. Escolha outra se estiver errado.",
   "Hold on to {item}": "Guarde {item}",
   "Put it on {name}.": "Coloque em {name}.",
-  "What stays on the bench changes every round.": "O que fica no banco muda a cada rodada."
+  "What stays on the bench changes every round.": "O que fica no banco muda a cada rodada.",
+  "{item} frees a place": "{item} libera um lugar",
+  "{name} is not needed for {trait} any more. Better: {who}": "{name} não é mais necessário para {trait}. Melhor: {who}"
  }
 }
