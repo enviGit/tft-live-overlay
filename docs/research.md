@@ -22,8 +22,8 @@ Wybrane podejście: **pliki klienta + małe wycinki ekranu**, w Ruście. Bez czy
 | Overwolf Game Events | prawie wszystko: plansza, ławka, sklep, augmenty, złoto, XP, HP, runda, przeciwnicy, karuzela | dokumentacja nie podaje | brak oficjalnych liczb | wymaga zgody Riot | aplikacja nie przejdzie akceptacji Overwolfa |
 | Live Client Data (port 2999) | dla TFT nic | - | - | API dla League | nie dotyczy |
 | API klienta League (LCU) | w meczu nic; po meczu końcowe plansze | po meczu | mały | "not officially supported" | małe, ale bez pożytku na żywo |
-| Pliki klienta TFT | start i koniec meczu, fazy, HP i plansze (jednostki, gwiazdki, przedmioty) | log: od razu; plansza: na starcie walki | do zmierzenia, spodziewany blisko 0% | nie wymienione w zasadach | format może zniknąć |
-| Wycinki ekranu | złoto, poziom, runda, sklep, augmenty, HP | poniżej 1 s, do zmierzenia | do zmierzenia | nie wymienione w zasadach | psuje się po zmianie HUD |
+| Pliki klienta TFT | start i koniec meczu, fazy, HP i plansze (jednostki, gwiazdki, przedmioty) | log: od razu; plansza: na starcie walki | w prototypie blisko 0% | nie wymienione w zasadach | format może zniknąć |
+| Wycinki ekranu | złoto, poziom, runda, sklep, augmenty, HP | w prototypie poniżej 1 s | w prototypie ok. 2% rdzenia | nie wymienione w zasadach | psuje się po zmianie HUD |
 | Pamięć gry, wstrzykiwanie | - | - | - | **zakazane**, blokowane od 6.10.2026 | nie robimy |
 
 ## 1. Overwolf Game Events
@@ -113,7 +113,7 @@ Riot zapowiada na 2027 przepisanie zasad ([grudzień 2026](https://developer.rio
 
 ### MetaTFT jako źródło statystyk
 
-Ich [robots.txt](https://www.metatft.com/robots.txt) (odczyt z 2026-12-31) wymaga pisemnej zgody na pobieranie danych i użycie ich API, także w projektach prywatnych. Bez takiej zgody ta aplikacja z nich nie korzysta.
+Ich [robots.txt](https://www.metatft.com/robots.txt) (odczyt z 2026-12-31) wymaga pisemnej zgody na pobieranie danych i użycie ich API, także w projektach prywatnych. Decyzja z 2026-12-31: nie korzystamy z nich, tutaj ani w `tft-lite-overlay`.
 
 ## Co MetaTFT robi na żywo
 
@@ -132,8 +132,37 @@ Z ich [opisu](https://ghost.metatft.com/how-to-use-the-metatft-app) (2023, móg�
 
 Ich aplikacja ma reklamy i płatny Premium, który je usuwa i odblokowuje część funkcji. Ceny na tych stronach nie ma.
 
+## Skąd oceny
+
+| Źródło | Stan |
+|---|---|
+| TFTAcademy (augmenty, kompozycje) | [robots.txt](https://tftacademy.com/robots.txt) nie zabrania tych adresów; `tft-lite-overlay` już z nich korzysta |
+| BunnyMuffins (kompozycje, tempo) | kompozycje są przepisane w `tft-lite-overlay/data/set19.json`; strona nie wpuszcza botów AI, więc nowe wpisy trzeba dodać ręcznie |
+| MetaTFT (statystyki) | nie używamy, powód wyżej |
+
+## Prototyp
+
+Program w Ruście: jeden plik exe, zwykłe okienko Windows bez przeglądarki i silnika graficznego. Rysuje się tylko wtedy, gdy zmieni się wartość.
+
+Sprawdzony w GitHub Actions na udawanym meczu: okno 1920x1080 z napisami w miejscach HUD i pliki w takim formacie, jaki opisują publiczne projekty. Zakresy to trzy przebiegi tego samego kodu. **To nie jest pomiar w prawdziwej grze.**
+
+| Co | Wynik |
+|---|---|
+| Runda, poziom, XP, złoto, sklep | same się zmieniają, zwykle 0,7-0,9 s po zmianie na ekranie |
+| HP i plansza | ok. 0,3 s po zapisie pliku |
+| CPU, czekanie na grę | 0,00% jednego rdzenia |
+| CPU, mecz, nic się nie zmienia | 0,3-0,5% |
+| CPU, mecz, złoto co sekundę i sklep co 3 s | 1,8-2,6% |
+| CPU, najgorszy przypadek: wszystko cały czas miga | 2,7-6,4% |
+| RAM | 16-18 MB |
+
+Złoto jest czytane co najmniej dwa razy w różnym powiększeniu i musi wyjść to samo. Na 666 obrazkach (0-110, sześć krojów i wielkości pisma) dało to 0 błędnych liczb i 1 nieodczytaną. Pojedynczy odczyt mylił się nawet 9 razy. Czcionki z gry w tej próbie nie było.
+
+Czego prototyp jeszcze nie ma: augmentów, ławki, ocen i przypiętej kompozycji.
+
 ## Do sprawdzenia na PC z grą
 
-1. Czy oba pliki powstają i jak często zmienia się `TFTEoGStats.json` w Tocker's Trials i Ranked.
-2. Ile CPU kosztuje śledzenie plików i wycinków na tym PC.
-3. Ile CPU i RAM bierze Overwolf z MetaTFT, dla porównania.
+1. Czy oba pliki powstają i jak często zmienia się `TFTEoGStats.json` w Tocker's Trials, Ranked i Double Up.
+2. Czy wycinki ekranu trafiają w napisy przy Twojej wielkości HUD, także w rundach dwucyfrowych (3-10).
+3. Ile CPU kosztuje śledzenie plików i wycinków na tym PC.
+4. Ile CPU i RAM bierze MetaTFT, dla porównania (Menedżer zadań, w trakcie meczu).
