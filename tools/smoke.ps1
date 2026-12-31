@@ -508,7 +508,7 @@ try {
     $shop[3].Text = ""; Set-Gold "30"
     Expect "bought before the shop was read" { param($s) $s.copies.Swain -eq $swain + 2 }
     # The mouse lies on the card that was just clicked.
-    Set-Shop "Zoe", "Swain", "Lux", "Olaf", "Sett"; Set-Gold "28"
+    Set-Shop "Sett", "Swain", "Olaf", "Lux", "Zoe"; Set-Gold "28"
     Expect "the next shop" { param($s) $s.shop[1] -eq "Swain" -and $s.gold -eq 28 }
     Wait-Pumping 600; $shop[1].Text = "Qqxzw"; Set-Gold "25"
     Expect "bought under the mouse" { param($s) $s.copies.Swain -eq $swain + 3 }

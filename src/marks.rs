@@ -799,7 +799,12 @@ mod tests {
             let middle = |axis: usize| {
                 ends.iter().map(|corner| corner[axis]).sum::<f32>() / ends.len() as f32
             };
-            canvas.pixel(middle(0), middle(1))[3]
+            // The line is thin, so look for it around its middle.
+            let near = (-2..=2).map(|step| {
+                let x = middle(0) + step as f32;
+                canvas.pixel(x, middle(1))[3]
+            });
+            near.max().unwrap_or(0)
         };
         assert!(edge(&canvas, 3, 6) > 60 && edge(&canvas, 0, 0) > 60);
         assert_eq!((edge(&canvas, 3, 5), edge(&canvas, 1, 3)), (0, 0));

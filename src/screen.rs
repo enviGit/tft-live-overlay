@@ -330,6 +330,11 @@ impl Watch {
         due
     }
 
+    /// What was read is not on the screen any more, even if it comes back.
+    fn forget(&mut self) {
+        self.read.clear();
+    }
+
     fn done(&mut self, success: bool) {
         self.misses = if success { 0 } else { self.misses + 1 };
     }
@@ -542,6 +547,7 @@ impl Eyes {
                         let large = kept.clear_text(WHOLE, 2, 0);
                         let shop = self.read_shop(&large, &kept, names)?;
                         self.glance.learn_kept(&shop, |at| names.price(at));
+                        self.watches.shop.forget();
                         if shop != Shop::default() {
                             seen.push(Seen::Shop(shop));
                             // Now it can tell who is gone.

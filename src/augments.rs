@@ -370,8 +370,11 @@ mod tests {
         let rolling = augments.by_id("DA_Renegade19_HighRolling").unwrap();
         assert!(augments.is_for_others(rolling, comp("Jazz Kayle"), &names));
         assert!(!augments.is_for_others(rolling, comp("Qiyana Evelynn Reroll"), &names));
-        let olaf = augments.by_id("DA_Olaf19_HeroAugment").unwrap();
-        assert!(augments.is_for_others(olaf, comp("Jazz Kayle"), &names));
+        // Hero augments are about one champion: Olaf plays there, Annie does not.
+        let hero = |id: &str| augments.by_id(id).unwrap();
+        let (annie, olaf) = ("DA_Annie19_HeroAugment", "DA_Olaf19_HeroAugment");
+        assert!(augments.is_for_others(hero(annie), comp("Jazz Kayle"), &names));
+        assert!(!augments.is_for_others(hero(olaf), comp("Jazz Kayle"), &names));
         // One that the guide names is right, whatever it is about.
         let mut kayle = comp("Jazz Kayle").clone();
         kayle.good_augments = vec!["DA_Renegade19_HighRolling".into()];
