@@ -1196,7 +1196,6 @@
   "makes the board stronger": "macht das Feld stärker",
   "There is a free place": "Ein Platz ist frei",
   "Field {name}": "Stell {name} auf",
-  "Sell {from} to get them back": "Verkauf {from}, dann hast du sie zurück",
   "Items for {to}": "Items für {to}",
   "History": "Verlauf",
   "Shop odds": "Shop-Chancen",
@@ -1229,6 +1228,8 @@
   "Level {level} comes by itself": "Stufe {level} kommt von selbst",
   "The next round brings the last XP": "Die nächste Runde bringt die letzten XP",
   "Key that sells": "Taste zum Verkaufen",
-  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Wähle die Taste, die im Spiel einen Champion verkauft. Das Programm weiß dann sofort, dass jemand weg ist. Es achtet nur auf diese Taste und nur während eines Matches."
+  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Wähle die Taste, die im Spiel einen Champion verkauft. Das Programm weiß dann sofort, dass jemand weg ist. Es achtet nur auf diese Taste und nur während eines Matches.",
+  "Use {item} on {from}": "{item} auf {from} benutzen",
+  "Wait for: {item}. Sell {from} only as a last resort": "Warten auf: {item}. {from} nur im Notfall verkaufen"
  }
 }

@@ -1142,7 +1142,6 @@
   "makes the board stronger": "wzmacnia planszę",
   "There is a free place": "Jest wolne miejsce",
   "Field {name}": "Wystaw: {name}",
-  "Sell {from} to get them back": "Sprzedaj, żeby je odzyskać: {from}",
   "Items for {to}": "Itemy dla: {to}",
   "History": "Historia",
   "Shop odds": "Szanse w sklepie",
@@ -1175,6 +1174,8 @@
   "Level {level} comes by itself": "Poziom {level} wpadnie sam",
   "The next round brings the last XP": "Brakujące XP da następna runda",
   "Key that sells": "Klawisz sprzedaży",
-  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Wybierz klawisz, którym sprzedajesz postać w grze. Program od razu wie wtedy, że kogoś już nie ma. Sprawdza tylko ten jeden klawisz i tylko w trakcie meczu."
+  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Wybierz klawisz, którym sprzedajesz postać w grze. Program od razu wie wtedy, że kogoś już nie ma. Sprawdza tylko ten jeden klawisz i tylko w trakcie meczu.",
+  "Use {item} on {from}": "Użyj na {from}: {item}",
+  "Wait for: {item}. Sell {from} only as a last resort": "Poczekaj na: {item}. Sprzedaj dopiero w ostateczności: {from}"
  }
 }

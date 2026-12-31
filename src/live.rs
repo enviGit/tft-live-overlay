@@ -138,6 +138,8 @@ struct Till {
     paid: bool,
     /// The key that sells was pressed.
     key: Option<Instant>,
+    /// The last gold that was not the pay of a round.
+    last: Option<Instant>,
 }
 
 struct Income {
@@ -170,12 +172,20 @@ impl Till {
             self.paid = true;
             return;
         }
+        self.last = Some(now);
         let key = self.key;
         self.income.push(Income {
             gold,
             at: now,
             by_key: key.is_some_and(|key| now.duration_since(key) < Self::KEY_LASTS),
         });
+    }
+
+    /// Whether gold came in a moment ago, as it does for a champion. Items take
+    /// a little longer to be read.
+    fn was_paid(&self, now: Instant) -> bool {
+        let last = self.last;
+        last.is_some_and(|last| now.duration_since(last) < Self::PRICE_LASTS)
     }
 
     /// Gold that is worth a look, and what speaks for a sale. Without a sign of
@@ -956,6 +966,25 @@ impl Engine {
         }
     }
 
+    /// Items that a champion wore in the last fight are back on the bench, as it
+    /// was sold or a remover was used. Returns the bench before that with them,
+    /// so that nobody takes them for new ones.
+    fn see_undressed(&mut self, before: &Held, after: &Held, now: Instant) -> Held {
+        let mut before = before.clone();
+        let count = |held: &Held, id: &str| held.get(id).copied().unwrap_or(0);
+        let is_used = |id: &String| {
+            let golden = id.contains("Golden") || count(after, id) < count(&before, id);
+            golden && self.names.kind(id) == Some(Kind::Remover)
+        };
+        let sure = self.till.was_paid(now) || before.keys().any(is_used);
+        if let Some(own) = &mut self.live.own {
+            for id in items::undress(&mut own.units, &before, after, sure) {
+                *before.entry(id).or_default() += 1;
+            }
+        }
+        before
+    }
+
     /// A duplicator that is gone from the bench has copied somebody, most likely
     /// the champion that it is meant for. One that is back soon was only moved.
     fn see_copy(&mut self, after: &Held, now: Instant) {
@@ -1024,7 +1053,10 @@ impl Engine {
                     let count = |held: &Held| held.values().map(|&count| usize::from(count)).sum();
                     let (old, left): (usize, usize) = (count(before), count(&items));
                     if old.saturating_sub(left) <= FAST_HANDS {
-                        self.placed.see(before, &items, &self.names, now);
+                        let before = &self.see_undressed(before, &items, now);
+                        let (names, advice) = (&self.names, &self.view.items);
+                        let meant = |id: &str| advice.meant(id, names);
+                        self.placed.see(before, &items, names, meant, now);
                         self.see_copy(&items, now);
                     }
                 }

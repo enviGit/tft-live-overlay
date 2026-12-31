@@ -3,7 +3,7 @@
 use crate::{
     advice::{LATE, Why},
     board::{self, Gain, Move, Swap},
-    coach::{self, Aim, Money, Reason},
+    coach::{self, Aim, EARLY, Money, Reason},
     encounters::Favour,
     guide::{self, ACADEMY, Comp, Kit, Sheet},
     items::{self, Build, Cause, Pick, Source, Use},
@@ -241,6 +241,7 @@ impl Pages<'_> {
                 self.now(body);
             }
             self.plan(body);
+            self.start(body);
             if live.level.is_some_and(|level| level >= LATE) {
                 let mut rows = self.late();
                 rows.truncate(LATE_ROWS);
@@ -318,8 +319,7 @@ impl Pages<'_> {
     }
 
     /// The champions of a comp by their price, each of them once.
-    fn faces(&self, comp: &Comp) -> Vec<Face> {
-        let mut all: Vec<usize> = comp.board.iter().map(|spot| spot.champion).collect();
+    fn faces(&self, mut all: Vec<usize>) -> Vec<Face> {
         let champions = &self.engine.names.champions;
         all.sort_by_key(|at| (champions[*at].cost, *at));
         all.dedup();
@@ -622,13 +622,19 @@ impl Pages<'_> {
     /// Items that wait on somebody else.
     fn to_move(&self, one: &Move) -> Row {
         let (from, to) = (self.name(one.from), self.name(one.to));
-        let how = if one.sell {
-            fill("Sell {from} to get them back", &[("from", &from)])
+        let one_use = self.engine.names.item("DA_Consumable_ItemRemover");
+        let how = if let Some(remover) = &one.remover {
+            let item = self.engine.names.item(remover);
+            fill("Use {item} on {from}", &[("item", &item), ("from", &from)])
+        } else if one.sell {
+            fill(
+                "Wait for: {item}. Sell {from} only as a last resort",
+                &[("item", &one_use), ("from", &from)],
+            )
         } else {
-            let item = self.engine.names.item("DA_Consumable_ItemRemover");
             fill(
                 "{from} has them. It takes: {item}",
-                &[("from", &from), ("item", &item)],
+                &[("from", &from), ("item", &one_use)],
             )
         };
         Row::new(fill("Items for {to}", &[("to", &to)]))
@@ -728,7 +734,8 @@ impl Pages<'_> {
         let mut card = body.open_card();
         body.row(&mut card, &self.chosen());
         if let Some(comp) = engine.comp() {
-            body.strip(&self.faces(comp));
+            let board = comp.board.iter().map(|spot| spot.champion);
+            body.strip(&self.faces(board.collect()));
             if let Some(other) = &engine.view.plan_b {
                 let name = &engine.guide.comps[other.comp].name;
                 let row = Row::new(&**name)
@@ -745,6 +752,32 @@ impl Pages<'_> {
         if engine.was_copied() {
             body.note(tr("Code copied. Paste it in the Team Planner."), GREEN);
         }
+    }
+
+    /// The board that the guide starts with and who holds the items, for as long
+    /// as the match is young.
+    fn start(&self, body: &mut Part) {
+        let live = &self.engine.live;
+        let is_early = live.round.is_none_or(|round| round.stage <= 3)
+            && live.level.is_none_or(|level| level <= EARLY);
+        let Some(comp) = self.engine.comp().filter(|_| is_early) else {
+            return;
+        };
+        if comp.early.is_empty() {
+            return;
+        }
+        body.heading(tr("Early game"));
+        let mut card = body.open_card();
+        body.gap(9.0);
+        let all = comp.early.iter().map(|kit| kit.champion);
+        body.strip(&self.faces(all.collect()));
+        for kit in comp.early.iter().filter(|kit| !kit.items.is_empty()) {
+            let row = Row::new(self.name(kit.champion))
+                .lead(self.champion(kit.champion))
+                .trail(Trail::Items(kit.items.clone()));
+            body.row(&mut card, &row);
+        }
+        body.close_card(card);
     }
 
     fn fitting(&self, fit: &coach::Fit) -> Row {
@@ -1720,5 +1753,23 @@ mod tests {
                 );
             }
         }
+        choose(LANGUAGES[0].code);
+        // The first board of the guide, until the match is not young any more.
+        let height = |engine: &Engine| pages(engine, Screen::Main, 0, &knob).build().body.height;
+        engine.live.level = Some(4);
+        let without = height(&engine);
+        let at = engine.chosen().unwrap();
+        engine.guide.comps[at].early = engine.guide.comps[at].board[..4]
+            .iter()
+            .map(|spot| Kit {
+                champion: spot.champion,
+                items: spot.items.clone(),
+            })
+            .collect();
+        assert!(height(&engine) > without + 60.0);
+        engine.live.level = Some(8);
+        let late = height(&engine);
+        engine.guide.comps[at].early.clear();
+        assert!((height(&engine) - late).abs() < 0.1);
     }
 }

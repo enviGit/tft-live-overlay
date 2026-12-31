@@ -30,7 +30,7 @@ const FITS: usize = 5;
 /// The list is not filled further than this by comps with a single champion.
 const WEAK_FITS: usize = 3;
 /// The last level of the early game.
-const EARLY: u8 = 5;
+pub const EARLY: u8 = 5;
 /// So many of the best augments of a guide are gold and prismatic anyway.
 const USUAL_GOLD: usize = 4;
 const USUAL_PRISMATIC: usize = 2;
@@ -378,13 +378,14 @@ impl Facts<'_> {
     /// Special items that the player has, wherever they are.
     fn specials(&self) -> Vec<&str> {
         let worn = self.units.iter().flat_map(|unit| &unit.items);
-        let placed = self.placed.finished.iter().map(|(item, ..)| item);
+        let placed = self.placed.finished.iter().map(|one| &one.item);
         let held = self.items.into_iter().flatten();
         let held = held.filter(|(_, count)| **count > 0).map(|(id, _)| id);
         let mut all: Vec<&str> = worn.chain(placed).chain(held).map(|id| &**id).collect();
         all.retain(|id| {
             let kind = self.names.kind(id);
-            kind.is_some_and(|kind| !matches!(kind, Kind::Component | Kind::Finished))
+            let usual = [Kind::Component, Kind::Finished, Kind::Remover];
+            kind.is_some_and(|kind| !usual.contains(&kind))
         });
         all.sort_unstable();
         all.dedup();

@@ -76,6 +76,8 @@ pub struct Move {
     pub items: Vec<String>,
     /// The plan has no use for the first one.
     pub sell: bool,
+    /// Something on the bench that takes them off.
+    pub remover: Option<String>,
 }
 
 /// How far a board is from having many traits.
@@ -516,6 +518,10 @@ impl Facts<'_> {
                 items: Vec::new(),
             })
         };
+        // The golden one comes first, as it is never used up.
+        let held = self.items.into_iter().flatten();
+        let mut held = held.filter(|(_, count)| **count > 0).map(|(id, _)| id);
+        let remover = held.find(|id| names.kind(id) == Some(Kind::Remover));
         let mut best: Option<Move> = None;
         for unit in self.units {
             let Some(from) = self.champion_of(unit).filter(|at| self.hand.has(*at)) else {
@@ -556,6 +562,7 @@ impl Facts<'_> {
                     to,
                     items,
                     sell,
+                    remover: remover.cloned(),
                 });
             }
         }
@@ -903,6 +910,16 @@ mod tests {
         let found = game.facts().misplaced(&comp).unwrap();
         assert_eq!((found.from, found.to, found.sell), (holder, carry, true));
         assert_eq!(found.items, items);
+        // Nobody has to be sold with a remover.
+        assert_eq!(found.remover, None);
+        let (one, golden) = ("DA_Consumable_ItemRemover", "DA_Consumable_GoldenItemRemover");
+        game.hold(&[one]);
+        let remover = |game: &Game| game.facts().misplaced(&comp).unwrap().remover;
+        assert_eq!(remover(&game).as_deref(), Some(one));
+        // It is nothing to wear.
+        assert!(game.facts().items(Some(&comp)).gives.is_empty());
+        game.hold(&[golden]);
+        assert_eq!(remover(&game).as_deref(), Some(golden));
         // Full already.
         game.field(carry, 1, &["DA_Deathblade", "DA_RedBuff", "DA_LastWhisper"]);
         assert_eq!(game.facts().misplaced(&comp), None);

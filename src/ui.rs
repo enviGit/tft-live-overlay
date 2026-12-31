@@ -523,6 +523,11 @@ impl Part {
         }
     }
 
+    /// Room above something in a card that has none of its own.
+    pub fn gap(&mut self, by: f32) {
+        self.height += by;
+    }
+
     pub fn close_card(&mut self, card: Card) {
         let height = self.height - card.top;
         self.ops[card.op] = Op::Box {

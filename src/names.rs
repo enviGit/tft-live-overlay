@@ -108,6 +108,9 @@ pub enum Kind {
     Emblem,
     /// With the highest price of a champion that it copies.
     Duplicator(u8),
+    /// It takes all items off a champion. The golden one can do that again and
+    /// again.
+    Remover,
 }
 
 struct Trait {
@@ -350,11 +353,20 @@ impl Names {
                 _ if id.contains("Lesser") => 3,
                 _ => 7,
             }))
+        } else if id.contains("ItemRemover") {
+            Some(Kind::Remover)
         } else if self.recipes.contains_key(id) {
             Some(Kind::Finished)
         } else {
             (self.plain(id) != id).then_some(Kind::Radiant)
         }
+    }
+
+    /// What two components become.
+    pub fn made_of(&self, one: &str, other: &str) -> Option<&str> {
+        let mut all = self.recipes.iter();
+        let found = all.find(|(_, [a, b])| (a == one && b == other) || (a == other && b == one));
+        found.map(|(item, _)| &**item)
     }
 
     /// Everything that is worth recognising on the bench.

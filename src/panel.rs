@@ -21,7 +21,7 @@ const SCROLL_TIME: Duration = Duration::from_millis(180);
 const GLIDE: f32 = 30.0;
 const RADIUS: f32 = 18.0;
 /// The panel never gets higher than this, even on a large monitor.
-const HIGHEST: f32 = 760.0;
+const HIGHEST: f32 = 900.0;
 /// Room above and below on a small monitor.
 const AROUND: f32 = 8.0;
 

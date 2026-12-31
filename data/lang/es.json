@@ -1204,7 +1204,6 @@
   "makes the board stronger": "refuerza el tablero",
   "There is a free place": "Hay un hueco libre",
   "Field {name}": "Saca a {name}",
-  "Sell {from} to get them back": "Vende a {from} para recuperarlos",
   "Items for {to}": "Objetos para {to}",
   "History": "Historial",
   "Shop odds": "Probabilidades de la tienda",
@@ -1237,6 +1236,8 @@
   "Level {level} comes by itself": "El nivel {level} llega solo",
   "The next round brings the last XP": "La próxima ronda da la XP que falta",
   "Key that sells": "Tecla para vender",
-  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Elige la tecla que vende un campeón en el juego. Así el programa sabe al instante que alguien ya no está. Solo mira esta tecla y solo durante una partida."
+  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Elige la tecla que vende un campeón en el juego. Así el programa sabe al instante que alguien ya no está. Solo mira esta tecla y solo durante una partida.",
+  "Use {item} on {from}": "Usa {item} con {from}",
+  "Wait for: {item}. Sell {from} only as a last resort": "Espera: {item}. Vende a {from} solo como último recurso"
  }
 }

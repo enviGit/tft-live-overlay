@@ -308,6 +308,8 @@ struct Watch {
     /// Reads in a row that gave nothing.
     misses: u32,
     last_read: Option<Instant>,
+    /// It was read only once since it changed.
+    is_new: bool,
 }
 
 /// Something that keeps moving, such as an animation, is read this often.
@@ -355,6 +357,20 @@ impl Watch {
             self.read.clone_from(&self.last);
             self.moving_since = None;
             self.last_read = Some(now);
+            self.is_new = true;
+        }
+        due
+    }
+
+    /// True once, a moment after a read. What has just come may still shine, and
+    /// too little changes then for another read.
+    fn is_worth_a_second_look(&mut self, now: Instant) -> bool {
+        let rested = self
+            .last_read
+            .is_some_and(|last| now.duration_since(last) >= MOVING);
+        let due = self.is_new && rested;
+        if due {
+            self.is_new = false;
         }
         due
     }
@@ -671,8 +687,9 @@ impl Eyes {
                 && free(ITEMS)
             {
                 let image = capture(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
-                if self.watches.items.is_due(image.look(8), Instant::now()) {
-                    self.watches.items.done(true);
+                let (now, watch) = (Instant::now(), &mut self.watches.items);
+                if watch.is_due(image.look(8), now) || watch.is_worth_a_second_look(now) {
+                    watch.done(true);
                     seen.push(Seen::Items(bench.count(&image)));
                 }
             }
