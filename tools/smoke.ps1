@@ -94,7 +94,14 @@ function Write-Stats([int]$Hp, [string[]]$Units) {
     $others = 1..7 | ForEach-Object { @{ PUUID = "other-$_"; riotIdGameName = "Other $_"; riotIdTagLine = "TEST"; health = 11; ffaStanding = $_ + 1; boardPieces = @(& $piece "DA_Vi19") } }
     @{ gameId = 77; queueId = 1220; statsBlock = @{ players = @($others) + $me } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $logs "TFTEoGStats.json") -Encoding utf8
 }
-function Get-State { if (Test-Path $trace) { Get-Content $trace -Tail 1 | ConvertFrom-Json } }
+function Get-State {
+    if (-not (Test-Path $trace)) { return }
+    # The program may be in the middle of writing the last line.
+    foreach ($try in 1..25) {
+        try { return Get-Content $trace -Tail 1 | ConvertFrom-Json }
+        catch { if ($try -eq 25) { throw }; Start-Sleep -Milliseconds 20 }
+    }
+}
 $failed = @()
 # The machines of GitHub sometimes complain about their paging file, in a window
 # in the middle of the screen.
