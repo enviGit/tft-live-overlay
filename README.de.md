@@ -57,9 +57,9 @@ Gemessen im automatischen Test auf einem Rechner von GitHub, bei 1920x1080. Das 
 
 ## Loslegen
 
-1. Lade die ZIP-Datei von [Releases](https://github.com/enviGit/tft-live-overlay/releases) und entpacke sie.
+1. Lade `TFT-Live.zip` von [Releases](https://github.com/enviGit/tft-live-overlay/releases) und entpacke sie.
 2. Stelle das Spiel auf **Randlos**.
-3. Starte `tft-live-overlay.exe`. Die Datei ist nicht signiert, Windows warnt also vielleicht. Gib ihr einen eigenen Ordner: Einstellungen, Bilder und Updates landen dort.
+3. Starte `TFT Live.exe`. Die Datei ist nicht signiert, Windows warnt also vielleicht. Gib ihr einen eigenen Ordner: Einstellungen, Bilder und Updates landen dort.
 4. Wähle eine Aufstellung im Fenster und spiel. Das Fenster darf überall liegen: Das Programm liest das Spiel dahinter.
 
 Braucht 64-Bit-Windows 10 oder 11, zum Lesen hinter dem Fenster mindestens Version 2004. Bilder und Aufstellungen werden beim ersten Start geladen. Updates kommen aus den Releases dieses Repositorys und lassen sich ausschalten. Deutsch wählst du in den Einstellungen.

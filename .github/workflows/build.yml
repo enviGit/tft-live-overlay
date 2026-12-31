@@ -62,7 +62,7 @@ jobs:
       - run: cargo build --locked --release
       - run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item "target/$env:TARGET/release/tft-live-overlay.exe" dist/
+          Copy-Item "target/$env:TARGET/release/tft-live-overlay.exe" "dist/TFT Live.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: tft-live-overlay-x64
@@ -82,7 +82,7 @@ jobs:
         with:
           name: tft-live-overlay-x64
           path: dist/
-      - run: ./tools/smoke.ps1 -Exe dist/tft-live-overlay.exe -Out smoke
+      - run: ./tools/smoke.ps1 -Exe "dist/TFT Live.exe" -Out smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

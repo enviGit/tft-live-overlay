@@ -101,6 +101,10 @@ pub enum Action {
     CopyComp,
     /// Goes on with a newer version of the program.
     Update,
+    /// Looks for one.
+    CheckVersion,
+    /// Downloads comps and grades again.
+    CheckLists,
     Quit,
 }
 

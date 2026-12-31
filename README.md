@@ -57,9 +57,9 @@ Measured in the automated test on a GitHub machine at 1920x1080. The program loo
 
 ## Getting started
 
-1. Download the zip from [Releases](https://github.com/enviGit/tft-live-overlay/releases) and unpack it.
+1. Download `TFT-Live.zip` from [Releases](https://github.com/enviGit/tft-live-overlay/releases) and unpack it.
 2. Set the game to **Borderless**.
-3. Run `tft-live-overlay.exe`. It is not signed, so Windows may warn you. Keep it in a folder of its own: settings, icons and updates go there.
+3. Run `TFT Live.exe`. It is not signed, so Windows may warn you. Keep it in a folder of its own: settings, icons and updates go there.
 4. Choose a comp in the panel and play. Drag the panel anywhere: the program reads the game behind it.
 
 Needs 64-bit Windows 10 or 11; reading behind the panel needs version 2004 or newer. Icons and comps are downloaded on the first start. Updates come from the releases of this repository and can be switched off in the settings.

@@ -313,6 +313,8 @@ impl App {
             Action::CopyComp => engine.copy_comp(window),
             Action::Update if engine.take_update() => return Then::Quit,
             Action::Update => {}
+            Action::CheckVersion => engine.check_version(),
+            Action::CheckLists => engine.check_lists(),
             Action::Quit => return Then::Quit,
         }
         Then::Refresh

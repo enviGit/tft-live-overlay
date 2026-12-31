@@ -33,7 +33,7 @@ use crate::{
     guide::{ACADEMY, Comp, academy, parse_comps, save_comps},
     names::Names,
     settings::beside,
-    update::{self, Release, Update},
+    update::{self, Answer, Release, Update},
 };
 
 const COMPS: &str = "https://tftacademy.com/api/tierlist/comps";
@@ -42,8 +42,11 @@ const ITEMS: &str = "https://tftacademy.com/api/tierlist/items";
 /// Files of an older shape are downloaded again.
 const SHAPE: u64 = 5;
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
+const VERSIONS: &str = "https://ddragon.leagueoflegends.com/api/versions.json";
 /// Comps change with a patch, not during an evening.
 const MAX_AGE_SECS: u64 = 12 * 60 * 60;
+/// The least time between two looks that the player asks for.
+const AGAIN_SECS: u64 = 5;
 /// Side of an icon in pixels, as it is kept.
 pub const ICON: usize = 40;
 const ICON_BYTES: usize = ICON * ICON * 4;
@@ -62,6 +65,50 @@ pub enum News {
     Emblems(Tiers),
     Icons(Icons),
     Update(Update),
+    /// How it goes with one of the lists, by its place in `LISTS`.
+    List(usize, Look),
+    /// The same for the question whether this is the newest version.
+    Version(Look),
+    /// The newest patch, such as "16.24".
+    Patch(String),
+}
+
+/// Files of the lists from TFTAcademy.
+const LISTS: [&str; 3] = ["comps.json", "augments.json", "emblems.json"];
+
+/// When something was asked for on the web.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Look {
+    #[default]
+    Never,
+    Now,
+    /// It worked, in seconds since 1970.
+    Done(u64),
+    Failed,
+}
+
+impl Look {
+    /// Of several things at once: as good as the worst of them.
+    pub fn of(all: &[Self]) -> Self {
+        let done = all.iter().filter_map(|one| match one {
+            Self::Done(at) => Some(*at),
+            _ => None,
+        });
+        [Self::Now, Self::Failed, Self::Never]
+            .into_iter()
+            .find(|one| all.contains(one))
+            .or_else(|| done.min().map(Self::Done))
+            .unwrap_or_default()
+    }
+
+    /// Whether asking again makes sense. Nobody needs it every second.
+    pub fn is_over(self) -> bool {
+        match self {
+            Self::Never | Self::Failed => true,
+            Self::Now => false,
+            Self::Done(at) => now().saturating_sub(at) >= AGAIN_SECS,
+        }
+    }
 }
 
 pub struct Web {
@@ -90,9 +137,10 @@ impl Web {
         self.receiver.try_recv().ok()
     }
 
-    /// The comps from the last download, and a new download when they are old.
-    pub fn comps(&self, set: u64) -> Vec<Comp> {
-        let kept = self.list("comps.json", set, COMPS, move |answer| {
+    /// The comps from the last download, and a new download when they are old or
+    /// when it is `forced`.
+    pub fn comps(&self, set: u64, forced: bool) -> Vec<Comp> {
+        let kept = self.list(0, set, COMPS, forced, move |answer| {
             let names = Names::embedded();
             let comps = academy(answer, set, &names);
             let data = save_comps(&comps, &names);
@@ -102,8 +150,8 @@ impl Web {
     }
 
     /// The same for the grades of augments.
-    pub fn augments(&self, set: u64) -> Scores {
-        let kept = self.list("augments.json", set, AUGMENTS, move |answer| {
+    pub fn augments(&self, set: u64, forced: bool) -> Scores {
+        let kept = self.list(1, set, AUGMENTS, forced, move |answer| {
             let scores = augments::academy(answer, set);
             (!scores.is_empty()).then(|| (json!(scores), News::Augments(scores)))
         });
@@ -113,8 +161,8 @@ impl Web {
     }
 
     /// The same for the grades of emblems.
-    pub fn emblems(&self, set: u64) -> Tiers {
-        let kept = self.list("emblems.json", set, ITEMS, move |answer| {
+    pub fn emblems(&self, set: u64, forced: bool) -> Tiers {
+        let kept = self.list(2, set, ITEMS, forced, move |answer| {
             let tiers = emblem_tiers(answer, set);
             (!tiers.is_empty()).then(|| (json!(tiers), News::Emblems(tiers)))
         });
@@ -127,24 +175,33 @@ impl Web {
     /// `understand` turns the answer into what to keep and what to tell.
     fn list(
         &self,
-        file: &str,
+        which: usize,
         set: u64,
         url: &'static str,
+        forced: bool,
         understand: impl FnOnce(&Value) -> Option<(Value, News)> + Send + 'static,
     ) -> Value {
-        let path = folder().map(|folder| folder.join(file));
+        let path = folder().map(|folder| folder.join(LISTS[which]));
         let text = path.as_ref().and_then(|path| fs::read(path).ok());
         let kept: Option<Value> = text.and_then(|text| serde_json::from_slice(&text).ok());
         let fits = |kept: &Value| {
             kept["set"].as_u64() == Some(set) && kept["shape"].as_u64() == Some(SHAPE)
         };
         let mut kept = kept.filter(fits).unwrap_or_default();
-        let age = now().saturating_sub(kept["fetched"].as_u64().unwrap_or(0));
-        if age > MAX_AGE_SECS {
+        let fetched = kept["fetched"].as_u64().unwrap_or(0);
+        if !forced && now().saturating_sub(fetched) <= MAX_AGE_SECS {
+            let _ = self.sender.send(News::List(which, Look::Done(fetched)));
+        } else {
             let sender = self.sender.clone();
+            let _ = sender.send(News::List(which, Look::Now));
             spawn(move || {
-                let answer = download(url);
+                let answer = if forced {
+                    download_json(&fresh(url))
+                } else {
+                    download_json(url)
+                };
                 let Some((list, news)) = answer.and_then(|answer| understand(&answer)) else {
+                    let _ = sender.send(News::List(which, Look::Failed));
                     return;
                 };
                 if let Some(path) = path {
@@ -153,6 +210,7 @@ impl Web {
                     let _ = fs::write(path, data.to_string());
                 }
                 let _ = sender.send(news);
+                let _ = sender.send(News::List(which, Look::Done(now())));
             });
         }
         kept["list"].take()
@@ -161,16 +219,27 @@ impl Web {
     /// Looks for a newer version, and puts it in place when that is wanted.
     pub fn update(&self, install: bool) {
         let sender = self.sender.clone();
+        let _ = sender.send(News::Version(Look::Now));
         spawn(move || {
-            let Some(release) = update::check() else {
-                return;
+            let news = match update::check() {
+                Answer::Newer(release) if install => News::Update(update::install(release)),
+                Answer::Newer(release) => News::Update(Update::Found(release)),
+                Answer::Newest => News::Version(Look::Done(now())),
+                Answer::None => News::Version(Look::Failed),
             };
-            let found = if install {
-                update::install(release)
-            } else {
-                Update::Found(release)
-            };
-            let _ = sender.send(News::Update(found));
+            let _ = sender.send(news);
+        });
+    }
+
+    /// Asks which patch the game has.
+    pub fn patch(&self) {
+        let sender = self.sender.clone();
+        spawn(move || {
+            let versions = download_json(&fresh(VERSIONS));
+            let newest = versions.as_ref().and_then(|all| all[0].as_str());
+            if let Some(newest) = newest {
+                let _ = sender.send(News::Patch(patch_of(newest)));
+            }
         });
     }
 
@@ -246,7 +315,19 @@ fn spawn(work: impl FnOnce() + Send + 'static) {
     });
 }
 
-fn download(url: &str) -> Option<Value> {
+/// "16.24" for the version "16.24.1".
+pub fn patch_of(version: &str) -> String {
+    let parts: Vec<&str> = version.split('.').take(2).collect();
+    parts.join(".")
+}
+
+/// An address that is new each time, so that Windows does not answer from its
+/// cache.
+pub fn fresh(url: &str) -> String {
+    format!("{url}?t={}", now())
+}
+
+pub fn download_json(url: &str) -> Option<Value> {
     let raw = get(&client().ok()?, url).ok()?;
     serde_json::from_slice(&bytes_of(&raw).ok()?).ok()
 }
@@ -297,6 +378,18 @@ fn decode(picture: &IBuffer) -> windows::core::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_looks_are_as_good_as_the_worst() {
+        let (now, done) = (Look::Now, Look::Done);
+        assert_eq!(Look::of(&[done(5), done(3)]), done(3));
+        assert_eq!(Look::of(&[done(5), Look::Failed]), Look::Failed);
+        assert_eq!(Look::of(&[Look::Failed, now, done(1)]), now);
+        assert_eq!(Look::of(&[]), Look::Never);
+        assert!(!now.is_over() && done(1).is_over() && Look::Failed.is_over());
+        assert!(!done(super::now()).is_over());
+        assert_eq!(patch_of("16.24.1"), "16.24");
+    }
 
     #[test]
     fn the_newest_emblem_list_counts() {

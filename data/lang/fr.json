@@ -1209,6 +1209,18 @@
   "brings you to {gold} gold": "vous amène à {gold} PO",
   "best here, but no room": "mieux ici, mais plus de place",
   "Only with {augment}": "Seulement avec {augment}",
-  "unlocks {name}": "débloque {name}"
+  "unlocks {name}": "débloque {name}",
+  "Updates": "Mises à jour",
+  "Comps and grades": "Compositions et notes",
+  "Newest TFT patch": "Dernier patch de TFT",
+  "Names and numbers in this program are from {patch}": "Les noms et les chiffres du programme datent de {patch}",
+  "Check": "Vérifier",
+  "Not checked yet": "Pas encore vérifié",
+  "Checking": "Vérification",
+  "No answer, try again later": "Pas de réponse, réessayez plus tard",
+  "Up to date": "À jour",
+  "checked just now": "vérifié à l'instant",
+  "checked {count} min ago": "vérifié il y a {count} min",
+  "checked {count} h ago": "vérifié il y a {count} h"
  }
 }

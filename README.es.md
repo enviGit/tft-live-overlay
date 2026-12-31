@@ -57,9 +57,9 @@ Medido en la prueba automática en una máquina de GitHub, a 1920x1080. El progr
 
 ## Primeros pasos
 
-1. Descarga el ZIP de [Releases](https://github.com/enviGit/tft-live-overlay/releases) y descomprímelo.
+1. Descarga `TFT-Live.zip` de [Releases](https://github.com/enviGit/tft-live-overlay/releases) y descomprímelo.
 2. Pon el juego en **ventana sin bordes**.
-3. Abre `tft-live-overlay.exe`. No está firmado, así que Windows puede avisarte. Déjalo en una carpeta propia: ahí van los ajustes, las imágenes y las actualizaciones.
+3. Abre `TFT Live.exe`. No está firmado, así que Windows puede avisarte. Déjalo en una carpeta propia: ahí van los ajustes, las imágenes y las actualizaciones.
 4. Elige una composición en el panel y juega. Puedes dejar el panel donde quieras: el programa lee el juego que hay detrás.
 
 Necesita Windows 10 u 11 de 64 bits; para leer detrás del panel, la versión 2004 o posterior. Las imágenes y las composiciones se descargan la primera vez. Las actualizaciones salen de este repositorio y se pueden desactivar. El español se elige en los ajustes.

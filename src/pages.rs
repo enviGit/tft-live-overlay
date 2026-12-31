@@ -19,6 +19,7 @@ use crate::{
         look_color, share_color, sign,
     },
     update::{self, Update},
+    web::{Look, now, patch_of},
 };
 
 /// The shop itself is marked as well, so a few rows are enough.
@@ -60,6 +61,21 @@ fn stars(count: u8) -> String {
 
 fn gold(amount: impl std::fmt::Display) -> String {
     fill("{amount} gold", &[("amount", &amount)])
+}
+
+/// How long ago something was looked up.
+fn looked(look: Look) -> String {
+    let at = match look {
+        Look::Never => return tr("Not checked yet").into(),
+        Look::Now => return tr("Checking").into(),
+        Look::Failed => return tr("No answer, try again later").into(),
+        Look::Done(at) => at,
+    };
+    match now().saturating_sub(at) / 60 {
+        0 => tr("checked just now").into(),
+        minutes @ 1..60 => fill("checked {count} min ago", &[("count", &minutes)]),
+        minutes => fill("checked {count} h ago", &[("count", &(minutes / 60))]),
+    }
 }
 
 fn have_of(fit: &coach::Fit) -> String {
@@ -957,16 +973,59 @@ impl Pages<'_> {
             tr("While screenshots show the panel, the program cannot read what lies under it.")
         };
         body.note(note, if self.is_seen { ORANGE } else { THIRD });
+        body.heading(tr("Updates"));
         self.update(body);
-        body.card(&[self.switch(tr("Update by itself"), Switch::Updates)]);
+        body.card(&self.checks());
         body.card(&[Row::new(tr("Quit")).color(RED).action(Action::Quit)]);
         let key = if self.has_key {
             tr("F8 hides and shows everything.")
         } else {
             tr("Another program uses F8.")
         };
-        let about = format!("{key}\nTFT Live {}", env!("CARGO_PKG_VERSION"));
-        body.small(&about, THIRD, Align::Center);
+        body.small(key, THIRD, Align::Center);
+    }
+
+    /// How new the data and the program are, with a click to look again.
+    fn checks(&self) -> Vec<Row> {
+        let engine = self.engine;
+        let check = |row: Row, look: Look, action: Action| match look {
+            Look::Now => row,
+            _ => row
+                .trail(Trail::Value(tr("Check").into(), BLUE))
+                .action(action),
+        };
+        let lists = Row::new(tr("Comps and grades"))
+            .lead(Lead::Sign(sign::STAR, ORANGE))
+            .sub(format!("{ACADEMY} \u{b7} {}", looked(engine.lists())));
+        let mut rows = vec![check(lists, engine.lists(), Action::CheckLists)];
+        if let Some(patch) = &engine.patch {
+            let own = patch_of(&engine.guide.version);
+            let mut row = Row::new(tr("Newest TFT patch"))
+                .lead(Lead::Sign(sign::BOOK, PURPLE))
+                .trail(Trail::Text(patch.clone()));
+            if *patch != own {
+                row = row.sub(fill(
+                    "Names and numbers in this program are from {patch}",
+                    &[("patch", &own)],
+                ));
+            }
+            rows.push(row);
+        }
+        let program = Row::new(format!("TFT Live {}", env!("CARGO_PKG_VERSION")))
+            .lead(Lead::Sign(sign::ROLL, BLUE));
+        rows.push(if engine.update.is_some() {
+            program
+        } else {
+            let sub = match engine.version {
+                Look::Done(_) => {
+                    format!("{} \u{b7} {}", tr("Up to date"), looked(engine.version))
+                }
+                look => looked(look),
+            };
+            check(program.sub(sub), engine.version, Action::CheckVersion)
+        });
+        rows.push(self.switch(tr("Update by itself"), Switch::Updates));
+        rows
     }
 
     fn comps(&self, head: &mut Part, body: &mut Part) {

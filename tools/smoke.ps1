@@ -642,6 +642,15 @@ try {
     Show-InPictures $true; Save-Panel "first-start"
     Push "Open(Settings)"; Save-Panel "first-settings"; Save-Scrolled "first-settings-2"; Push "Back"
     Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "all"; Push "Tab(Fits)"; Save-Panel "fits-off"; Push "Back"; Push "Back"
+    # The buttons ask again, without a restart.
+    function Test-Since([string]$Look, [long]$Since) { $Look -match '^Done\((\d+)\)$' -and [long]$Matches[1] -ge $Since }
+    Expect "the newest patch" { param($s) $s.patch -match '^\d+\.\d+$' } 20
+    Push "Open(Settings)"; Wait-Pumping 6000
+    $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    Push "CheckLists"; Expect "the lists again" { param($s) Test-Since $s.lists $since } 20
+    Push "CheckVersion"; Expect "the version again" { param($s) (Test-Since $s.version $since) -or $s.version -eq "Failed" -or $s.update } 20
+    "Version: $((Get-State).version)"
+    Save-Scrolled "updates"; Push "Back"
     Close-Program "after the download"
     if (Test-Path (Join-Path $beside "tft-live-report.txt")) { $failed += "a report was written" }
 

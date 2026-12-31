@@ -9,8 +9,9 @@ As of 2026-12-31, set 19. Since November 2026 TFT has its own client on Unreal E
 | Start and end of a match, mode, planning or combat | log of the TFT client | at once |
 | HP, boards of all players, stars, items | statistics file of the TFT client | when a combat starts |
 | Round, level, XP, gold, shop, augments, items on the bench | small parts of the screen | usually within a second |
-| Comps, grades of augments | [TFTAcademy](https://tftacademy.com/), guides from BunnyMuffins that come with the program | twice a day at most |
-| New versions | releases of this repository | twice a day at most |
+| Comps, grades of augments | [TFTAcademy](https://tftacademy.com/), guides from BunnyMuffins that come with the program | twice a day at most, or when the player asks |
+| New versions | releases of this repository | twice a day at most, or when the player asks |
+| Newest patch | list of versions of Riot's Data Dragon | at the start and with the comps |
 | Icons | [Riot Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | with a patch |
 
 Nothing about the player or the match is sent anywhere or written down.

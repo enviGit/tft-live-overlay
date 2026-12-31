@@ -18,14 +18,17 @@ use windows::{
 
 use crate::{
     lang::{fill, tr},
-    web::{bytes_of, client, get, now},
+    web::{bytes_of, client, download_json, fresh, get},
 };
 
 const LATEST: &str = "https://api.github.com/repos/enviGit/tft-live-overlay/releases/latest";
 const PAGES: &str = "https://github.com/";
-const ARCHIVE: &str = "tft-live-overlay-x64.zip";
-/// Name of the program inside the archive.
-const PROGRAM: &str = "tft-live-overlay.exe";
+/// Names of the archive and of the program inside. Versions up to 0.3.0 only
+/// know the second pair, so releases have both.
+const ARCHIVES: [(&str, &str); 2] = [
+    ("TFT-Live.zip", "TFT Live.exe"),
+    ("tft-live-overlay-x64.zip", "tft-live-overlay.exe"),
+];
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The program to start again once this one has closed.
@@ -37,6 +40,8 @@ pub struct Release {
     /// The page for people.
     page: String,
     archive: String,
+    /// Name of the program in the archive.
+    program: &'static str,
     /// Lowercase hex SHA-256 of the archive.
     sha256: String,
 }
@@ -64,29 +69,40 @@ fn current() -> String {
     std::env::var("TFT_LIVE_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into())
 }
 
-/// The newest release when it is newer than this program. Belongs on a
-/// background thread, like everything here that downloads.
-pub fn check() -> Option<Release> {
+/// What GitHub says about this version.
+pub enum Answer {
+    Newer(Release),
+    Newest,
+    None,
+}
+
+/// Asks for the newest release. Belongs on a background thread, like everything
+/// here that downloads.
+pub fn check() -> Answer {
     // The program that this one replaced can be deleted by now.
     if let Ok(exe) = std::env::current_exe() {
         let _ = fs::remove_file(exe.with_extension("old"));
     }
-    // The number makes each address new, so that Windows does not answer from
-    // its cache with an old release.
-    let answer = get(&client().ok()?, &format!("{LATEST}?t={}", now())).ok()?;
-    let release = read_release(&serde_json::from_slice(&bytes_of(&answer).ok()?).ok()?)?;
-    is_newer(&release.version, &current()).then_some(release)
+    match download_json(&fresh(LATEST)).and_then(|answer| read_release(&answer)) {
+        Some(release) if is_newer(&release.version, &current()) => Answer::Newer(release),
+        Some(_) => Answer::Newest,
+        None => Answer::None,
+    }
 }
 
 /// None when the release has no archive with a checksum.
 fn read_release(answer: &Value) -> Option<Release> {
-    let mut assets = answer["assets"].as_array()?.iter();
-    let asset = assets.find(|asset| asset["name"] == ARCHIVE)?;
+    let assets = answer["assets"].as_array()?;
+    let (asset, program) = ARCHIVES.iter().find_map(|(archive, program)| {
+        let asset = assets.iter().find(|asset| asset["name"] == *archive)?;
+        Some((asset, *program))
+    })?;
     let sha256 = asset["digest"].as_str()?.strip_prefix("sha256:")?;
     Some(Release {
         version: answer["tag_name"].as_str()?.trim_start_matches('v').into(),
         page: answer["html_url"].as_str()?.into(),
         archive: asset["browser_download_url"].as_str()?.into(),
+        program,
         sha256: sha256.to_lowercase(),
     })
 }
@@ -114,7 +130,7 @@ fn put_in_place(release: &Release) -> Option<()> {
     // Next to the program, which also shows whether the folder can be written.
     let work = exe.with_file_name("tft-live-update");
     fs::create_dir_all(&work).ok()?;
-    let done = download(release, &work).and_then(|()| replace(&exe, &work.join(PROGRAM)));
+    let done = download(release, &work).and_then(|()| replace(&exe, &work.join(release.program)));
     let _ = fs::remove_dir_all(&work);
     done
 }
@@ -124,7 +140,7 @@ fn download(release: &Release, work: &Path) -> Option<()> {
     if sha256(&archive).ok()? != release.sha256 {
         return None;
     }
-    let zip = work.join(ARCHIVE);
+    let zip = work.join("update.zip");
     fs::write(&zip, bytes_of(&archive).ok()?).ok()?;
     // Part of Windows since 10 version 1803, so nothing is shipped to unpack.
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
@@ -135,7 +151,7 @@ fn download(release: &Release, work: &Path) -> Option<()> {
         .arg(work)
         .creation_flags(CREATE_NO_WINDOW)
         .status();
-    (status.ok()?.success() && work.join(PROGRAM).is_file()).then_some(())
+    (status.ok()?.success() && work.join(release.program).is_file()).then_some(())
 }
 
 /// A running program cannot be overwritten, but it can be renamed.
@@ -222,12 +238,21 @@ mod tests {
         let answer = |digest: Value| {
             json!({ "tag_name": "v0.3.0", "html_url": "https://github.com/x", "assets": [
                 { "name": "other.txt", "browser_download_url": "a", "digest": null },
-                { "name": ARCHIVE, "browser_download_url": "b", "digest": digest },
+                { "name": ARCHIVES[1].0, "browser_download_url": "b", "digest": digest },
             ] })
         };
         let release = read_release(&answer(json!("sha256:AB12"))).unwrap();
         assert_eq!((&*release.version, &*release.archive), ("0.3.0", "b"));
         assert_eq!(release.sha256, "ab12");
+        assert_eq!(release.program, "tft-live-overlay.exe");
+        // The new name goes first, wherever it stands.
+        let mut both = answer(json!("sha256:AB12"));
+        let new = json!({
+            "name": "TFT-Live.zip", "browser_download_url": "c", "digest": "sha256:CD"
+        });
+        both["assets"].as_array_mut().unwrap().push(new);
+        let release = read_release(&both).unwrap();
+        assert_eq!((&*release.archive, release.program), ("c", "TFT Live.exe"));
         assert_eq!(read_release(&answer(json!(null))), None);
         assert_eq!(read_release(&answer(json!("md5:1"))), None);
         assert_eq!(read_release(&json!({ "message": "API rate limit" })), None);

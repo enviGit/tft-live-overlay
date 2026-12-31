@@ -32,7 +32,7 @@ use crate::{
     screen::{self, CHEAPER, Card, Extras, Eyes, Round, Seen, Shop},
     settings::Settings,
     update::{self, Update},
-    web::{ICON, News, Web},
+    web::{ICON, Look, News, Web},
 };
 
 /// Between two looks while a match runs, and while there is nothing to see.
@@ -235,6 +235,11 @@ pub struct Engine {
     /// A newer version of the program.
     pub update: Option<Update>,
     checked_version: Instant,
+    /// When each of the lists and the version were looked up.
+    looks_at_lists: [Look; 3],
+    pub version: Look,
+    /// The newest patch of the game.
+    pub patch: Option<String>,
     trace: Option<PathBuf>,
 }
 
@@ -250,10 +255,10 @@ impl Engine {
         lang::choose(settings.language);
         let (names, web) = (Names::embedded(), Web::new());
         let mut guide = Guide::embedded(&names);
-        guide.set_academy(web.comps(guide.set));
-        guide.set_emblem_tiers(web.emblems(guide.set));
+        guide.set_academy(web.comps(guide.set, false));
+        guide.set_emblem_tiers(web.emblems(guide.set, false));
         let mut augments = Augments::embedded();
-        augments.set_scores(&web.augments(guide.set));
+        augments.set_scores(&web.augments(guide.set, false));
         let fate = Fate::embedded(&names);
         let mut engine = Self {
             live: Live::default(),
@@ -293,6 +298,9 @@ impl Engine {
             match_start: now,
             update: None,
             checked_version: now,
+            looks_at_lists: [Look::Never; 3],
+            version: Look::Never,
+            patch: None,
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
         };
         engine.find_comp();
@@ -313,7 +321,36 @@ impl Engine {
         let traits = traits.map(|id| ("tft-trait", id.to_owned()));
         engine.web.icons(version, champions.chain(traits).collect());
         engine.web.update(engine.settings.updates);
+        engine.web.patch();
         engine
+    }
+
+    /// How old the comps and grades are.
+    pub fn lists(&self) -> Look {
+        Look::of(&self.looks_at_lists)
+    }
+
+    /// Downloads comps and grades again. What is new arrives as news.
+    pub fn check_lists(&mut self) {
+        if self.lists().is_over() {
+            self.look_at_lists(true);
+        }
+    }
+
+    fn look_at_lists(&self, forced: bool) {
+        let set = self.guide.set;
+        self.web.comps(set, forced);
+        self.web.augments(set, forced);
+        self.web.emblems(set, forced);
+        self.web.patch();
+    }
+
+    /// Looks for a newer version of the program.
+    pub fn check_version(&mut self) {
+        if self.update.is_none() && self.version.is_over() {
+            self.checked_version = Instant::now();
+            self.web.update(self.settings.updates);
+        }
     }
 
     /// Installs a newer version, starts it, or shows where to get it. Returns
@@ -411,12 +448,12 @@ impl Engine {
         lang::choose(self.settings.language);
         self.names = Names::embedded();
         self.guide = Guide::embedded(&self.names);
-        self.guide.set_academy(self.web.comps(self.guide.set));
-        let tiers = self.web.emblems(self.guide.set);
+        self.guide.set_academy(self.web.comps(self.guide.set, false));
+        let tiers = self.web.emblems(self.guide.set, false);
         self.guide.set_emblem_tiers(tiers);
         self.encounters = Encounters::embedded();
         self.augments = Augments::embedded();
-        let scores = self.web.augments(self.guide.set);
+        let scores = self.web.augments(self.guide.set, false);
         self.augments.set_scores(&scores);
         self.fate = Fate::embedded(&self.names);
         let key = self.settings.comp.as_deref();
@@ -433,6 +470,9 @@ impl Engine {
                 News::Augments(scores) => self.augments.set_scores(&scores),
                 News::Emblems(tiers) => self.guide.set_emblem_tiers(tiers),
                 News::Update(update) => self.update = Some(update),
+                News::List(which, look) => self.looks_at_lists[which] = look,
+                News::Version(look) => self.version = look,
+                News::Patch(patch) => self.patch = Some(patch),
                 News::Icons(icons) => {
                     for (id, pixels) in &icons {
                         if self.names.kind(id).is_some() {
@@ -726,10 +766,13 @@ impl Engine {
         if changed {
             self.think();
         }
-        let idle = !self.live.playing && self.update.is_none();
-        if idle && now.duration_since(self.checked_version) >= UPDATE_EVERY {
+        let is_time = now.duration_since(self.checked_version) >= UPDATE_EVERY;
+        if !self.live.playing && is_time {
             self.checked_version = now;
-            self.web.update(self.settings.updates);
+            self.look_at_lists(false);
+            if self.update.is_none() {
+                self.web.update(self.settings.updates);
+            }
         }
         changed
     }
@@ -1062,6 +1105,9 @@ impl Engine {
                     .collect::<Vec<_>>(),
                 "past": self.history.len(),
                 "copied": self.was_copied(),
+                "lists": format!("{:?}", self.lists()),
+                "version": format!("{:?}", self.version),
+                "patch": self.patch,
                 "update": self.update.as_ref().map(|update| format!("{update:?}")),
                 "hidden": self.hidden,
                 "out": self.marks.out,
