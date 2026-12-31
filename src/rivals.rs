@@ -177,7 +177,10 @@ mod tests {
             let names = ["A", "B", "C"].into_iter().zip(hp);
             let mut others: Vec<Player> = names.map(|(n, hp)| player(n, hp, vec![])).collect();
             partner.take_out(own, &mut others);
-            others.iter().map(|one| one.name.clone()).collect::<String>()
+            others
+                .iter()
+                .map(|one| one.name.clone())
+                .collect::<String>()
         };
         // Everyone starts alike, so nobody is left out yet.
         assert_eq!(left(100, [100, 100, 100]), "ABC");
