@@ -48,6 +48,8 @@ pub enum Needs {
         stars: u8,
         items: usize,
     },
+    /// So many traits at once. Those of a single champion do not count.
+    Traits(usize),
 }
 
 impl Needs {
@@ -60,6 +62,7 @@ impl Needs {
                 traits: texts(&need["traits"]),
             },
             "gold" => Self::Gold(need.as_u64()? as u32),
+            "traits" => Self::Traits(need.as_u64()? as usize),
             "holder" => Self::Holder {
                 ids: texts(&need["ids"]),
                 traits: texts(&need["traits"]),
@@ -113,6 +116,8 @@ struct Trait {
     steps: Vec<usize>,
     /// The steps are not the same in every match.
     varies: bool,
+    /// The stars of the champions count, not the champions.
+    stars: bool,
 }
 
 pub struct Names {
@@ -168,6 +173,7 @@ impl Names {
                     .filter_map(|step| Some(step.as_u64()? as usize))
                     .collect(),
                 varies: data["varies"] == true,
+                stars: data["stars"] == true,
             };
             (id.clone(), one)
         });
@@ -217,9 +223,31 @@ impl Names {
         steps.filter(|step| **step <= champions).count()
     }
 
+    /// The highest step of a trait that is on.
+    pub fn reached(&self, id: &str, count: usize) -> Option<usize> {
+        let steps = &self.traits.get(id)?.steps;
+        steps.iter().copied().filter(|step| *step <= count).max()
+    }
+
+    pub fn first_step(&self, id: &str) -> Option<usize> {
+        self.traits.get(id)?.steps.first().copied()
+    }
+
+    /// Whether the stars of the champions switch a trait on.
+    pub fn counts_stars(&self, id: &str) -> bool {
+        self.traits.get(id).is_some_and(|found| found.stars)
+    }
+
+    /// Whether one champion is all that a trait ever takes.
+    pub fn is_unique(&self, id: &str) -> bool {
+        let found = self.traits.get(id);
+        found.is_none_or(|one| !one.varies && one.steps.iter().all(|step| *step == 1))
+    }
+
     /// The step of a trait that one more champion switches on.
     pub fn next_step(&self, id: &str, champions: usize) -> Option<usize> {
-        let found = self.traits.get(id).filter(|found| !found.varies)?;
+        let found = self.traits.get(id);
+        let found = found.filter(|found| !found.varies && !found.stars)?;
         let next = champions + 1;
         found.steps.contains(&next).then_some(next)
     }
@@ -426,6 +454,16 @@ mod tests {
         assert_eq!(names.steps(&id, steps[0] - 1), 0);
         assert_eq!(names.steps(&id, steps[1]), 2);
         assert_eq!(names.steps("no such trait", 9), 0);
+        assert_eq!(names.reached(&id, steps[1]), Some(steps[1]));
+        assert_eq!((names.reached(&id, 0), names.first_step(&id)), (None, Some(steps[0])));
+        let unique = ["Emo", "Superstar", "Heartsteel", "R&B", "K/DA", "Beach Pop"];
+        assert_eq!(
+            unique.map(|id| names.is_unique(id)),
+            [true, true, false, false, false, false]
+        );
+        assert!(names.counts_stars("K/DA") && !names.counts_stars("Beach Pop"));
+        // One more champion can bring up to three stars.
+        assert_eq!((names.next_step("K/DA", 2), names.next_step("Beach Pop", 2)), (None, Some(3)));
     }
 
     #[test]

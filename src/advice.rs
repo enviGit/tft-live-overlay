@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
+    board::spread,
     client::Unit,
     glance::Bought,
     guide::{Comp, Spot},
@@ -236,6 +237,12 @@ fn enough(spot: &Spot) -> u32 {
 /// From this level on the comp stands, and better champions are worth a place.
 pub const LATE: u8 = 8;
 
+/// Whether three stars of an expensive champion are close. They win a match,
+/// whatever the plan says.
+pub fn is_near_three(cost: u8, copies: u32) -> bool {
+    cost >= 4 && (6..9).contains(&copies)
+}
+
 /// Copies that make a champion of this many stars.
 pub fn copies_for(stars: u8) -> u32 {
     3_u32.pow(u32::from(stars.clamp(1, 4)) - 1)
@@ -359,6 +366,9 @@ impl Facts<'_> {
                 None => Why::Copy,
             });
         }
+        if is_near_three(self.names.champions[champion].cost, held) {
+            return Some(makes.map_or(Why::Copy, Why::Stars));
+        }
         let early = self.round.is_some_and(|round| round.stage <= 2);
         let starts = |comp: &Comp| comp.early.iter().any(|kit| kit.champion == champion);
         if early && held == 0 && self.comp.is_some_and(starts) {
@@ -428,6 +438,7 @@ impl Facts<'_> {
                 stars,
                 items,
             }) => self.holder(&mut one, ids, traits, (*stars, *items)),
+            Some(Needs::Traits(count)) => self.spread(&mut one, *count),
             None => {}
         }
         Some(one)
@@ -482,6 +493,37 @@ impl Facts<'_> {
             "you have {have}/{count}, buy {other}",
             &[("have", &have), ("count", &count), ("other", &other)],
         );
+    }
+
+    /// So many traits at once, for one fight.
+    fn spread(&self, one: &mut Unlock, count: usize) {
+        if self.units.is_empty() {
+            return;
+        }
+        // Without the level there are not enough places for them.
+        let level = self.level.filter(|_| one.level.is_none());
+        let found = spread(self.names, self.units, self.hand, self.shop, level, count);
+        if found.have >= count {
+            one.now = ready();
+            return;
+        }
+        one.now = fill(
+            "{have} of {count} traits",
+            &[("have", &found.have), ("count", &count)],
+        );
+        if found.reach < count {
+            return;
+        }
+        let changes = found.changes.iter().map(|(out, new)| match out {
+            Some(out) => format!("{} → {}", self.name(*out), self.name(*new)),
+            None => format!("+ {}", self.name(*new)),
+        });
+        let changes: Vec<String> = changes.collect();
+        let changes = changes.join(", ");
+        one.now += ". ";
+        one.now += &fill("For one fight: {changes}", &[("changes", &changes)]);
+        let new = found.changes.iter().map(|(_, new)| *new);
+        one.ways = new.filter(|at| !self.hand.has(*at)).collect();
     }
 
     /// One champion with enough stars and items.
@@ -753,6 +795,21 @@ mod tests {
         hand.see_sale(cost, Some(cost), &game.units, comp, names);
         assert_eq!(hand.copies(ahri), 3);
         assert_eq!(game.buys(), [(1, Why::Copy)]);
+    }
+
+    #[test]
+    fn the_last_copies_of_an_expensive_champion_are_worth_buying() {
+        let mut game = Game::new();
+        let four = |one: &&crate::names::Champion| one.cost == 4 && one.unlock.is_none();
+        let name = game.names.champions.iter().find(four).unwrap().name.clone();
+        game.plan(&[(&name, None)]);
+        game.shop = game.cards([&name, "", "", "", ""]);
+        game.hold(&name, 5);
+        assert!(game.buys().is_empty());
+        game.hold(&name, 7);
+        assert_eq!(game.buys(), [(0, Why::Copy)]);
+        game.hold(&name, 8);
+        assert_eq!(game.buys(), [(0, Why::Stars(3))]);
     }
 
     #[test]

@@ -251,10 +251,17 @@ impl Comp {
     }
 }
 
-/// A page to look something up. Lines that start with "# " are headings.
+/// A page to look something up.
 pub struct Sheet {
+    pub key: String,
     pub title: String,
+    /// For its tab.
+    pub short: String,
+    /// Those that start with "# " are headings.
     pub lines: Vec<String>,
+    /// For each line the pictures that go with it: ids, or what `make_data`
+    /// calls the rewards without one.
+    pub marks: Vec<Vec<String>>,
 }
 
 pub struct Guide {
@@ -308,9 +315,13 @@ impl Guide {
             odds: odds.map(shares).collect(),
             sheets: sheets
                 .filter_map(|sheet| {
+                    let marks = sheet["marks"].as_array().into_iter().flatten();
                     Some(Sheet {
+                        key: sheet["key"].as_str()?.to_owned(),
                         title: local(sheet["title"].as_str()?),
+                        short: local(sheet["short"].as_str()?),
                         lines: local_texts(&sheet["lines"]),
+                        marks: marks.map(texts).collect(),
                     })
                 })
                 .collect(),
@@ -595,7 +606,11 @@ mod tests {
             (None, None, None)
         );
         assert_eq!(guide.sheets.len(), 10);
-        assert!(guide.sheets.iter().all(|sheet| sheet.lines.len() > 3));
+        for sheet in &guide.sheets {
+            assert_eq!(sheet.lines.len(), sheet.marks.len(), "{}", sheet.key);
+            assert!(sheet.lines.len() > 3 || sheet.key == "odds");
+            assert!(sheet.short.chars().count() <= 14, "{}", sheet.short);
+        }
         assert_eq!(
             (guide.copies(1), guide.copies(5), guide.copies(7)),
             (30, 9, 9)

@@ -37,11 +37,14 @@ const LINE: Color = WHITE.fade(0.085);
 pub mod sign {
     pub const BACK: char = '\u{e72b}';
     pub const BOOK: char = '\u{e736}';
+    pub const BOX: char = '\u{e7b8}';
     pub const CHECK: char = '\u{e73e}';
     pub const CLOCK: char = '\u{e81c}';
     pub const CLOSE: char = '\u{e711}';
     pub const COPY: char = '\u{e8c8}';
     pub const DOWN: char = '\u{e70d}';
+    pub const SUN: char = '\u{e706}';
+    pub const SWAP: char = '\u{e8ab}';
     pub const GEAR: char = '\u{e713}';
     pub const LEVEL: char = '\u{e74a}';
     pub const NEXT: char = '\u{e76c}';
@@ -61,10 +64,8 @@ pub enum Screen {
     /// The guide of the chosen comp.
     Guide,
     Unlocks,
+    /// Everything to look up, on tabs.
     Sheets,
-    /// Place in the sheets of the guide.
-    Sheet(usize),
-    History,
     /// What is special in this match.
     Encounters,
     Languages,
@@ -91,6 +92,8 @@ pub enum Action {
     /// A place in `LANGUAGES`.
     Language(usize),
     Tab(Tab),
+    /// One of the sheets to look something up.
+    Sheet(usize),
     Comp(Option<usize>),
     /// Keeps a comp at the top of the lists, or not any more.
     Pin(usize),
@@ -138,6 +141,15 @@ pub fn tier_color(tier: &str) -> Color {
     }
 }
 
+/// How often a reward comes, in percent.
+pub fn share_color(share: u32) -> Color {
+    match share {
+        0..10 => ORANGE,
+        10..40 => YELLOW,
+        _ => GREEN,
+    }
+}
+
 pub fn chance_color(chance: u8) -> Color {
     match chance {
         0..40 => rgb(0xFF_6961),
@@ -160,6 +172,10 @@ pub enum Lead {
     Item(String),
     Sign(char, Color),
     Tier(String),
+    /// Some gold, or something else that is counted.
+    Coin(String, Color),
+    /// Any champion of this price.
+    Cost(u8),
 }
 
 /// What stands at the end of a row.
@@ -180,6 +196,8 @@ pub enum Trail {
     Choice(Vec<(&'static str, bool, Action)>),
 }
 
+/// The shop sells champions for 1 to 5 gold.
+pub const PRICES: usize = 5;
 const BETWEEN: f32 = 8.0;
 const ITEM: f32 = 22.0;
 
@@ -215,8 +233,6 @@ pub struct Row {
     sub: String,
     trail: Vec<Trail>,
     action: Option<Action>,
-    /// Long texts take several lines instead of being cut.
-    wrap: bool,
 }
 
 impl Row {
@@ -229,7 +245,6 @@ impl Row {
             sub: String::new(),
             trail: Vec::new(),
             action: None,
-            wrap: false,
         }
     }
 
@@ -263,11 +278,6 @@ impl Row {
     pub fn opens(self, screen: Screen) -> Self {
         self.action(Action::Open(screen))
             .trail(Trail::Sign(sign::NEXT))
-    }
-
-    pub fn wrap(mut self) -> Self {
-        self.wrap = true;
-        self
     }
 }
 
@@ -354,6 +364,20 @@ impl Part {
         self.sign(at, sign::CHECK, 8, rgb(0x06_250F));
     }
 
+    /// A price in its colour, for any champion that has it.
+    fn cost(&mut self, at: Rect, cost: u8) {
+        let color = cost_color(cost);
+        self.fill(at, at.w * 0.28, color.fade(0.22));
+        self.ops.push(Op::Frame {
+            at,
+            radius: at.w * 0.28,
+            color,
+            line: 1.6,
+        });
+        let text = cost.to_string();
+        self.text(at, &text, Font::Bold(13), WHITE, Align::Center);
+    }
+
     pub fn tier(&mut self, at: Rect, tier: &str) {
         self.fill(at, 6.0, tier_color(tier));
         self.text(at, tier, Font::Bold(13), DARK, Align::Center);
@@ -414,6 +438,15 @@ impl Part {
         self.height += 23.0;
     }
 
+    /// A heading that matters as much as what follows, such as a price.
+    pub fn step(&mut self, text: &str) {
+        let width = CARD_WIDTH - 2.0 * PAD;
+        let [_, height] = measure(text, Font::Strong, Some(width));
+        let at = Rect::new(EDGE + PAD, self.height + 3.0, width, height);
+        self.words(at, text, Font::Strong, WHITE, Align::Left, true);
+        self.height += height + 9.0;
+    }
+
     /// Small words under a card.
     pub fn note(&mut self, text: &str, color: Color) {
         self.small(text, color, Align::Left);
@@ -472,7 +505,7 @@ impl Part {
             if text.is_empty() {
                 return 0.0;
             }
-            measure(text, font, row.wrap.then_some(room))[1]
+            measure(text, font, Some(room))[1]
         };
         let (title, sub) = (lines(&row.title, font), lines(&row.sub, Font::Small));
         let least = if row.sub.is_empty() && row.lead == Lead::None {
@@ -500,13 +533,18 @@ impl Part {
                 self.sign(at, *sign, 15, WHITE);
             }
             Lead::Tier(tier) => self.tier(at.inset(4.0), tier),
+            Lead::Coin(text, color) => {
+                self.fill(at.inset(1.0), LEAD / 2.0, *color);
+                self.text(at, text, Font::Bold(12), DARK, Align::Center);
+            }
+            Lead::Cost(cost) => self.cost(at.inset(2.0), *cost),
         }
         let y = middle - (title + sub) / 2.0;
         let at = Rect::new(start, y, room, title);
-        self.words(at, &row.title, font, row.color, Align::Left, row.wrap);
+        self.words(at, &row.title, font, row.color, Align::Left, true);
         if sub > 0.0 {
             let at = Rect::new(start, y + title, room, sub);
-            self.words(at, &row.sub, Font::Small, SECOND, Align::Left, row.wrap);
+            self.words(at, &row.sub, Font::Small, SECOND, Align::Left, true);
         }
         // The light goes below the parts that have their own.
         if let Some(action) = row.action {
@@ -599,6 +637,90 @@ impl Part {
         let width = (CARD_WIDTH - 4.0) / all.len() as f32;
         self.choice(at, all, &vec![width; all.len()]);
         self.height += 32.0 + GAP;
+    }
+
+    /// Tabs that take as many lines as they need.
+    pub fn chips(&mut self, all: &[(&str, bool, Action)]) {
+        const HEIGHT: f32 = 26.0;
+        let (left, right) = (EDGE, EDGE + CARD_WIDTH);
+        let mut x = left;
+        for (text, chosen, action) in all {
+            let width = measure(text, Font::SmallStrong, None)[0] + 20.0;
+            if x > left && x + width > right {
+                x = left;
+                self.height += HEIGHT + 5.0;
+            }
+            let at = Rect::new(x, self.height, width, HEIGHT);
+            let (fill, color) = if *chosen {
+                (BLUE, WHITE)
+            } else {
+                (FILL.fade(0.26), WHITE.fade(0.86))
+            };
+            self.fill(at, HEIGHT / 2.0, fill);
+            self.text(at, text, Font::SmallStrong, color, Align::Center);
+            self.zones.push(Zone {
+                at,
+                action: *action,
+                light: at,
+                radius: HEIGHT / 2.0,
+            });
+            x += width + 5.0;
+        }
+        self.height += HEIGHT + GAP;
+    }
+
+    /// Places for a number of each price, next to the name of the line.
+    fn columns(&self, height: f32) -> [Rect; PRICES] {
+        const NAME: f32 = 84.0;
+        let width = (CARD_WIDTH - 2.0 * PAD - NAME) / PRICES as f32;
+        let left = EDGE + PAD + NAME;
+        std::array::from_fn(|at| {
+            let x = left + width * at as f32;
+            Rect::new(x, self.height, width, height)
+        })
+    }
+
+    fn line_name(&mut self, card: &mut Card, name: &str, height: f32, color: Color) {
+        let at = Rect::new(EDGE + PAD, self.height, 84.0, height);
+        if !card.empty {
+            let line = Rect::new(at.x, at.y, CARD_WIDTH - PAD, 1.0);
+            self.fill(line, 0.0, LINE);
+        }
+        card.empty = false;
+        self.text(at, name, Font::Small, color, Align::Left);
+    }
+
+    /// The first line of a table: all prices.
+    pub fn prices(&mut self, card: &mut Card, name: &str) {
+        const HEIGHT: f32 = 36.0;
+        self.line_name(card, name, HEIGHT, SECOND);
+        for (column, cost) in self.columns(HEIGHT).into_iter().zip(1..) {
+            let middle = column.x + column.w / 2.0;
+            let at = Rect::new(middle - 11.0, column.y + 7.0, 22.0, 22.0);
+            self.cost(at, cost);
+        }
+        self.height += HEIGHT;
+    }
+
+    /// Another line of it. The highest number stands out, and so does the line
+    /// that counts right now.
+    pub fn line(&mut self, card: &mut Card, name: &str, all: [u32; PRICES], unit: &str, lit: bool) {
+        const HEIGHT: f32 = 28.0;
+        if lit {
+            let at = Rect::new(EDGE + 3.0, self.height + 2.0, CARD_WIDTH - 6.0, HEIGHT - 3.0);
+            self.fill(at, 8.0, BLUE.fade(0.32));
+        }
+        self.line_name(card, name, HEIGHT, if lit { WHITE } else { SECOND });
+        let most = all.iter().max().copied().unwrap_or_default();
+        for ((at, value), cost) in self.columns(HEIGHT).into_iter().zip(all).zip(1..) {
+            let (text, color) = match value {
+                0 => ("\u{b7}".into(), THIRD),
+                _ => (format!("{value}{unit}"), cost_color(cost)),
+            };
+            let font = if value == most { Font::Strong } else { Font::Small };
+            self.text(at, &text, font, color, Align::Center);
+        }
+        self.height += HEIGHT;
     }
 
     /// Three numbers side by side.
@@ -754,8 +876,8 @@ mod tests {
         let long = "4 rerolle przed karuzelą w etapie 2, a potem jeszcze trochę czekania";
         part.card(&[
             Row::new("Plan").action(Action::Fold),
+            Row::new("Plan"),
             Row::new(long),
-            Row::new(long).wrap(),
         ]);
         let [zone] = part.zones[..] else {
             panic!("one zone")
@@ -784,6 +906,36 @@ mod tests {
         };
         assert!(first.at.x + first.at.w <= second.at.x + 0.01);
         assert!(second.at.x + second.at.w <= EDGE + CARD_WIDTH - PAD);
+    }
+
+    #[test]
+    fn many_tabs_take_several_lines() {
+        let mut part = Part::default();
+        let names = ["Odds", "Twisted Fate", "Orbs", "True Damage", "Hyperpop", "Miss Fortune"];
+        let all = names.map(|name| (name, name == "Orbs", Action::Sheet(0)));
+        part.chips(&all);
+        assert_eq!(part.zones.len(), all.len());
+        let inside = |zone: &Zone| zone.at.x >= EDGE && zone.at.x + zone.at.w <= WIDTH - EDGE;
+        assert!(part.zones.iter().all(inside));
+        let lines = part.zones.last().unwrap().at.y / 31.0;
+        assert!((1.0..4.0).contains(&lines), "{lines}");
+    }
+
+    #[test]
+    fn a_table_has_a_column_for_each_price() {
+        let mut part = Part::default();
+        let mut card = part.open_card();
+        part.prices(&mut card, "Level");
+        part.line(&mut card, "7", [16, 30, 43, 10, 1], "%", true);
+        part.line(&mut card, "1", [100, 0, 0, 0, 0], "%", false);
+        part.close_card(card);
+        let texts = part.ops.iter().filter_map(|op| match op {
+            Op::Text { text, font, .. } => Some((text.as_str(), *font)),
+            _ => None,
+        });
+        let texts: Vec<(&str, Font)> = texts.collect();
+        assert!(texts.contains(&("43%", Font::Strong)) && texts.contains(&("16%", Font::Small)));
+        assert_eq!(texts.iter().filter(|(text, _)| *text == "\u{b7}").count(), 4);
     }
 
     #[test]

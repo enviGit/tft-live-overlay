@@ -78,6 +78,8 @@ pub struct Panel {
     /// Where the back button leads.
     path: Vec<Screen>,
     tab: Option<Tab>,
+    /// The sheet that was open last.
+    sheet: usize,
     scene: Scene,
     leaving: Option<Leaving>,
     scroll: f32,
@@ -100,6 +102,7 @@ impl Panel {
             screen: Screen::Main,
             path: Vec::new(),
             tab: None,
+            sheet: 0,
             scene: Scene::default(),
             leaving: None,
             scroll: 0.0,
@@ -131,6 +134,7 @@ impl Panel {
             engine,
             screen: self.screen,
             tab: self.tab,
+            sheet: self.sheet,
             has_key: self.has_key,
             is_seen: self.is_seen,
             knob: &knob,
@@ -267,6 +271,11 @@ impl Panel {
     pub fn choose_tab(&mut self, tab: Tab) {
         self.motions.stop(Key::Scroll);
         (self.tab, self.scroll) = (Some(tab), 0.0);
+    }
+
+    pub fn choose_sheet(&mut self, sheet: usize) {
+        self.motions.stop(Key::Scroll);
+        (self.sheet, self.scroll) = (sheet, 0.0);
     }
 
     pub fn turn(

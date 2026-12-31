@@ -41,7 +41,7 @@ def of_data() -> list[str]:
     for hand in data["fate"]["hands"].values():
         found += hand
     for sheet in data["sheets"]:
-        found += [sheet["title"], *sheet["lines"]]
+        found += [sheet["title"], sheet["short"], *sheet["lines"]]
     found += [line for comp in data["comps"] for line in comp["tips"]]
     found += [line for lines in data["plans"].values() for line in lines]
     return unique(found)

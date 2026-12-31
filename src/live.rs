@@ -16,6 +16,7 @@ use crate::{
     advice::{Buy, Facts, Hand, LATE, Unlock, Why},
     augments::{Augments, Cards},
     bench::Bench,
+    board::{Move, Swap},
     client::{self, Log, Own, Phase, Player, Stats},
     coach::{self, Fate, Fit, Money},
     encounters::Encounters,
@@ -24,6 +25,7 @@ use crate::{
     lang::{self, fill, tr},
     marks::{Drawing, Marks, Placed, State, Tag},
     names::{Effect, Kind, Names},
+    pages::is_id,
     paint::add_icons,
     planner,
     rivals::{self, Partner, Rival, Taken},
@@ -98,6 +100,10 @@ pub struct View {
     /// Who takes healing, armor and magic resist from the enemy.
     pub against: Vec<(Effect, Source)>,
     pub money: Option<Money>,
+    /// Champions from the bench that should fight.
+    pub swaps: Vec<Swap>,
+    /// Items that sit on the wrong champion.
+    pub misplaced: Option<Move>,
     /// Comps that fit, the best first.
     pub fits: Vec<Fit>,
     /// One that is clearly closer than the chosen comp.
@@ -289,8 +295,13 @@ impl Engine {
         };
         engine.find_comp();
         // Everything that can lie on the bench and is of use for somebody.
-        let items = engine.names.wearable();
-        let items = items.map(|id| ("tft-item", id.clone()));
+        let rewards = engine.guide.sheets.iter().flat_map(|sheet| &sheet.marks);
+        let rewards = rewards.flatten().filter(|mark| is_id(mark));
+        let mut items: Vec<&String> = engine.names.wearable().chain(rewards).collect();
+        items.retain(|id| engine.names.by_id(id).is_none());
+        items.sort();
+        items.dedup();
+        let items = items.into_iter().map(|id| ("tft-item", id.clone()));
         let version = &engine.guide.version;
         engine.web.icons(version, items.collect());
         // Any champion can be in the shop or in a comp.
@@ -462,6 +473,7 @@ impl Engine {
             free: live.free,
             needed: &self.needed,
             encounter: live.encounter.and_then(|at| all.get(at)),
+            late: self.late(),
         }
     }
 
@@ -515,6 +527,9 @@ impl Engine {
             view.money = comp
                 .filter(|_| view.level.is_none())
                 .and_then(|comp| facts.money(comp));
+            // The board is known from the last fight, so there is none before it.
+            view.swaps = facts.swaps(comp);
+            view.misplaced = comp.and_then(|comp| facts.misplaced(comp));
             view.fits = facts.fits();
             view.plan_b = self
                 .chosen
@@ -987,10 +1002,25 @@ impl Engine {
                 "next": self.view.items.next,
                 "money": self.view.money.as_ref().map(|money| match money {
                     Money::Save(missing) => json!({ "save": missing }),
-                    Money::Roll { champion, stars, chance, need, then, spend, .. } => json!({
-                        "roll": self.names.champions[*champion].name, "stars": stars,
-                        "chance": chance, "need": need, "then": then, "spend": spend,
+                    Money::Push { level, price, spend, done } => json!({
+                        "push": level, "price": price, "spend": spend, "done": done,
                     }),
+                    Money::Roll { aims, any, rolls, spend, .. } => json!({
+                        "roll": self.names.champions[aims[0].champion].name,
+                        "stars": aims[0].stars, "need": aims[0].need, "then": aims[0].then,
+                        "chance": aims[0].chance.next, "any": any, "rolls": rolls,
+                        "spend": spend, "aims": aims.iter().map(|one| {
+                            (&self.names.champions[one.champion].name, one.need, one.chance.next)
+                        }).collect::<Vec<_>>(),
+                    }),
+                }),
+                "swaps": self.view.swaps.iter().map(|one| {
+                    let name = |at: usize| &self.names.champions[at].name;
+                    json!([one.out.map(name), name(one.new), format!("{:?}", one.why)])
+                }).collect::<Vec<_>>(),
+                "misplaced": self.view.misplaced.as_ref().map(|one| {
+                    let name = |at: usize| &self.names.champions[at].name;
+                    json!([name(one.from), name(one.to), one.items, one.sell])
                 }),
                 "fits": self.view.fits.iter().map(|fit| &self.guide.comps[fit.comp].name)
                     .collect::<Vec<_>>(),

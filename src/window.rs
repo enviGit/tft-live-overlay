@@ -267,6 +267,7 @@ impl App {
                 panel.back(&engine.settings, now);
             }
             Action::Tab(tab) => panel.choose_tab(tab),
+            Action::Sheet(sheet) => panel.choose_sheet(sheet),
             Action::Comp(at) => {
                 let comp = at.and_then(|at| engine.guide.comps.get(at));
                 let key = comp.map(|comp| comp.key());

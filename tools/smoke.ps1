@@ -496,11 +496,12 @@ try {
         Save-Panel "settings-$at"; Push "Back"; Save-Panel "match-$at"; Push "Open(Settings)"
     }
     Push "Open(Languages)"; Push "Language(0)"
-    Push "Open(Sheets)"; Save-Panel "sheets"
-    Push "Open(Sheet(0))"; Save-Panel "sheet"; Push "Back"
-    Push "Open(History)"; Save-Panel "history"
+    Push "Open(Sheets)"; Save-Panel "sheet-odds"
+    foreach ($sheet in @(1, "fate"), @(2, "orbs"), @(7, "egg"), @(9, "secrets"), @(10, "history")) {
+        Push "Sheet($($sheet[0]))"; Save-Panel "sheet-$($sheet[1])"
+    }
     Expect "rounds of the match" { param($s) $s.past -ge 3 }
-    Push "Back"; Push "Back"
+    Push "Back"
     Push "Open(Unlocks)"; Save-Panel "unlocks"; Push "Back"; Push "Back"
     Expect "back at the start" { param($s) $s.panel.screen -eq "Main" }
     Push "Open(Guide)"; Save-Panel "guide"

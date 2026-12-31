@@ -24,6 +24,7 @@ NEEDS = {
     "Kayle": {"champions": {"count": 4, "traits": ["Pentakill", "Swiftstriker"]}},
     "Zac": {"champions": {"count": 5, "traits": ["Beach Pop", "Juggernaut"]}},
     "Pyke": {"gold": 85},
+    "Smeech": {"traits": 9},
     "Aphelios": {"holder": {"names": ["Alune", "Yone"], "stars": 2, "items": 0}},
     "Ashe": {"holder": {"traits": ["Beach Pop"], "stars": 1, "items": 2}},
     "Jinx": {"holder": {"traits": ["Ionic Spark", "Hitmaker"], "stars": 1, "items": 3}},
@@ -31,6 +32,21 @@ NEEDS = {
     "Kobuko": {"holder": {"names": ["Ziggs"], "stars": 2, "items": 1}},
     "Tibbers": {"holder": {"names": ["Annie"], "stars": 2, "items": 1}},
 }
+
+# Traits whose steps the source leaves out. With "stars" the stars of the
+# champions count, not the champions.
+STEPS = {
+    "Beach Pop": {"steps": [3, 5, 7]},
+    "K/DA": {"steps": [3, 5, 7, 10, 13, 15, 21], "stars": True},
+}
+# Rewards that the source has wrong. Four of the same cost: checked against
+# https://tftips.app/en/set19/tables/twisted-fate-hands and a real match.
+THIRD = 1 / 3
+FOUR = [
+    {"chance": THIRD, "loot": [{"kind": "champion", "cost": 4, "count": 2}]},
+    {"chance": THIRD, "loot": [{"kind": "gold", "count": 6}]},
+    {"chance": THIRD, "loot": [{"kind": "component", "count": 1}]},
+]
 
 # Hands of Twisted Fate: name, what has to be in the shop. English, Polish.
 HANDS = {
@@ -101,13 +117,13 @@ CARDS = {
 }
 # Title, what is counted, how it works. English, Polish.
 SHEETS = {
-    "orbs": (
-        ("Loot orbs", "", "An orb gives one of these rewards."),
-        ("Kule z łupem", "", "Z kuli losuje się jedna nagroda."),
-    ),
     "twistedFate": (
         ("Twisted Fate hands", "", "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them."),
         ("Układy Twisted Fate", "", "Na początku walki liczy się 5 postaci w sklepie, o ile sklep odświeżył się w tej rundzie. Nie trzeba ich kupować."),
+    ),
+    "orbs": (
+        ("Loot orbs", "", "An orb gives one of these rewards."),
+        ("Kule z łupem", "", "Z kuli losuje się jedna nagroda."),
     ),
     "trueDamage": (
         ("True Damage", "Bling", "You can cash out every 4 rounds. A step gives one of its rewards, all equally likely."),
@@ -131,6 +147,17 @@ SHEETS = {
     ),
     "augments": (("Augments with a hidden reward", "", ""), ("Augmenty z ukrytą nagrodą", "", "")),
 }
+# What stands on the tab of a sheet when the title is too long for it.
+SHORT = {
+    "odds": ("Odds", "Szanse"),
+    "twistedFate": ("Twisted Fate", "Twisted Fate"),
+    "orbs": ("Orbs", "Kule"),
+    "goldenEgg": ("Egg", "Jajo"),
+    "augments": ("Augments", "Augmenty"),
+    "secrets": ("Secrets", "Sekrety"),
+}
+# Pictures next to the secrets, in their order.
+SECRET_MARKS = ["DA_TacticiansCrown", "DA_IonicSpark", "DA_ThiefsGloves", "unlock", "DA_BaronNashor19"]
 SECRETS = (
     [
         "# Three crowns", "Put the crown, the cape and the shield on one champion. Gold keeps coming for as long as it lives, even outside of combat.",
@@ -302,12 +329,38 @@ def rewards(step: dict, names: dict[str, str], language) -> list[str]:
     return lines
 
 
+def mark(drop: dict) -> str:
+    """Tells the program which picture goes with a reward."""
+    if drop.get("id"):
+        return drop["id"]
+    kind = drop["kind"]
+    if kind == "champion":
+        return f"champion:{drop.get('cost') or ''}"
+    return f"{kind}:{drop['count']}" if kind in ("gold", "xp", "reroll") else kind
+
+
 def sheets(source: dict, names: dict[str, str], language) -> list[dict]:
-    found = []
+    """Pages to look something up. Every line has its marks, which are the same
+    in all languages. The program has the numbers of the first page itself."""
+
+    def page(key: str, title: str, lines: list[str], marks: list[list[str]]) -> dict:
+        assert len(lines) == len(marks), key
+        short = pick(SHORT[key], language) if key in SHORT else title
+        return {"key": key, "title": title, "short": short, "lines": lines, "marks": marks}
+
+    pool = pick([
+        ["All players share one pool. A 2-star takes 3 copies, a 3-star takes nine.",
+         "Only the scroll for 4 Gu Feng champions leads to level 11."],
+        ["Wspólna pula dla wszystkich graczy. Na 2* potrzeba 3 kopii, na 3* dziewięciu.",
+         "Na poziom 11 prowadzi tylko zwój za 4 postacie Gu Feng."],
+    ], language)
+    title = pick(("Champion pool and odds", "Pula postaci i szanse"), language)
+    found = [page("odds", title, pool, [[], []])]
     for key in SHEETS:
         payout = next(p for p in source["payouts"] + source["rewards"] if p["key"] == key)
         title, counter, note = pick(SHEETS[key], language)
         lines = [note] if note else []
+        marks = [[] for _ in lines]
         for step in payout["steps"]:
             if hand := step.get("hand"):
                 name, needed = pick(HANDS[hand], language)
@@ -316,24 +369,18 @@ def sheets(source: dict, names: dict[str, str], language) -> list[dict]:
                     lines.append(needed)
             else:
                 lines.append(f"# {step['from']:,} {counter}".replace(",", " "))
+            marks += [[] for _ in lines[len(marks):]]
             lines += rewards(step, names, language)
-        found.append({"title": title, "lines": lines})
-    shop = source["shop"]
-    pool = pick([
-        ["All players share one pool. A 2-star takes 3 copies, a 3-star takes nine.", "# Copies of each champion"],
-        ["Wspólna pula dla wszystkich graczy. Na 2* potrzeba 3 kopii, na 3* dziewięciu.", "# Kopie każdej postaci"],
-    ], language)
-    pool += [f"{pick(('Cost', 'Koszt'), language)} {cost}: {copies}" for cost, copies in enumerate(shop["copies"], 1)]
-    pool.append(pick(("# Shop odds, cost 1 / 2 / 3 / 4 / 5", "# Szanse w sklepie, koszt 1 / 2 / 3 / 4 / 5"), language))
-    for level, odds in enumerate(shop["odds"], 1):
-        pool.append(f"{pick(('Level', 'Poziom'), language)} {level}: " + " / ".join(f"{part * 100:.0f}" for part in odds))
-    pool.append(pick((
-        "Only the scroll for 4 Gu Feng champions leads to level 11.",
-        "Na poziom 11 prowadzi tylko zwój za 4 postacie Gu Feng.",
-    ), language))
-    found.append({"title": pick(("Champion pool and odds", "Pula postaci i szanse"), language), "lines": pool})
-    found.append({"title": pick(("Secrets and tricks", "Sekrety i triki"), language), "lines": pick(SECRETS, language)})
+            marks += [[mark(drop) for drop in option["loot"]] for option in step["options"]]
+        found.append(page(key, title, lines, marks))
+    title = pick(("Secrets and tricks", "Sekrety i triki"), language)
+    marks = [marks for one in SECRET_MARKS for marks in ([one], [])]
+    found.append(page("secrets", title, pick(SECRETS, language), marks))
     return found
+
+
+def words_of(sheet: dict) -> list[str]:
+    return [sheet["title"], sheet["short"], *sheet["lines"]]
 
 
 def split(out: dict) -> tuple[dict[str, str], dict[str, str]]:
@@ -366,8 +413,7 @@ def split(out: dict) -> tuple[dict[str, str], dict[str, str]]:
             add(texts, one, other)
     out["fate"]["hands"] = hands["en"]
     for one, other in zip(out["sheets"]["en"], out["sheets"]["pl"], strict=True):
-        pairs = zip([one["title"], *one["lines"]], [other["title"], *other["lines"]], strict=True)
-        for pair in pairs:
+        for pair in zip(words_of(one), words_of(other), strict=True):
             add(texts, *pair)
     out["sheets"] = out["sheets"]["en"]
     changed = english(out)
@@ -404,7 +450,7 @@ def others(source: dict, out: dict, hands: list[dict], folder: Path) -> None:
         for step in hands:
             composed |= zip(out["fate"]["hands"][step["hand"]], hand(step, names, words), strict=True)
         for one, other in zip(out["sheets"], sheets(source, names, words), strict=True):
-            composed |= zip([one["title"], *one["lines"]], [other["title"], *other["lines"]], strict=True)
+            composed |= zip(words_of(one), words_of(other), strict=True)
         language["texts"] |= composed
         save(file, language)
 
@@ -440,6 +486,10 @@ def official(file: Path, english: dict[str, str], ours: dict[str, str]) -> dict[
 
 def main() -> None:
     source = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    for payout in source["payouts"]:
+        for step in payout["steps"]:
+            if step.get("hand") == "four":
+                step["options"] = FOUR
     traits = {t["name"]: t for t in source["traits"]}
     by_name: dict[str, list[dict]] = {}
     for champion in source["champions"]:
@@ -534,7 +584,7 @@ def main() -> None:
         "traits": {
             name: {
                 "pl": t.get("name_pl") or name,
-                "steps": t.get("thresholds", []),
+                **(STEPS.get(name) or {"steps": t.get("thresholds", [])}),
                 **({"varies": True} if t.get("varies") else {}),
             }
             for name, t in traits.items()
@@ -604,7 +654,7 @@ def main() -> None:
     target = folder / "game.json"
     text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     # One champion, item list or comp per line keeps the diffs readable.
-    for start in ('{"id":"DA_', '{"name"', '{"title"', '{"carry"'):
+    for start in ('{"id":"DA_', '{"name"', '{"key"', '{"carry"'):
         text = text.replace("}," + start, "},\n" + start)
     target.write_text(text + "\n", encoding="utf-8", newline="\n")
     print(f"{target}: {len(champions)} champions, {len(comps)} comps, {len(text) // 1024} KB")

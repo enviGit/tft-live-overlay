@@ -4,21 +4,25 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    advice::{Hand, copies_for},
+    advice::{Hand, LATE, copies_for, is_near_three},
     augments::Augments,
     client::{Player, Unit},
     encounters::{Encounter, Favour},
-    guide::{Comp, Guide},
+    guide::{Comp, Guide, Late},
     items::{Held, Placed, Use},
     names::{Kind, Names, embedded, local_texts, texts},
-    odds::{Question, chance},
+    odds::{Chance, Pool, Purse, any, chance, price},
     screen::{Card, Shop},
 };
 
 /// Gold that pays the most interest.
 const BANK: u32 = 50;
-/// Below this chance a goal is too far away.
-const LONG_SHOT: f32 = 0.1;
+/// XP bought at once, which is also its price.
+const XP_STEP: u32 = 4;
+/// Champions to roll for at the same time. More would only hide the rest.
+const AIMS: usize = 3;
+/// A higher level has to make rolling better by this much.
+const BETTER: f32 = 0.02;
 /// More at once would only hide the rest.
 const FITS: usize = 5;
 /// So many of the best augments of a guide are gold and prismatic anyway.
@@ -45,38 +49,53 @@ pub struct Facts<'a> {
     /// XP for each level, which depends on the encounter.
     pub needed: &'a [u32],
     pub encounter: Option<&'a Encounter>,
+    /// Who makes the chosen comp better late in the match.
+    pub late: &'a [Late],
+}
+
+/// A champion to roll for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aim {
+    pub champion: usize,
+    /// The stars to reach.
+    pub stars: u8,
+    /// Copies that have to come from the shop for them.
+    pub need: u32,
+    pub chance: Chance,
+    /// Gold for all of these copies on average, with the rerolls.
+    pub price: Option<u32>,
+    /// The duplicator that makes the last copy.
+    pub then: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Money {
     Roll {
-        champion: usize,
-        stars: u8,
-        /// Percent, for all copies that have to come from the shop.
-        chance: u8,
-        /// So many these are.
-        need: u32,
-        /// The duplicator that makes the last copy.
-        then: Option<String>,
+        /// The most important one first.
+        aims: Vec<Aim>,
+        /// Chance that at least one of them shows up.
+        any: f32,
+        rolls: u32,
         spend: u32,
         keep: u32,
         /// Rerolls on top that cost nothing.
         free: u32,
-        /// Buying the next level first: its price and the chance afterwards,
-        /// when that is better.
-        level: Option<(u32, u8)>,
+        /// Buying the next level first: its price and the chance for one of
+        /// them afterwards, when that is better.
+        level: Option<(u32, f32)>,
+    },
+    /// Gold that rolling has no use for buys XP.
+    Push {
+        level: u8,
+        /// What is missing to that level.
+        price: u32,
+        /// The part of it that costs no interest.
+        spend: u32,
+        /// The comp has everything that can be rolled for on this level.
+        done: bool,
     },
     /// So much is missing to the highest interest.
     Save(u32),
-}
-
-/// What there is for rolling.
-#[derive(Clone, Copy)]
-struct Purse {
-    gold: u32,
-    /// The part of it that may go into rerolls.
-    paid: u32,
-    free: u32,
 }
 
 /// How well a comp suits what the player has.
@@ -122,15 +141,9 @@ impl Facts<'_> {
         theirs.sum::<u32>() + mine.sum::<u32>()
     }
 
-    /// Chance to find `need` copies, or None when the shop never sells it.
-    fn find(
-        &self,
-        comp: &Comp,
-        champion: usize,
-        need: u32,
-        level: u8,
-        purse: Purse,
-    ) -> Option<f32> {
+    /// How many copies of a champion are left, or None when the shop never sells
+    /// it.
+    fn pool(&self, comp: &Comp, champion: usize, level: u8) -> Option<Pool> {
         let champions = &self.names.champions;
         let cost = champions[champion].cost;
         let odds = self.guide.odds(level, cost)?;
@@ -146,64 +159,72 @@ impl Facts<'_> {
         let copies = self.guide.copies(cost);
         let left = copies.saturating_sub(self.gone(|at| at == champion));
         let all = self.gone(|at| champions[at].cost.min(5) == cost);
-        Some(chance(&Question {
-            cost: cost.into(),
+        Some(Pool {
             odds,
             left,
-            pool: (copies * kinds).saturating_sub(all).max(left),
-            need,
-            gold: purse.gold,
-            paid: purse.paid,
-            free: purse.free,
-        }))
+            all: (copies * kinds).saturating_sub(all).max(left),
+        })
     }
 
-    /// The champion to roll for with the stars to reach.
-    fn goal(&self, comp: &Comp) -> Option<(usize, u8)> {
-        let open = comp.board.iter().filter_map(|spot| {
+    /// Champions that still need copies, with the stars to reach. The most
+    /// important one first: three stars that are close for an expensive one,
+    /// then the carry and those with the most items, and at last those that only
+    /// a high level brings.
+    fn goals(&self, comp: &Comp) -> Vec<(usize, u8)> {
+        let champions = &self.names.champions;
+        let planned = comp.board.iter().filter_map(|spot| {
             let stars = match self.hand.copies(spot.champion) {
                 0..3 => 2,
                 3..9 if spot.stars == Some(3) => 3,
                 _ => return None,
             };
-            let cost = self.names.champions[spot.champion].cost;
+            let cost = champions[spot.champion].cost;
             let carry = comp.carry == Some(spot.champion);
-            (cost <= 5).then_some((carry, spot.items.len(), cost, spot.champion, stars))
+            let order = (1, carry, spot.items.len(), cost, spot.champion);
+            (cost <= 5).then_some((order, stars))
         });
-        open.max().map(|(.., champion, stars)| (champion, stars))
+        let near = (0..champions.len()).filter(|at| {
+            let cost = champions[*at].cost;
+            cost <= 5 && is_near_three(cost, self.hand.copies(*at))
+        });
+        let near = near.map(|at| {
+            let order = (2, comp.carry == Some(at), 0, champions[at].cost, at);
+            (order, 3)
+        });
+        let is_late = self.level.is_some_and(|level| level > LATE);
+        let late = self.late.iter().filter(|_| is_late).map(|one| one.champion);
+        let late = late.filter(|at| champions[*at].cost <= 5 && self.hand.copies(*at) < 3);
+        let late = late.map(|at| ((0, false, 0, champions[at].cost, at), 2));
+        let mut found: Vec<_> = planned.chain(near).chain(late).collect();
+        found.sort_unstable_by(|a, b| b.cmp(a));
+        let mut all: Vec<(usize, u8)> = Vec::new();
+        for ((.., champion), stars) in found {
+            if all.iter().all(|(other, _)| *other != champion) {
+                all.push((champion, stars));
+            }
+        }
+        all
     }
 
-    /// Rerolls spend what is above the highest interest from their level on;
-    /// the others save until level 8 and spend it all there.
-    pub fn money(&self, comp: &Comp) -> Option<Money> {
-        let (gold, level) = (self.gold?, self.level?);
-        let (from, keep, least) = match comp.tempo.as_deref()? {
-            "reroll1" => (5, BANK, 2),
-            "reroll2" => (6, BANK, 2),
-            "reroll3" => (7, BANK, 2),
-            _ => (8, 0, 20),
-        };
-        let save = || (gold < BANK).then(|| Money::Save(BANK - gold));
-        let spend = gold.saturating_sub(keep);
-        let Some((champion, mut stars)) = self.goal(comp) else {
-            return save();
-        };
-        let paid = if spend < least { 0 } else { spend };
-        // Free cards need gold only for what is bought from them.
-        let cost = u32::from(self.names.champions[champion].cost);
-        if level < from || (paid == 0 && (self.free == 0 || gold < cost)) {
-            return save();
+    /// What it takes to reach the stars of a goal. None when rolling is no help
+    /// any more, or not on this level.
+    fn aim(
+        &self,
+        comp: &Comp,
+        (champion, stars): (usize, u8),
+        level: u8,
+        purse: Purse,
+    ) -> Option<(Aim, Pool)> {
+        let pool = self.pool(comp, champion, level)?;
+        let cost = self.names.champions[champion].cost;
+        let mut need = copies_for(stars).checked_sub(self.hand.copies(champion))?;
+        // Three stars are out of reach when others hold the copies.
+        if stars == 3 && cost >= 4 && pool.left < need {
+            return None;
         }
-        let purse = Purse {
-            gold: if paid > 0 { spend } else { gold },
-            paid,
-            free: self.free,
-        };
-        let have = self.hand.copies(champion);
-        let mut need = copies_for(stars) - have;
         // A duplicator waits for the last copy. Used earlier it only makes the
         // others rarer.
-        let spare = self.duplicators(cost as u8).filter(|(id, _)| {
+        let spare = self.duplicators(cost).filter(|(id, _)| {
             let Some(Kind::Duplicator(limit)) = self.names.kind(id) else {
                 return false;
             };
@@ -212,40 +233,94 @@ impl Facts<'_> {
         });
         let mut then = None;
         if let Some((id, count)) = spare {
-            if need <= count {
-                // Nothing to roll for. The advice on items says what to do.
-                return save();
-            }
-            need -= count;
+            // Enough of them, and the advice on items says what to do.
+            need = need.checked_sub(count).filter(|need| *need > 0)?;
             then = Some(id.to_owned());
         }
-        let mut likely = self.find(comp, champion, need, level, purse)?;
-        if have == 0 && likely < LONG_SHOT {
-            // The first copy is what this gold is really for.
-            (stars, need, then) = (1, 1, None);
-            likely = self.find(comp, champion, need, level, purse)?;
-        }
-        let percent = |share: f32| (share * 100.0).round() as u8;
-        let price = self.needed.get(usize::from(level) - 1);
-        let price = price.map(|xp| xp.saturating_sub(self.xp.unwrap_or(0)).div_ceil(4) * 4);
-        let better = price.and_then(|price| {
-            let rest = paid.checked_sub(price)?;
-            let purse = Purse {
-                gold: rest,
-                paid: rest,
-                ..purse
-            };
-            let then = self.find(comp, champion, need, level + 1, purse)?;
-            (percent(then) > percent(likely)).then_some((price, percent(then)))
-        });
-        Some(Money::Roll {
+        let chance = chance(pool, cost.into(), need, purse);
+        let aim = Aim {
             champion,
             stars,
-            chance: percent(likely),
             need,
+            chance,
+            price: price(pool, cost.into(), need),
             then,
-            spend: paid,
-            keep: if paid > 0 { keep } else { 0 },
+        };
+        (chance.next > 0.0).then_some((aim, pool))
+    }
+
+    /// What is missing to the next level. None on the last one.
+    fn next_level(&self, level: u8) -> Option<u32> {
+        let needed = self.needed.get(usize::from(level).checked_sub(1)?)?;
+        let missing = needed.saturating_sub(self.xp.unwrap_or(0));
+        Some(missing.div_ceil(XP_STEP) * XP_STEP)
+    }
+
+    /// Rerolls spend what is above the highest interest from their level on;
+    /// the others save until level 8 and spend it all there. Gold that has
+    /// nothing to do goes into levels.
+    pub fn money(&self, comp: &Comp) -> Option<Money> {
+        let (gold, level) = (self.gold?, self.level?);
+        let (from, keep, least) = match comp.tempo.as_deref()? {
+            "reroll1" => (5, BANK, 2),
+            "reroll2" => (6, BANK, 2),
+            "reroll3" => (7, BANK, 2),
+            _ => (LATE, 0, 20),
+        };
+        let save = || (gold < BANK).then(|| Money::Save(BANK - gold));
+        let push = |done| {
+            let spare = gold.checked_sub(BANK)? / XP_STEP * XP_STEP;
+            let price = self.next_level(level)?;
+            (spare > 0).then_some(Money::Push {
+                level: level + 1,
+                price,
+                spend: spare.min(price),
+                done,
+            })
+        };
+        if level < from {
+            return push(false).or_else(save);
+        }
+        let spend = gold.saturating_sub(keep);
+        let spend = if spend < least { 0 } else { spend };
+        let purse = Purse {
+            gold,
+            // Free cards need gold only for what is bought from them.
+            keep: if spend > 0 { keep } else { gold },
+            free: self.free,
+        };
+        let goals = self.goals(comp);
+        let any_goal = |level, purse: Purse| {
+            let found = goals
+                .iter()
+                .filter_map(|goal| self.aim(comp, *goal, level, purse));
+            let (aims, pools): (Vec<Aim>, Vec<Pool>) = found.take(AIMS).unzip();
+            let any = any(&pools, purse.rolls());
+            (aims, any)
+        };
+        // Whether there is anything to roll for does not depend on the gold.
+        let rich = Purse { gold: 100, keep: 0, free: 0 };
+        if any_goal(level, rich).0.is_empty() {
+            return push(true).or_else(save);
+        }
+        let (aims, likely) = any_goal(level, purse);
+        if aims.is_empty() {
+            return save();
+        }
+        let better = self.next_level(level).and_then(|price| {
+            let rest = Purse {
+                gold: gold - Some(price).filter(|price| *price <= spend)?,
+                ..purse
+            };
+            let (_, after) = any_goal(level + 1, rest);
+            (after > likely + BETTER).then_some((price, after))
+        });
+        Some(Money::Roll {
+            aims,
+            any: likely,
+            rolls: purse.rolls(),
+            spend,
+            keep: if spend > 0 { keep } else { 0 },
             free: self.free,
             level: better,
         })
@@ -498,6 +573,7 @@ pub mod testing {
         pub level: u8,
         pub gold: u32,
         pub free: u32,
+        pub late: Vec<Late>,
     }
 
     impl Game {
@@ -518,6 +594,7 @@ pub mod testing {
                 level: 6,
                 gold: 70,
                 free: 0,
+                late: Vec::new(),
             }
         }
 
@@ -538,6 +615,7 @@ pub mod testing {
                 xp: Some(0),
                 gold: Some(self.gold),
                 free: self.free,
+                late: &self.late,
             }
         }
 
@@ -642,42 +720,60 @@ mod tests {
         assert_eq!(fit.why, [Reason::Encounter(Favour::Levels)]);
     }
 
+    /// Everyone to roll for with the copies that are missing.
+    fn aims(game: &Game, comp: &Comp) -> Vec<(usize, u8, u32)> {
+        let Some(Money::Roll { aims, .. }) = game.facts().money(comp) else {
+            return Vec::new();
+        };
+        let aims = aims.iter();
+        aims.map(|one| (one.champion, one.stars, one.need)).collect()
+    }
+
+    /// Chance for the next copy of the most important champion.
+    fn next(game: &Game, comp: &Comp) -> f32 {
+        match game.facts().money(comp) {
+            Some(Money::Roll { aims, .. }) => aims[0].chance.next,
+            _ => 0.0,
+        }
+    }
+
     #[test]
     fn rerolls_keep_the_interest() {
         let mut game = Game::new();
         let comp = game.comp("reroll2");
         let carry = comp.carry.unwrap();
-        let ask = |game: &Game| game.facts().money(&comp);
-        // Two stars are out of reach for 20 gold, but the first copy is not.
-        assert!(matches!(ask(&game), Some(Money::Roll { stars: 1, .. })));
+        assert_eq!(aims(&game, &comp)[0], (carry, 2, 3));
         game.field(carry, 1, &[]);
         let Some(Money::Roll {
-            champion,
-            stars,
-            chance,
-            need,
+            aims,
+            any,
+            rolls,
             spend,
             keep,
             ..
-        }) = ask(&game)
+        }) = game.facts().money(&comp)
         else {
             panic!("no roll");
         };
-        assert_eq!((champion, stars, spend, keep), (carry, 2, 20, 50));
-        assert_eq!(need, 2);
+        assert_eq!((spend, keep, rolls), (20, 50, 10));
+        assert_eq!((aims[0].champion, aims[0].need), (carry, 2));
+        // Whoever else is missing is on the list as well.
+        assert_eq!(aims.len(), AIMS);
+        let one = aims[0].chance;
+        assert!(any > one.next && one.next > one.all, "{any} {one:?}");
+        assert!(aims[0].price.unwrap() > 4);
         // Free rerolls make it more likely.
         game.free = 8;
-        let more = ask(&game);
-        assert!(matches!(more, Some(Money::Roll { chance: more, free: 8, .. }) if more > chance));
+        assert!(next(&game, &comp) > one.next);
         // They are worth something without spare gold, too.
         game.gold = 30;
-        let only = ask(&game);
+        let only = game.facts().money(&comp);
         assert!(matches!(
             only,
             Some(Money::Roll {
                 spend: 0,
                 keep: 0,
-                chance: 1..,
+                rolls: 8,
                 ..
             })
         ));
@@ -689,11 +785,11 @@ mod tests {
             units: vec![game.unit(carry, 3, &[]), game.unit(carry, 3, &[])],
         };
         game.others = vec![rival];
-        assert!(matches!(ask(&game), Some(Money::Roll { chance: less, .. }) if less < chance));
+        let less = next(&game, &comp);
+        assert!(less > 0.0 && less < one.next);
         game.level = 5;
-        assert_eq!(ask(&game), None);
         game.gold = 38;
-        assert_eq!(ask(&game), Some(Money::Save(12)));
+        assert_eq!(game.facts().money(&comp), Some(Money::Save(12)));
         // The others spend it all on level 8.
         let fast = Comp {
             tempo: Some("fast".into()),
@@ -711,6 +807,100 @@ mod tests {
         ));
     }
 
+    /// From a real match: level 7, three copies of a 3-cost, a few gold more
+    /// than the interest needs. The answer was 0% for everything.
+    #[test]
+    fn a_single_reroll_is_worth_something() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll3");
+        let mut spots = comp.board.iter();
+        let three = |spot: &&crate::guide::Spot| {
+            spot.stars == Some(3) && game.names.champions[spot.champion].cost == 3
+        };
+        let champion = spots.find(three).unwrap().champion;
+        (game.level, game.gold) = (7, 52);
+        game.field(champion, 2, &[]);
+        let Some(Money::Roll { aims, .. }) = game.facts().money(&comp) else {
+            panic!("no roll");
+        };
+        let one = aims.iter().find(|one| one.champion == champion).unwrap();
+        assert_eq!((one.stars, one.need), (3, 6));
+        assert!(one.chance.next > 0.1, "{one:?}");
+        assert!(one.price.unwrap() > 60, "{one:?}");
+    }
+
+    #[test]
+    fn gold_without_a_goal_goes_into_levels() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll2");
+        // Too early to roll, and more gold brings no more interest.
+        (game.level, game.gold) = (5, 63);
+        let price = game.needed[4];
+        let push = |level, price: u32, spend, done| Money::Push {
+            level,
+            price: price.div_ceil(4) * 4,
+            spend,
+            done,
+        };
+        assert_eq!(
+            game.facts().money(&comp),
+            Some(push(6, price, price.min(12), false))
+        );
+        // Everybody is finished.
+        for spot in &comp.board {
+            game.field(spot.champion, 3, &[]);
+        }
+        (game.level, game.gold) = (8, 70);
+        let price = game.needed[7];
+        assert_eq!(game.facts().money(&comp), Some(push(9, price, 20, true)));
+        game.gold = 40;
+        assert_eq!(game.facts().money(&comp), Some(Money::Save(10)));
+        // From level 9 on there are better champions to look for.
+        let late = (0..game.names.champions.len()).find(|at| {
+            let one = &game.names.champions[*at];
+            one.cost == 5 && one.unlock.is_none() && !game.hand.has(*at)
+        });
+        game.late = vec![Late {
+            champion: late.unwrap(),
+            level: Some(9),
+            instead: Vec::new(),
+            items: Vec::new(),
+        }];
+        assert!(aims(&game, &comp).is_empty());
+        (game.level, game.gold) = (9, 80);
+        assert_eq!(aims(&game, &comp), [(late.unwrap(), 2, 3)]);
+        game.late.clear();
+        // There is nothing above the last level.
+        (game.level, game.gold) = (10, 90);
+        assert_eq!(game.facts().money(&comp), None);
+    }
+
+    /// Seven copies of a 4-cost that the plan wants at two stars only.
+    #[test]
+    fn three_stars_of_an_expensive_champion_are_worth_a_try() {
+        let mut game = Game::new();
+        let comp = game.comp("fast");
+        let four = |at: &usize| {
+            let one = &game.names.champions[*at];
+            one.cost == 4 && one.unlock.is_none()
+        };
+        let four = (0..game.names.champions.len()).find(four).unwrap();
+        (game.level, game.gold) = (8, 60);
+        game.field(four, 2, &[]);
+        assert!(aims(&game, &comp).iter().all(|one| *one != (four, 3, 6)));
+        game.field(four, 2, &[]);
+        game.hand.copy(four);
+        assert_eq!(aims(&game, &comp)[0], (four, 3, 2));
+        // Somebody else holds two of the ten.
+        let units = vec![game.unit(four, 1, &[]), game.unit(four, 1, &[])];
+        game.others = vec![Player {
+            name: "A".into(),
+            hp: 50,
+            units,
+        }];
+        assert_ne!(aims(&game, &comp)[0].0, four);
+    }
+
     /// First the copies from the shop, then the duplicator.
     #[test]
     fn a_duplicator_makes_the_last_copy() {
@@ -720,7 +910,11 @@ mod tests {
         game.field(carry, 2, &[]);
         game.hand.copy(carry);
         let need = |game: &Game| match game.facts().money(&comp) {
-            Some(Money::Roll { need, then, .. }) => Some((need, then)),
+            Some(Money::Roll { aims, .. }) => {
+                let mut aims = aims.into_iter();
+                let one = aims.find(|one| one.champion == carry);
+                one.map(|one| (one.need, one.then))
+            }
             _ => None,
         };
         // Four of nine are there.
@@ -749,9 +943,9 @@ mod tests {
         let comp = game.comp("reroll2");
         let carry = comp.carry.unwrap();
         game.field(carry, 2, &[]);
-        assert_eq!(game.facts().goal(&comp), Some((carry, 3)));
+        assert_eq!(game.facts().goals(&comp)[0], (carry, 3));
         game.field(carry, 3, &[]);
-        assert_ne!(game.facts().goal(&comp).unwrap().0, carry);
+        assert_ne!(game.facts().goals(&comp)[0].0, carry);
     }
 
     #[test]

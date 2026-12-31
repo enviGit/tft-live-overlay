@@ -1,0 +1,649 @@
+//! The own board: who should make way for whom, items that wait on the wrong
+//! champion, and many traits at once for an unlock. Plain rules, like `advice`.
+//! The client writes the board down when a fight begins, so all of it is about
+//! the board of the last fight.
+
+use std::{cmp::Reverse, collections::BTreeMap};
+
+use crate::{
+    advice::{Hand, LATE, copies_for},
+    client::Unit,
+    coach::Facts,
+    guide::Comp,
+    names::{Kind, Names},
+    rivals::strength,
+    screen::{Card, Shop},
+};
+
+/// More at once would only hide the rest.
+const SWAPS: usize = 2;
+/// A swap has to make the board better by this much.
+const WORTH: f64 = 1.04;
+/// A champion with less than this part of the strength does not take over items.
+const EQUAL: f64 = 0.8;
+/// Traits that are the point of a comp begin here.
+const LONG: usize = 5;
+/// Changes for an unlock, and how many boards are followed on the way.
+const CHANGES: usize = 4;
+const BOARDS: usize = 6;
+
+/// Why the board gets better.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Gain {
+    /// The same champion stands there twice.
+    Twice,
+    /// Switches on this step of a trait.
+    Step(String, usize),
+    /// Belongs to the plan.
+    Plan,
+    /// Belongs to the plan for a high level.
+    Late,
+    Stronger,
+}
+
+/// A champion from the bench that should fight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Swap {
+    /// None when there is a free place.
+    pub out: Option<usize>,
+    pub new: usize,
+    pub why: Gain,
+}
+
+/// Items that wait on a champion until the right one is there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Move {
+    pub from: usize,
+    pub to: usize,
+    pub items: Vec<String>,
+    /// The plan has no use for the first one.
+    pub sell: bool,
+}
+
+/// How far a board is from having many traits.
+#[derive(Debug, Default, PartialEq)]
+pub struct Spread {
+    /// Traits that count now, and after all changes.
+    pub have: usize,
+    pub reach: usize,
+    /// Who makes way, if there is no free place, and who comes in.
+    pub changes: Vec<(Option<usize>, usize)>,
+}
+
+/// How many champions of each trait there are, everyone once, or how many stars
+/// they have where those count. Emblems are part of it.
+pub fn traits<'a>(units: &'a [Unit], names: &'a Names) -> BTreeMap<&'a str, usize> {
+    let mut found: BTreeMap<&str, BTreeMap<&str, u8>> = BTreeMap::new();
+    for unit in units {
+        let known = names.by_id(&unit.id).into_iter();
+        let own = known.flat_map(|at| names.champions[at].traits.iter().map(String::as_str));
+        let given = unit.items.iter().filter_map(|item| names.trait_of(item));
+        for name in own.chain(given) {
+            let stars = found.entry(name).or_default().entry(&unit.id).or_default();
+            *stars = unit.stars.max(*stars);
+        }
+    }
+    let count = |name: &str, units: &BTreeMap<&str, u8>| {
+        if names.counts_stars(name) {
+            units.values().map(|&stars| usize::from(stars.max(1))).sum()
+        } else {
+            units.len()
+        }
+    };
+    let found = found.iter();
+    found.map(|(name, all)| (*name, count(name, all))).collect()
+}
+
+fn stars_of(copies: u32) -> u8 {
+    match copies {
+        0..3 => 1,
+        3..9 => 2,
+        _ => 3,
+    }
+}
+
+impl Facts<'_> {
+    fn champion_of(&self, unit: &Unit) -> Option<usize> {
+        self.names.by_id(&unit.id)
+    }
+
+    /// Champions that wait on the bench, as far as it is known.
+    fn bench(&self) -> Vec<Unit> {
+        let champions = &self.names.champions;
+        let fights = |at: usize| {
+            let mut known = self.units.iter().filter_map(|unit| self.champion_of(unit));
+            known.any(|other| champions[other].name == champions[at].name)
+        };
+        let held = self.hand.all().filter(|(_, copies)| *copies > 0);
+        held.filter(|(at, _)| !fights(*at))
+            .map(|(at, copies)| Unit {
+                id: champions[at].id.clone(),
+                stars: stars_of(copies),
+                items: Vec::new(),
+            })
+            .collect()
+    }
+
+    /// How much a champion belongs to the plan. Late in the match the better
+    /// ones count more than those whose place they take.
+    fn planned(&self, comp: Option<&Comp>, champion: usize) -> usize {
+        let is_late = self.level.is_some_and(|level| level >= LATE);
+        if is_late && self.late.iter().any(|one| one.champion == champion) {
+            return 2;
+        }
+        let mut spots = comp.into_iter().flat_map(|comp| &comp.board);
+        usize::from(spots.any(|spot| spot.champion == champion))
+    }
+
+    /// What a board is worth next to another one of the same player. Long traits
+    /// and the plan count more than the bare strength says.
+    fn value(&self, units: &[Unit], comp: Option<&Comp>) -> f64 {
+        let traits = traits(units, self.names);
+        let long = traits.iter().filter_map(|(name, count)| {
+            let step = self.names.reached(name, *count)?;
+            (step >= LONG && !self.names.counts_stars(name)).then_some(0.03 * step as f64)
+        });
+        let mut known: Vec<usize> = units
+            .iter()
+            .filter_map(|unit| self.champion_of(unit))
+            .collect();
+        known.sort_unstable();
+        known.dedup();
+        // The second one of a champion brings no trait and no stars.
+        let double = units.len().saturating_sub(known.len()) as i32;
+        let planned: usize = known.iter().map(|at| self.planned(comp, *at)).sum();
+        let more = 1.0 + long.sum::<f64>() + 0.05 * planned as f64;
+        strength(units, self.names) * more * 0.9_f64.powi(double)
+    }
+
+    /// Why a new champion is better than the one that makes way.
+    fn gain(
+        &self,
+        comp: Option<&Comp>,
+        (before, after): (&[Unit], &[Unit]),
+        out: Option<usize>,
+        new: usize,
+    ) -> Gain {
+        let twice = |at: usize| {
+            let same = before.iter().filter(|u| self.champion_of(u) == Some(at));
+            same.count() > 1
+        };
+        if out.is_some_and(twice) {
+            return Gain::Twice;
+        }
+        let old = traits(before, self.names);
+        let steps = traits(after, self.names).into_iter().filter_map(|(id, n)| {
+            let step = self.names.reached(id, n)?;
+            let had = old.get(id).and_then(|n| self.names.reached(id, *n));
+            // One that a single champion switches on is nothing to aim for.
+            (step > 1 && had.is_none_or(|had| had < step)).then_some((step, id))
+        });
+        let step = steps.max();
+        let planned = self.planned(comp, new);
+        match step {
+            Some((step, id)) if step > 2 || planned == 0 => Gain::Step(id.to_owned(), step),
+            _ if planned > 1 => Gain::Late,
+            _ if planned > 0 => Gain::Plan,
+            _ => Gain::Stronger,
+        }
+    }
+
+    /// Champions on the bench that would make the board better. Nobody with
+    /// items makes way, because taking them off costs something.
+    pub fn swaps(&self, comp: Option<&Comp>) -> Vec<Swap> {
+        let mut found = Vec::new();
+        let Some(level) = self.level.filter(|_| !self.units.is_empty()) else {
+            return found;
+        };
+        let (mut board, mut bench) = (self.units.to_vec(), self.bench());
+        while found.len() < SWAPS {
+            let now = self.value(&board, comp).max(0.1);
+            let is_full = board.len() >= usize::from(level);
+            let mut best: Option<(f64, usize, Vec<Unit>, Option<usize>)> = None;
+            for (place, new) in bench.iter().enumerate() {
+                let outs: Vec<Option<usize>> = if is_full {
+                    let bare = |at: &usize| board[*at].items.is_empty();
+                    (0..board.len()).filter(bare).map(Some).collect()
+                } else {
+                    vec![None]
+                };
+                for out in outs {
+                    let mut next = board.clone();
+                    match out {
+                        Some(out) => next[out] = new.clone(),
+                        None => next.push(new.clone()),
+                    }
+                    let gain = self.value(&next, comp) / now;
+                    let enough = !is_full || gain >= WORTH;
+                    if enough && best.as_ref().is_none_or(|(other, ..)| gain > *other) {
+                        best = Some((gain, place, next, out));
+                    }
+                }
+            }
+            let Some((_, place, next, out)) = best else {
+                break;
+            };
+            let new = bench.remove(place);
+            let out = out.map(|out| self.champion_of(&board[out]));
+            // Somebody unknown has no name to tell.
+            let (Some(new), Some(out)) = (self.champion_of(&new), out.map_or(Some(None), |o| o.map(Some)))
+            else {
+                break;
+            };
+            let why = self.gain(comp, (&board, &next), out, new);
+            found.push(Swap { out, new, why });
+            board = next;
+        }
+        found
+    }
+
+    /// Items of the plan that somebody else wears while the right champion is
+    /// there and has room.
+    pub fn misplaced(&self, comp: &Comp) -> Option<Move> {
+        let names = self.names;
+        let alone = |unit: Unit| strength(&[unit], names);
+        let bare = |at: usize, stars: u8| {
+            alone(Unit {
+                id: names.champions[at].id.clone(),
+                stars,
+                items: Vec::new(),
+            })
+        };
+        let mut best: Option<Move> = None;
+        for unit in self.units {
+            let Some(from) = self.champion_of(unit).filter(|at| self.hand.has(*at)) else {
+                continue;
+            };
+            let mut spots = comp.board.iter();
+            if spots.any(|spot| spot.champion == from && !spot.items.is_empty()) {
+                continue;
+            }
+            let mut found: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+            for item in &unit.items {
+                let kind = names.kind(item);
+                if matches!(kind, None | Some(Kind::Component | Kind::Duplicator(_))) {
+                    continue;
+                }
+                let to = self.use_of(comp, item).and_then(|one| one.champion);
+                let Some(to) = to.filter(|to| *to != from && self.hand.has(*to)) else {
+                    continue;
+                };
+                let stars = stars_of(self.hand.copies(to));
+                let items = found.entry(to).or_default();
+                let fits = items.len() < self.room(Some(comp), to);
+                if fits && bare(to, stars) >= EQUAL * bare(from, unit.stars) {
+                    items.push(item.clone());
+                }
+            }
+            let most = found.into_iter().max_by_key(|(_, items)| items.len());
+            let Some((to, items)) = most.filter(|(_, items)| !items.is_empty()) else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|one| one.items.len() < items.len()) {
+                let sell = self.planned(Some(comp), from) == 0;
+                best = Some(Move {
+                    from,
+                    to,
+                    items,
+                    sell,
+                });
+            }
+        }
+        best
+    }
+}
+
+/// One of the boards that are tried for many traits.
+#[derive(Clone)]
+struct Trial {
+    /// Champion, stars, traits from emblems, and items that are in the way.
+    units: Vec<(usize, u8, Vec<usize>, usize)>,
+    changes: Vec<(Option<usize>, usize)>,
+    /// Changes are more or less easy to make.
+    effort: f32,
+    count: usize,
+    score: f32,
+}
+
+/// The traits that count for an unlock: more than one champion can have them.
+struct Common<'a> {
+    names: &'a Names,
+    ids: Vec<&'a str>,
+    /// For each champion.
+    of: Vec<Vec<usize>>,
+}
+
+impl<'a> Common<'a> {
+    fn new(names: &'a Names) -> Self {
+        let ids = names.trait_ids().map(String::as_str);
+        let ids: Vec<&str> = ids.filter(|id| !names.is_unique(id)).collect();
+        let place = |id: &String| ids.iter().position(|other| other == id);
+        let champions = names.champions.iter();
+        let of = champions.map(|one| one.traits.iter().filter_map(place).collect());
+        Self {
+            names,
+            of: of.collect(),
+            ids,
+        }
+    }
+
+    /// Works out how many traits are on, and how good the board is on the way.
+    fn rate(&self, trial: &mut Trial) {
+        let mut counts = vec![0_usize; self.ids.len()];
+        let mut seen: Vec<usize> = Vec::new();
+        let mut items = 0;
+        for (champion, _, given, worn) in &trial.units {
+            items += worn;
+            let new = !seen.contains(champion);
+            seen.push(*champion);
+            for at in self.of[*champion].iter().filter(|_| new).chain(given) {
+                let stars = self.names.counts_stars(self.ids[*at]);
+                counts[*at] += if stars { usize::from(trial.stars(*champion)) } else { 1 };
+            }
+        }
+        let (mut on, mut close) = (0, 0.0);
+        for (id, count) in self.ids.iter().zip(counts) {
+            let first = self.names.first_step(id).unwrap_or(usize::MAX);
+            if count >= first {
+                on += 1;
+            } else {
+                close += count as f32 / first as f32;
+            }
+        }
+        trial.count = on;
+        trial.score = 10.0 * on as f32 + 3.0 * close + 0.5 * items as f32 - trial.effort;
+    }
+}
+
+impl Trial {
+    fn stars(&self, champion: usize) -> u8 {
+        let same = self.units.iter().filter(|(at, ..)| *at == champion);
+        same.map(|(_, stars, ..)| *stars).max().unwrap_or(1)
+    }
+}
+
+/// How to get so many traits at once with a few changes, for one fight. Only
+/// from the level on that has the places for them.
+pub fn spread(
+    names: &Names,
+    units: &[Unit],
+    hand: &Hand,
+    shop: &Shop,
+    level: Option<u8>,
+    goal: usize,
+) -> Spread {
+    let common = Common::new(names);
+    let own = units.iter().filter_map(|unit| {
+        let champion = names.by_id(&unit.id)?;
+        let given = unit.items.iter().filter_map(|item| names.trait_of(item));
+        let given = given.filter_map(|id| common.ids.iter().position(|other| *other == id));
+        Some((champion, unit.stars, given.collect(), unit.items.len()))
+    });
+    let mut first = Trial {
+        units: own.collect(),
+        changes: Vec::new(),
+        effort: 0.0,
+        count: 0,
+        score: 0.0,
+    };
+    common.rate(&mut first);
+    let have = first.count;
+    let found = |trial: &Trial| Spread {
+        have,
+        reach: trial.count,
+        changes: trial.changes.clone(),
+    };
+    let Some(level) = level.filter(|_| have < goal && !units.is_empty()) else {
+        return found(&first);
+    };
+    // Everyone who could come in, with the effort to get them.
+    let new = names.champions.iter().enumerate().filter_map(|(at, one)| {
+        let effort = if hand.has(at) {
+            0.0
+        } else if shop.contains(&Card::Champion(at)) {
+            0.5
+        } else if one.cost <= 4 && (one.unlock.is_none() || hand.is_unlocked(at)) {
+            1.5 + 0.2 * f32::from(one.cost)
+        } else {
+            return None;
+        };
+        let stars = stars_of(hand.copies(at));
+        (!common.of[at].is_empty()).then_some((at, stars, effort))
+    });
+    let new: Vec<(usize, u8, f32)> = new.collect();
+    let mut best = first.clone();
+    let mut trials = vec![first];
+    for _ in 0..CHANGES {
+        let mut next: Vec<Trial> = Vec::new();
+        for trial in &trials {
+            for (champion, stars, effort) in &new {
+                if trial.units.iter().any(|(at, ..)| at == champion) {
+                    continue;
+                }
+                let is_full = trial.units.len() >= usize::from(level);
+                let outs = if is_full { trial.units.len() } else { 1 };
+                for out in 0..outs {
+                    let mut one = trial.clone();
+                    let unit = (*champion, *stars, Vec::new(), 0);
+                    let gone = if is_full {
+                        let (gone, ..) = std::mem::replace(&mut one.units[out], unit);
+                        // Who has just come in stays.
+                        if one.changes.iter().any(|(_, new)| *new == gone) {
+                            continue;
+                        }
+                        Some(gone)
+                    } else {
+                        one.units.push(unit);
+                        None
+                    };
+                    one.changes.push((gone, *champion));
+                    one.effort += effort + 1.0;
+                    common.rate(&mut one);
+                    next.push(one);
+                }
+            }
+        }
+        next.sort_by(|a, b| b.score.total_cmp(&a.score));
+        // The same champions in another order are the same board.
+        let mut kept: Vec<Vec<usize>> = Vec::new();
+        next.retain(|trial| {
+            let mut all: Vec<usize> = trial.units.iter().map(|(at, ..)| *at).collect();
+            all.sort_unstable();
+            let is_new = kept.len() < BOARDS && !kept.contains(&all);
+            if is_new {
+                kept.push(all);
+            }
+            is_new
+        });
+        let better = |one: &&Trial| one.count > best.count;
+        let top = next.iter().filter(better);
+        if let Some(one) = top.max_by_key(|one| (one.count, Reverse(one.changes.len()))) {
+            best = one.clone();
+        }
+        if best.count >= goal || next.is_empty() {
+            break;
+        }
+        trials = next;
+    }
+    found(&best)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{coach::testing::Game, guide::Late};
+
+    fn at(game: &Game, name: &str) -> usize {
+        let mut all = game.names.champions.iter();
+        all.position(|one| one.name == name).expect(name)
+    }
+
+    fn field(game: &mut Game, names: &[(&str, u8)]) {
+        for (name, stars) in names {
+            let at = at(game, name);
+            game.field(at, *stars, &[]);
+        }
+    }
+
+    /// On the bench.
+    fn hold(game: &mut Game, name: &str, copies: u32) {
+        let at = at(game, name);
+        (0..copies).for_each(|_| game.hand.copy(at));
+    }
+
+    #[test]
+    fn traits_count_everyone_once() {
+        let mut game = Game::new();
+        field(&mut game, &[("Lillia", 2), ("Lillia", 1), ("Gragas", 1)]);
+        let lucian = at(&game, "Lucian");
+        game.field(lucian, 1, &["DA_IllBeats19_Emblem"]);
+        let found = traits(&game.units, &game.names);
+        assert_eq!((found["Bodyguard"], found["Illbeats"]), (1, 1));
+        // Stars count here, and the better one of the two.
+        assert_eq!(found["K/DA"], 3);
+    }
+
+    /// From a real match: the same champion fights twice while another one waits.
+    #[test]
+    fn nobody_should_stand_there_twice() {
+        let mut game = Game::new();
+        game.level = 3;
+        field(&mut game, &[("Lux", 2), ("Annie", 1), ("Annie", 1)]);
+        hold(&mut game, "Elise", 1);
+        let swaps = game.facts().swaps(None);
+        let twice = Swap {
+            out: Some(at(&game, "Annie")),
+            new: at(&game, "Elise"),
+            why: Gain::Step("Ionic Spark".into(), 3),
+        };
+        // The step of the trait does not matter for the reason.
+        assert_eq!((swaps[0].out, swaps[0].new), (twice.out, twice.new));
+        assert_eq!(swaps[0].why, Gain::Twice);
+        assert_eq!(swaps.len(), 1);
+    }
+
+    /// Six Ionic Spark and two Juggernauts, with the seventh on the bench.
+    #[test]
+    fn a_step_of_a_long_trait_is_worth_a_champion() {
+        let mut game = Game::new();
+        game.level = 7;
+        let six = ["Yunara", "Lux", "Annie", "Briar", "Aurora", "Shyvana"];
+        field(&mut game, &six.map(|name| (name, 2)));
+        field(&mut game, &[("Taric", 2)]);
+        assert!(game.facts().swaps(None).is_empty());
+        hold(&mut game, "Elise", 3);
+        let swaps = game.facts().swaps(None);
+        let step = Swap {
+            out: Some(at(&game, "Taric")),
+            new: at(&game, "Elise"),
+            why: Gain::Step("Ionic Spark".into(), 7),
+        };
+        assert_eq!(swaps, [step]);
+        // With items on it nobody makes way.
+        let last = game.units.last_mut().unwrap();
+        last.items.push("DA_Deathblade".into());
+        let swaps = game.facts().swaps(None);
+        assert!(swaps.iter().all(|one| one.out != Some(at(&game, "Taric"))));
+    }
+
+    #[test]
+    fn a_free_place_gets_somebody() {
+        let mut game = Game::new();
+        game.level = 4;
+        assert!(game.facts().swaps(None).is_empty());
+        field(&mut game, &[("Lux", 2), ("Annie", 2), ("Zoe", 1)]);
+        hold(&mut game, "Sett", 1);
+        let swaps = game.facts().swaps(None);
+        assert_eq!((swaps[0].out, swaps[0].new), (None, at(&game, "Sett")));
+    }
+
+    #[test]
+    fn better_champions_take_over_late() {
+        let mut game = Game::new();
+        let (vi, taric) = (at(&game, "Vi"), at(&game, "Taric"));
+        game.level = 3;
+        field(&mut game, &[("Taric", 2), ("Zoe", 3), ("Yorick", 2)]);
+        hold(&mut game, "Vi", 1);
+        let mut comp = game.comp("fast");
+        comp.board.truncate(3);
+        for (spot, name) in comp.board.iter_mut().zip(["Taric", "Zoe", "Yorick"]) {
+            spot.champion = at(&game, name);
+        }
+        game.late = vec![Late {
+            champion: vi,
+            level: None,
+            instead: vec![taric],
+            items: Vec::new(),
+        }];
+        // The plan stands, so there is no reason yet.
+        assert!(game.facts().swaps(Some(&comp)).is_empty());
+        game.level = 9;
+        for name in ["Lux", "Annie", "Elise", "Yunara", "Briar", "Sett"] {
+            let one = at(&game, name);
+            game.field(one, 2, &["DA_Deathblade"]);
+        }
+        let late = Swap {
+            out: Some(taric),
+            new: vi,
+            why: Gain::Late,
+        };
+        assert_eq!(game.facts().swaps(Some(&comp)), [late]);
+    }
+
+    /// From a real match: Mel is bought, and Bard still wears her items.
+    #[test]
+    fn items_follow_the_champion_that_they_are_for() {
+        let mut game = Game::new();
+        let comp = game.comp("fast");
+        let carry = comp.carry.unwrap();
+        let spot = comp.board.iter().find(|spot| spot.champion == carry);
+        let items: Vec<String> = spot.unwrap().items.clone();
+        let items: Vec<&str> = items.iter().take(2).map(|id| &**id).collect();
+        let holder = at(&game, "Jax");
+        game.field(holder, 2, &items);
+        assert_eq!(game.facts().misplaced(&comp), None);
+        game.hand.copy(carry);
+        let found = game.facts().misplaced(&comp).unwrap();
+        assert_eq!((found.from, found.to, found.sell), (holder, carry, true));
+        assert_eq!(found.items, items);
+        // Full already.
+        game.field(carry, 1, &["DA_Deathblade", "DA_RedBuff", "DA_LastWhisper"]);
+        assert_eq!(game.facts().misplaced(&comp), None);
+    }
+
+    #[test]
+    fn many_traits_need_few_changes() {
+        let mut game = Game::new();
+        let team = ["Taric", "Zoe", "Yorick", "Olaf", "Swain", "Galio", "Lucian", "Jhin", "Amumu"];
+        field(&mut game, &team.map(|name| (name, 1)));
+        let ask = |game: &Game, level| {
+            let shop = Shop::default();
+            spread(&game.names, &game.units, &game.hand, &shop, Some(level), 9)
+        };
+        let found = ask(&game, 9);
+        assert!(found.have < 9 && found.reach >= 9, "{found:?}");
+        assert!((1..=CHANGES).contains(&found.changes.len()));
+        // Amumu has a trait of his own only, so he is the first to go.
+        let gone: Vec<usize> = found.changes.iter().filter_map(|(out, _)| *out).collect();
+        assert!(gone.contains(&at(&game, "Amumu")), "{found:?}");
+        let unique = |champion: usize| {
+            let traits = &game.names.champions[champion].traits;
+            traits.iter().all(|id| game.names.is_unique(id))
+        };
+        assert!(found.changes.iter().all(|(_, new)| !unique(*new)));
+        // Champions at hand are the easiest ones.
+        let new = found.changes[0].1;
+        game.hand.copy(new);
+        let again = ask(&game, 9);
+        assert!(again.changes.iter().any(|(_, one)| *one == new));
+        // Two free places: nobody has to go for them.
+        let more = ask(&game, 11);
+        assert_eq!(more.changes[0].0, None);
+    }
+
+    #[test]
+    fn the_copies_tell_the_stars() {
+        assert_eq!([1, 2, 3, 8, 9].map(stars_of), [1, 1, 2, 2, 3]);
+        assert_eq!((copies_for(2), copies_for(3)), (3, 9));
+    }
+}

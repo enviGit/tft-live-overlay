@@ -2,10 +2,11 @@
 //! champions they take out of the shared pool. The client's file has the
 //! boards of the last combat. It does not tell who comes next.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::{
     advice::copies_for,
+    board::traits,
     client::{Player, Unit},
     guide::{Comp, Guide},
     names::Names,
@@ -55,14 +56,10 @@ impl Partner {
 /// Strength of a board. A rule of thumb, not statistics: a star is worth 60%,
 /// a finished item 20%, a gold of cost 25% and a step of a trait 5%.
 pub fn strength(units: &[Unit], names: &Names) -> f64 {
-    let mut traits: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut sum = 0.0;
     for unit in units {
         let known = names.by_id(&unit.id).map(|at| &names.champions[at]);
         let cost = known.map_or(1, |champion| champion.cost);
-        for name in known.into_iter().flat_map(|champion| &champion.traits) {
-            traits.entry(name).or_default().insert(&unit.id);
-        }
         let items = unit.items.iter().take(3).map(|item| {
             if item.starts_with("DA_Component_") {
                 0.07
@@ -74,9 +71,8 @@ pub fn strength(units: &[Unit], names: &Names) -> f64 {
             * 1.6_f64.powi(i32::from(unit.stars.max(1)) - 1)
             * (1.0 + items.sum::<f64>());
     }
-    let steps = traits
-        .iter()
-        .map(|(name, units)| names.steps(name, units.len()));
+    let traits = traits(units, names).into_iter();
+    let steps = traits.map(|(name, count)| names.steps(name, count));
     sum * (1.0 + 0.05 * steps.sum::<usize>() as f64)
 }
 

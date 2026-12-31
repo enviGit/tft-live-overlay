@@ -7,6 +7,7 @@
 mod advice;
 mod augments;
 mod bench;
+mod board;
 mod client;
 mod coach;
 mod digits;

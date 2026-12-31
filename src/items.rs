@@ -512,7 +512,7 @@ impl<'a> Facts<'a> {
     }
 
     /// How many finished items a champion can still take, as far as it is known.
-    fn room(&self, comp: Option<&Comp>, champion: usize) -> usize {
+    pub fn room(&self, comp: Option<&Comp>, champion: usize) -> usize {
         let same = |unit: &&Unit| self.names.by_id(&unit.id) == Some(champion);
         let worn = self.units.iter().filter(same).map(|unit| {
             // Thief's Gloves fill the other two places by themselves.
