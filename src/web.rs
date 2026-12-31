@@ -121,6 +121,10 @@ pub struct Web {
 }
 
 fn folder() -> Option<PathBuf> {
+    // Tests run at the same time and must not find what another one kept.
+    if cfg!(test) {
+        return None;
+    }
     let folder = beside("tft-live-data")?;
     fs::create_dir_all(&folder).ok()?;
     Some(folder)

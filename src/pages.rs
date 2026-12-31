@@ -1848,8 +1848,9 @@ mod tests {
         // The first board of the guide, until the match is not young any more.
         let height = |engine: &Engine| pages(engine, Screen::Main, 0, &knob).build().body.height;
         engine.live.level = Some(4);
-        let without = height(&engine);
         let at = engine.chosen().unwrap();
+        engine.guide.comps[at].early.clear();
+        let without = height(&engine);
         engine.guide.comps[at].early = engine.guide.comps[at].board[..4]
             .iter()
             .map(|spot| Kit {
