@@ -182,9 +182,8 @@ impl Till {
     /// the player it has to be clear first that no round has just begun.
     fn sold(&mut self, now: Instant) -> Option<(u32, Proof)> {
         if let Some((price, seen)) = self.price {
-            let fits = |one: &Income| {
-                price <= one.gold && one.at.duration_since(seen) < Self::PRICE_LASTS
-            };
+            let fits =
+                |one: &Income| price <= one.gold && one.at.duration_since(seen) < Self::PRICE_LASTS;
             if let Some(at) = self.income.iter().position(fits) {
                 self.price = None;
                 return Some((self.income.remove(at).gold, Proof::Price(price)));
