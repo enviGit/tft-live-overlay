@@ -95,7 +95,8 @@ try {
     function Add-Text([string]$Text, [double]$X, [double]$Y) {
         $label = New-Object System.Windows.Forms.Label
         $label.Text = $Text; $label.AutoSize = $true; $label.ForeColor = [System.Drawing.Color]::White
-        $label.Font = New-Object System.Drawing.Font "Segoe UI", 10
+        # Grows with the screen, as it does in the game.
+        $label.Font = New-Object System.Drawing.Font "Segoe UI", (10 * $area.Height / 768)
         $label.Location = New-Object System.Drawing.Point ([int]($X * $area.Width)), ([int]($Y * $area.Height))
         $label.Padding = 0; $label.Margin = 0
         $form.Controls.Add($label); $label

@@ -45,6 +45,8 @@ const ROUND: Part = part(0.388, 0.0, 0.04, 0.036);
 const LEVEL: Part = part(0.14, 0.812, 0.10, 0.036);
 const GOLD: Part = part(0.478, 0.812, 0.05, 0.036);
 const SHOP: Part = part(0.24, 0.90, 0.54, 0.10);
+/// Only the names, enough to notice a change.
+const SHOP_NAMES: Part = part(0.24, 0.955, 0.54, 0.04);
 const WHOLE: Part = part(0.0, 0.0, 1.0, 1.0);
 /// Tightly around the digits, as a part of `ROUND`.
 const ROUND_DIGITS: Part = part(0.1, 0.11, 0.8, 0.83);
@@ -316,7 +318,7 @@ impl Eyes {
             watches.gold.done(gold.is_some());
             seen.extend(gold.map(Seen::Gold));
         }
-        if free(SHOP) && watches.shop.is_due(looks(SHOP, 8)?, now) {
+        if free(SHOP) && watches.shop.is_due(looks(SHOP_NAMES, 6)?, now) {
             self.reads += 1;
             let place = place(&area, SHOP);
             let large = capture(&place, 2, self.ocr.max_side)?;
@@ -374,7 +376,10 @@ fn capture(from: &RECT, scale: u32, max_side: u32) -> Result<Image, String> {
         let memory = CreateCompatibleDC(Some(screen));
         let bitmap = CreateCompatibleBitmap(screen, out_w, out_h);
         let previous = SelectObject(memory, bitmap.into());
-        SetStretchBltMode(memory, HALFTONE);
+        // Smooths what is resized; a plain copy is cheaper without it.
+        if (out_w, out_h) != (w, h) {
+            SetStretchBltMode(memory, HALFTONE);
+        }
         let copied = StretchBlt(
             memory,
             0,
@@ -459,14 +464,36 @@ impl Image {
         high.saturating_sub(low)
     }
 
-    /// The same picture three times next to each other.
-    fn three_times(&self) -> Self {
-        let rows = self.pixels.chunks_exact(self.width as usize * 4);
-        Self {
-            width: self.width * 3,
-            height: self.height,
-            pixels: rows.flat_map(|row| row.repeat(3)).collect(),
+    /// The dark text of a picture four times in a row, with a gap of its height
+    /// divided by `gap` in between.
+    fn repeated(&self, gap: usize) -> Option<Self> {
+        const TIMES: usize = 4;
+        let (width, height) = (self.width as usize, self.height as usize);
+        let is_dark = |(at, pixel): (usize, &[u8; 4])| (pixel[0] < 145).then_some(at);
+        let pixels = self.pixels.as_chunks::<4>().0.iter().enumerate();
+        let dark: Vec<usize> = pixels.filter_map(is_dark).collect();
+        let (left, right) = (
+            dark.iter().map(|at| at % width).min()?,
+            dark.iter().map(|at| at % width).max()?,
+        );
+        let (top, bottom) = (dark.first()? / width, dark.last()? / width);
+        let (text_w, text_h) = (right - left + 1, bottom - top + 1);
+        let (step, padding) = (text_w + text_h.div_ceil(gap), PADDING as usize);
+        let (full_w, full_h) = (TIMES * step + 2 * padding, text_h + 2 * padding);
+        let mut pixels = vec![255; full_w * full_h * 4];
+        for row in 0..text_h.min(height) {
+            let from = ((top + row) * width + left) * 4;
+            let line = &self.pixels[from..from + text_w * 4];
+            for time in 0..TIMES {
+                let to = ((padding + row) * full_w + padding + time * step) * 4;
+                pixels[to..to + line.len()].copy_from_slice(line);
+            }
         }
+        Some(Self {
+            width: full_w as u32,
+            height: full_h as u32,
+            pixels,
+        })
     }
 
     /// Dark text on white, enlarged, from a part of the image. Coloured text on
@@ -687,14 +714,31 @@ fn read_shop(ocr: &Ocr, large: &Image, small: &Image, names: &Names) -> Result<S
             continue;
         }
         // OCR skips very short names, such as Vi, unless they are repeated.
-        let three = small.clear_text(place, 3, 12).three_times();
-        let words = ocr.read(&three)?.into_iter().flatten();
-        let found = words
-            .filter_map(|word| names.closest(&word.text))
-            .next();
+        let mut found = None;
+        for (scale, gap) in [(3, 3), (3, 6), (2, 4)] {
+            let Some(row) = small.clear_text(place, scale, 0).repeated(gap) else {
+                break;
+            };
+            let words = ocr.read(&row)?.into_iter().flatten();
+            found = words.filter_map(|word| short_name(&word.text, names)).next();
+            if found.is_some() {
+                break;
+            }
+        }
         *card = found.map_or(Card::Unread, Card::Champion);
     }
     Ok(shop)
+}
+
+/// "Vi", or "ViViViVi" when OCR sees no gaps.
+fn short_name(text: &str, names: &Names) -> Option<usize> {
+    names.closest(text).or_else(|| {
+        let letters: Vec<char> = text.chars().collect();
+        let length = letters.len() / 4;
+        let same = letters.chunks_exact(length.max(1)).all(|part| part == &letters[..length]);
+        let whole = length >= 2 && letters.len() % 4 == 0 && same;
+        names.closest(&whole.then(|| letters[..length].iter().collect::<String>())?)
+    })
 }
 
 /// The card with a name that starts at `left`, a fraction of `SHOP`.
@@ -841,7 +885,12 @@ mod tests {
             };
             words.iter().map(word).collect()
         };
-        let lines = [line(&[("Jhin", 0.03), ("1", 0.12), ("Twisted", 0.42), ("Fate", 0.5)])];
+        let lines = [line(&[
+            ("Jhin", 0.03),
+            ("1", 0.12),
+            ("Twisted", 0.42),
+            ("Fate", 0.5),
+        ])];
         let found: Vec<(&str, Option<usize>)> = find_names(&lines, &names)
             .into_iter()
             .map(|(at, left)| (names.champions[at].name.as_str(), card_at(left)))
@@ -854,6 +903,38 @@ mod tests {
             assert!(name.x >= 0.0 && name.x + name.w <= 1.0);
             assert_eq!(card_at(name.x + 0.01), Some(at));
         }
+    }
+
+    #[test]
+    fn short_names_are_repeated_close_to_each_other() {
+        // One dark block of 6 x 9 pixels.
+        let mut pixels = vec![255u8; 50 * 20 * 4];
+        for y in 5..14 {
+            pixels[(y * 50 + 20) * 4..(y * 50 + 26) * 4].fill(0);
+        }
+        let image = Image {
+            width: 50,
+            height: 20,
+            pixels,
+        };
+        let row = image.repeated(3).unwrap();
+        assert_eq!((row.width, row.height), (4 * 9 + 2 * PADDING, 9 + 2 * PADDING));
+        let dark = row.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] == 0);
+        assert_eq!(dark.count(), 4 * 6 * 9);
+        let empty = Image {
+            pixels: vec![255; 50 * 20 * 4],
+            ..image
+        };
+        assert!(empty.repeated(3).is_none());
+
+        let names = Names::embedded();
+        let vi = names.closest("Vi");
+        assert!(vi.is_some());
+        assert_eq!(short_name("Vi", &names), vi);
+        assert_eq!(short_name("ViViViVi", &names), vi);
+        assert_eq!(short_name("ViViVi", &names), None);
+        assert_eq!(short_name("Qq", &names), None);
+        assert_eq!(short_name("", &names), None);
     }
 
     #[test]
