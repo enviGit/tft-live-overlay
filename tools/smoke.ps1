@@ -738,7 +738,7 @@ try {
     # Once for real, as on a new computer: comps and grades from the web.
     Remove-Item $academy, $graded, $kinds, $bunny, (Join-Path $beside "tft-live-settings.json")
     $process = Start-Process $Exe -PassThru
-    Expect "comps from TFTAcademy" { param($s) $s.comps -gt 10 } 20
+    Expect "comps from TFTAcademy" { param($s) $s.comps - $s.bunny -gt 10 } 20
     "Comps with things of traits: $((Get-State).things)"; Expect "idols and instruments" { param($s) $s.things -gt 0 }
     Expect "an answer about BunnyMuffins" { param($s) $s.bunny_look -match "Done|Failed" } 30
     # Some sites turn machines of data centers away.
