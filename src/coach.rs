@@ -269,7 +269,7 @@ impl Facts<'_> {
             "reroll3" => (7, BANK, 2),
             _ => (8, 0, 20),
         };
-        let save = || (gold < BANK).then_some(Money::Save(BANK - gold));
+        let save = || (gold < BANK).then(|| Money::Save(BANK - gold));
         let spend = gold.saturating_sub(keep);
         let Some((champion, mut stars)) = self.goal(comp) else {
             return save();

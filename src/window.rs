@@ -30,7 +30,7 @@ use windows::{
                 GetMessageW, GetWindowRect, HMENU, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
                 LWA_ALPHA, LoadCursorW, MB_ICONERROR, MF_CHECKED, MF_GRAYED, MF_POPUP,
                 MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
-                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
                 SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowPos,
                 ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, TranslateMessage,
                 WM_DESTROY, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP, WM_NCHITTEST,
@@ -59,7 +59,7 @@ const MARGIN: i32 = 10;
 /// Width of each of the two buttons in the upper right corner.
 const BUTTON: i32 = 26;
 /// Letters that fit in a line, for text that may take several.
-const LETTERS: usize = 44;
+const LETTERS: usize = 40;
 /// Longer texts continue in another column.
 const COLUMN: usize = 34;
 /// The key that hides everything and brings it back.
@@ -87,6 +87,8 @@ struct App {
     has_key: bool,
     /// The program sees the game behind this window.
     out: bool,
+    /// The menu lies on this window as long as it is open.
+    in_menu: bool,
 }
 
 impl App {
@@ -181,6 +183,7 @@ pub fn run() -> Result<()> {
             timer_ms: 0,
             has_key: RegisterHotKey(Some(window), HIDE_KEY, MOD_NOREPEAT, VK_F8.0.into()).is_ok(),
             out: false,
+            in_menu: false,
         };
         if let Some([x, y]) = app.engine.settings.place {
             // The monitor may be gone.
@@ -245,14 +248,21 @@ fn refresh(window: HWND) {
         }
         app.engine.draw(window);
         app.engine.write_trace();
-        app.size()
+        (app.size(), app.in_menu)
     });
-    let Some((width, height)) = size else { return };
+    let Some(((width, height), in_menu)) = size else {
+        return;
+    };
     // SAFETY: the window belongs to this thread. The app is not borrowed any
     // more, because these calls may come back to the window procedure.
     unsafe {
         let flags = SWP_NOMOVE | SWP_NOACTIVATE;
-        let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, width, height, flags);
+        let (top, flags) = if in_menu {
+            (None, flags | SWP_NOZORDER)
+        } else {
+            (Some(HWND_TOPMOST), flags)
+        };
+        let _ = SetWindowPos(window, top, 0, 0, width, height, flags);
         let _ = InvalidateRect(Some(window), None, false);
     }
 }
@@ -267,7 +277,7 @@ fn advice(engine: &Engine, lines: &mut Lines) {
         None => ("Wybierz kompozycję: przycisk \u{2261}".to_owned(), GOLDEN),
     });
     if engine.was_copied() {
-        let text = "Kod skopiowany, wklej go w Team Plannerze";
+        let text = "Skopiowane: wklej w Team Plannerze";
         lines.push((text.to_owned(), GREEN));
     }
     if let Some((name, reward)) = &view.hand {
@@ -695,7 +705,11 @@ fn build_menu(engine: &Engine, has_key: bool) -> Result<Menu> {
     } else {
         menu.title("F8 jest zajęte przez inny program");
     }
-    menu.line(SHOTS, "Widoczne na zrzutach (nie czyta wtedy pod sobą)", settings.shots);
+    menu.line(
+        SHOTS,
+        "Widoczne na zrzutach (nie czyta wtedy pod sobą)",
+        settings.shots,
+    );
     Ok(menu)
 }
 
@@ -769,9 +783,12 @@ fn close(window: HWND) {
 }
 
 fn open_menu(window: HWND) {
-    let Some(Ok(menu)) = with_app(|app| build_menu(&app.engine, app.has_key)) else {
-        return;
-    };
+    let menu = with_app(|app| {
+        let menu = build_menu(&app.engine, app.has_key);
+        app.in_menu = menu.is_ok();
+        menu
+    });
+    let Some(Ok(menu)) = menu else { return };
     let mut point = POINT::default();
     // SAFETY: the app is not borrowed, because the menu runs its own message
     // loop. The window has to be in front, or a click elsewhere would not close
@@ -789,6 +806,7 @@ fn open_menu(window: HWND) {
         }
         line.0 as usize
     };
+    with_app(|app| app.in_menu = false);
     if line == HIDE {
         hide_or_show(window);
     } else if line > 0 {
