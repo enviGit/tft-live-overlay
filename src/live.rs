@@ -699,7 +699,11 @@ impl Engine {
                 .as_ref()
                 .zip(comp)
                 .map(|(one, comp)| one.left(comp));
-            // Whoever is not needed gets no items.
+            // Whoever is not needed gets no items and has not to be unlocked.
+            if let Some(spare) = &view.spare {
+                let is_needed = |at: usize| at != spare.champion || asked.contains(&at);
+                view.unlocks.retain(|one| is_needed(one.champion));
+            }
             let wearers = left.as_ref().or(comp);
             view.items = facts.items(wearers);
             view.against = facts.against(wearers);
