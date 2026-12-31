@@ -447,7 +447,10 @@ mod tests {
         ] });
         let found = units(&player);
         let items: Vec<_> = found.iter().map(|unit| unit.items.join(" ")).collect();
-        assert_eq!(items, ["DA_ThiefsGloves", "DA_ThiefsGlovesRadiant", "DA_VoidStaff"]);
+        assert_eq!(
+            items,
+            ["DA_ThiefsGloves", "DA_ThiefsGlovesRadiant", "DA_VoidStaff"]
+        );
         let worn: Vec<_> = found.iter().map(Unit::worn).collect();
         assert_eq!(worn, [3, 3, 1]);
     }
