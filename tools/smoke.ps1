@@ -41,6 +41,23 @@ public static class Native {
   }
   public static void Point(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, IntPtr.Zero); }
   public static void Wheel(int steps) { mouse_event(0x800, 0, 0, unchecked((uint)(steps * 120)), IntPtr.Zero); }
+  [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+  [DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+  // Cycles of a millisecond. The usual processor time misses work under 16 ms.
+  static double rate = Rate();
+  static double Rate() {
+    double best = 1;
+    for (int go = 0; go < 20; go++) {
+      ulong before, after; var watch = System.Diagnostics.Stopwatch.StartNew();
+      QueryThreadCycleTime(GetCurrentThread(), out before);
+      while (watch.Elapsed.TotalMilliseconds < 5) {}
+      QueryThreadCycleTime(GetCurrentThread(), out after);
+      best = Math.Max(best, (after - before) / watch.Elapsed.TotalMilliseconds);
+    }
+    return best;
+  }
+  public static double Busy(IntPtr process) { ulong cycles; QueryProcessCycleTime(process, out cycles); return cycles / rate; }
   public static void Press(byte key) { keybd_event(key, 0, 0, IntPtr.Zero); keybd_event(key, 0, 2, IntPtr.Zero); }
   public static int Resize(int width, int height) {
     var mode = new Mode(); mode.Size = (short)Marshal.SizeOf(mode);
@@ -83,14 +100,13 @@ function Expect([string]$What, [scriptblock]$Check, [int]$Seconds = 8) {
     $script:failed += $What
 }
 function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {}) {
-    $process.Refresh(); $before = $process.TotalProcessorTime.TotalMilliseconds
+    $before = [Native]::Busy($process.Handle)
     $watch = [Diagnostics.Stopwatch]::StartNew()
     for ($second = 0; $second -lt $Seconds; $second++) {
         & $EverySecond $second
         Wait-Pumping ([Math]::Max(0, ($second + 1) * 1000 - $watch.ElapsedMilliseconds))
     }
-    $process.Refresh()
-    $percent = ($process.TotalProcessorTime.TotalMilliseconds - $before) / $watch.ElapsedMilliseconds * 100
+    $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
     "CPU   {0}: {1:N2}% of one core" -f $What, $percent | Tee-Object -Variable line | Out-Host
     $script:costs += $line
 }
@@ -208,7 +224,7 @@ try {
     $icons = -1
     while ($icons -ne ($icons = @(Get-ChildItem $data -Recurse -Filter "*.rgba").Count) -or $icons -eq 0) { Start-Sleep 3 }
     $process.Refresh()
-    "CPU   first start with $icons icons: $([int]$process.TotalProcessorTime.TotalMilliseconds) ms" | Tee-Object -Variable first | Out-Host
+    "CPU   first start with $icons icons: $([int][Native]::Busy($process.Handle)) ms" | Tee-Object -Variable first | Out-Host
     Measure-Cpu "waiting for the game" 8
 
     $form = New-Object System.Windows.Forms.Form
@@ -307,7 +323,7 @@ try {
     foreach ($label in $shop) { $label.Text = "" }
     $sell.Text = "Sell for ${cost}g"; Wait-Pumping 2500
     $sell.Text = ""; foreach ($at in 0..4) { $shop[$at].Text = $cards[$at] }
-    Set-Gold "$(25 + $cost)"; Expect "a sold champion" { param($s) $s.held -eq 1 }
+    Set-Gold "$(25 + $cost)"; Expect "a sold champion" { param($s) $s.held -eq 0 } # both cost the same
     Set-Gold "25"; Expect "gold 25 again" { param($s) $s.gold -eq 25 }
     Set-Round "3-2"; Expect "a level of the plan" { param($s) $s.plan_level -and $s.plan_level[0] -eq 6 -and $s.plan_level[1] -eq 16 }
 
@@ -325,8 +341,10 @@ try {
     $texts = 0..2 | ForEach-Object { Add-Text "Gain 3 gold now." (0.24 + 0.22 * $_) 0.6 }
     Expect "grades of the augments" { param($s) $s.offer -and ($s.offer | ForEach-Object { if ($_) { $_[1] } }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
     Expect "the grades are drawn, the plan is not" { (Test-Drawing "TFT Live augments") -and -not (Test-Drawing "TFT Live board") }
+    Expect "the panel makes way for the cards" { param($s) $s.panel.size[1] -eq 40 }
+    Push "Fold"; Expect "the panel stays open on demand" { param($s) $s.panel.size[1] -gt 200 }
     Show-InPictures $true
-    Save-Screen "augments"
+    Push "Fold"; Save-Screen "augments"; Push "Fold"
     Show-InPictures $false
     $cards[0].Text = "Cooking Pot"; Expect "a new augment" { param($s) $s.offer -and $s.offer[0] -and $null -eq $s.offer[0][1] -and $s.best -eq 2 }
     foreach ($label in $cards + $texts) { $label.Text = "" }
@@ -389,6 +407,7 @@ try {
     # All screens of the panel.
     Show-InPictures $true
     Save-Screen "match"; Save-Panel "match"
+    Push "Open(Settings)"; Push "Toggle(Animations)"; Push "Toggle(Transitions)"; Push "Back"
     Measure-Cpu "opening and closing screens" 8 { param($second) if ($second % 2) { Push "Back" } else { Push "Open(Settings)" } }
     Push "Open(Settings)"; Save-Panel "settings"
     Expect "the settings" { param($s) $s.panel.screen -eq "Settings" }

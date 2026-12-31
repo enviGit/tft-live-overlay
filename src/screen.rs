@@ -401,6 +401,8 @@ pub struct Eyes {
     gold: Steady<u32>,
     /// None until the interface was found in this match.
     shift: Option<f32>,
+    /// The shift that the others know.
+    told: f32,
     /// A menu is in front, or nothing is.
     clear: Option<bool>,
     /// Looks in a row that found neither the round nor the gold.
@@ -422,6 +424,7 @@ impl Eyes {
             round: Steady::default(),
             gold: Steady::default(),
             shift: None,
+            told: 0.0,
             clear: None,
             blind: 0,
             dragging: false,
@@ -435,6 +438,7 @@ impl Eyes {
         self.watches = Watches::default();
         (self.round, self.gold) = (Steady::default(), Steady::default());
         (self.shift, self.clear, self.blind) = (None, None, 0);
+        self.told = 0.0;
         self.dragging = false;
         self.names_of_offer = None;
     }
@@ -501,6 +505,10 @@ impl Eyes {
             self.see_menu(&signs, &mut seen);
         }
         let shift = self.shift.unwrap_or(usual);
+        if shift != self.told {
+            self.told = shift;
+            seen.push(Seen::Shift(shift));
+        }
 
         // Behind a menu everything keeps the value it had.
         if self.clear != Some(false) {
@@ -577,7 +585,6 @@ impl Eyes {
             let middle = GOLD.x + found.middle / image.width as f32 * GOLD.w;
             let shift = middle - GOLD_MIDDLE;
             if (shift - self.shift.unwrap_or(usual)).abs() > LEAST_SHIFT {
-                seen.push(Seen::Shift(shift));
                 self.shift = Some(shift);
             }
         } else if self.clear != Some(true) {

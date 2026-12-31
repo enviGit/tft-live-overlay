@@ -66,7 +66,7 @@ fn tempo(comp: &Comp) -> &'static str {
 
 impl Pages<'_> {
     pub fn build(&self) -> Scene {
-        if self.screen == Screen::Main && self.engine.settings.small {
+        if self.screen == Screen::Main && self.engine.is_small() {
             return self.pill();
         }
         let mut scene = Scene {
@@ -936,7 +936,7 @@ impl Pages<'_> {
 fn line_row(line: &str) -> Row {
     const SHORT: usize = 10;
     match line.split_once(": ") {
-        Some((share, text)) if share.ends_with('%') => Row::new(text)
+        Some((share, text)) if share.ends_with('%') => Row::new(first_up(text))
             .trail(Trail::Value(share.to_owned(), SECOND))
             .wrap(),
         Some((name, value)) if value.chars().count() <= SHORT => Row::new(name)

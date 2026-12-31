@@ -71,6 +71,8 @@ pub struct Panel {
     motions: Motions,
     hover: Option<Action>,
     pressed: Option<Action>,
+    /// Whether the last picture was the narrow bar.
+    small: Option<bool>,
     /// Another program may already use the key that hides everything.
     pub has_key: bool,
     /// Height of the monitor in the units of the panel.
@@ -89,6 +91,7 @@ impl Panel {
             motions: Motions::default(),
             hover: None,
             pressed: None,
+            small: None,
             has_key,
             room: 1080.0,
         }
@@ -96,6 +99,11 @@ impl Panel {
 
     /// Builds the open screen from what is known now.
     pub fn build(&mut self, engine: &Engine, now: Instant) {
+        let small = engine.is_small();
+        let turned = self.small.replace(small).is_some_and(|before| before != small);
+        if turned && self.screen == Screen::Main {
+            self.leave(0.0, &engine.settings, now);
+        }
         let knob = |which, on| {
             let rest = f32::from(u8::from(on));
             self.motions.value(Key::Knob(which), rest, now)
@@ -236,11 +244,6 @@ impl Panel {
         }
     }
 
-    /// Between the whole panel and the bar.
-    pub fn fold(&mut self, settings: &Settings, now: Instant) {
-        self.leave(0.0, settings, now);
-    }
-
     pub fn choose_tab(&mut self, tab: Tab) {
         self.motions.stop(Key::Scroll);
         (self.tab, self.scroll) = (Some(tab), 0.0);
@@ -304,7 +307,7 @@ impl Panel {
         let mut way = 0.0;
         if let Some(old) = leaving {
             way = old.way;
-            let alpha = (1.0 - 1.8 * part).max(0.0);
+            let alpha = (1.0 - 1.4 * part).max(0.0);
             let shift = -way * GLIDE * part;
             put(
                 &mut sheets,

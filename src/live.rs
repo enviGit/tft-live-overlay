@@ -5,15 +5,17 @@ use std::{
     fs::OpenOptions,
     io::Write,
     path::PathBuf,
+    sync::LazyLock,
     time::{Duration, Instant, SystemTime},
 };
 
 use serde_json::{Value, json};
 use windows::Win32::{
-    Foundation::{FILETIME, HWND, RECT},
+    Foundation::{HWND, RECT},
     System::{
         ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-        Threading::{GetCurrentProcess, GetProcessTimes},
+        Threading::{GetCurrentProcess, GetCurrentThread},
+        WindowsProgramming::{QueryProcessCycleTime, QueryThreadCycleTime},
     },
 };
 
@@ -160,24 +162,41 @@ const FAST_HANDS: usize = 3;
 /// How long to say that something was copied.
 const COPIED_SHOWS: Duration = Duration::from_secs(12);
 
-/// Processor time and wall time spent since the start.
+/// Processor time and wall time spent since the start. The time is counted in
+/// cycles: the usual clock of Windows misses work that is shorter than 16 ms,
+/// and everything here is.
 #[derive(Clone, Copy)]
 struct Usage {
-    cpu: Duration,
+    cycles: u64,
     at: Instant,
 }
 
+/// Cycles in a second, measured once for a few milliseconds.
+static CYCLES: LazyLock<f64> = LazyLock::new(|| {
+    let cycles = || {
+        let mut cycles = 0;
+        // SAFETY: the pseudo handle of this thread needs no closing.
+        let _ = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) };
+        cycles
+    };
+    let rate = |_| {
+        let (start, before) = (Instant::now(), cycles());
+        while start.elapsed() < Duration::from_millis(2) {
+            std::hint::spin_loop();
+        }
+        (cycles() - before) as f64 / start.elapsed().as_secs_f64()
+    };
+    // Anything else that ran in between makes it lower.
+    (0..4).map(rate).fold(1.0, f64::max)
+});
+
 impl Usage {
     fn now() -> Self {
-        let mut times = [FILETIME::default(); 4];
-        let [created, ended, kernel, user] = &mut times;
+        let mut cycles = 0;
         // SAFETY: the pseudo handle of this process needs no closing.
-        let _ = unsafe { GetProcessTimes(GetCurrentProcess(), created, ended, kernel, user) };
-        let of = |time: &FILETIME| {
-            (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
-        };
+        let _ = unsafe { QueryProcessCycleTime(GetCurrentProcess(), &mut cycles) };
         Self {
-            cpu: Duration::from_nanos((of(&times[2]) + of(&times[3])) * 100),
+            cycles,
             at: Instant::now(),
         }
     }
@@ -185,7 +204,8 @@ impl Usage {
     /// Percent of one core since `earlier`.
     fn percent_since(&self, earlier: &Self) -> f64 {
         let wall = self.at.duration_since(earlier.at).as_secs_f64();
-        100.0 * (self.cpu.saturating_sub(earlier.cpu)).as_secs_f64() / wall.max(0.001)
+        let busy = self.cycles.saturating_sub(earlier.cycles) as f64 / *CYCLES;
+        100.0 * busy / wall.max(0.001)
     }
 }
 
@@ -208,6 +228,8 @@ pub struct Engine {
     pub augments: Augments,
     /// The player put everything away with a key.
     pub hidden: bool,
+    /// The panel stays open although it covers an augment.
+    unfolded: bool,
     bench: Bench,
     fate: Fate,
     pub history: Vec<Past>,
@@ -264,6 +286,7 @@ impl Engine {
             marks: Marks::default(),
             augments,
             hidden: false,
+            unfolded: false,
             bench: Bench::default(),
             fate,
             history: Vec::new(),
@@ -314,6 +337,19 @@ impl Engine {
     /// Place of the chosen comp in the guide.
     pub fn chosen(&self) -> Option<usize> {
         self.chosen
+    }
+
+    /// Whether only the narrow bar is on show. A choice of augments needs the
+    /// room, so the panel makes way by itself.
+    pub fn is_small(&self) -> bool {
+        self.settings.small || (self.live.offer.is_some() && !self.unfolded)
+    }
+
+    /// Between the whole panel and the bar.
+    pub fn fold(&mut self) {
+        let small = self.is_small();
+        self.unfolded = small;
+        self.change(|settings| settings.small = !small);
     }
 
     pub fn has(&self, champion: usize) -> bool {
@@ -584,6 +620,9 @@ impl Engine {
             None => self.live.playing = false,
         }
         let sold = self.see_sale(now);
+        if self.live.offer.is_none() {
+            self.unfolded = false;
+        }
         // It ends by itself.
         let copied = self.copied.is_some();
         if !self.was_copied() {
@@ -1001,7 +1040,7 @@ impl Engine {
             .map(|eyes| eyes.spent)
             .unwrap_or_default();
         text += &format!(
-            "RAM: {} MB\nPictures of the screen: {}, {} ms\nTexts read: {}, {} ms\nDigits: {} ms, bench: {} ms\nDrawn on the game: {} times, {} ms\nLast problem: {}\n\n",
+            "RAM: {} MB\nPictures of the screen: {}, {} ms, mostly waiting\nTexts read: {}, {} ms\nDigits: {} ms, bench: {} ms\nDrawn on the game: {} times, {} ms\nLast problem: {}\n\n",
             memory(),
             spent.pictures,
             spent.taking.as_millis(),

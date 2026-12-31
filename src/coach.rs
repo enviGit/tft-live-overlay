@@ -820,9 +820,10 @@ mod tests {
             .iter()
             .find(|spot| spot.champion == carry)
             .unwrap();
-        let time = Instant::now();
+        let mut time = Instant::now();
         let mut bench = Held::new();
         for item in &kit.items {
+            time += 2 * MOVED;
             for part in &game.names.recipes[plain(item, &game.names)] {
                 let before = bench.clone();
                 *bench.entry(part.clone()).or_default() += 1;

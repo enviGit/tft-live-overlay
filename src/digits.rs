@@ -29,8 +29,9 @@ struct Template {
 static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
     let text = include_str!("../data/digits.txt");
     let lines: Vec<&str> = text.lines().collect();
-    let digits = lines.chunks_exact(ROWS + 1);
+    let digits = lines.as_chunks::<{ ROWS + 1 }>().0;
     digits
+        .iter()
         .map(|digit| {
             let ratio = digit[0].split(' ').nth(1).and_then(|r| r.parse().ok());
             let mut cells = [0.0; COLUMNS * ROWS];
@@ -497,7 +498,7 @@ mod tests {
             .filter(|sample| sample.label.starts_with('g'));
         let small = gold.filter(|sample| sample.image.width <= 100);
         let middles: Vec<f32> = small
-            .filter_map(|sample| Some(gold_middle(sample)))
+            .map(gold_middle)
             .collect();
         let (low, high) = middles
             .iter()

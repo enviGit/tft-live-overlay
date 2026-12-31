@@ -383,21 +383,14 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
         // Out of the way at the lower edge: who belongs here, how many stars
         // it needs and which items.
         let size = 19.0 * scale;
-        let y = y + 26.0 * scale;
+        let y = y + 24.0 * scale;
         let portrait = unit.state == State::Held;
         if portrait {
             canvas.polygon(&hex, color, 0.7, Some(1.6 * scale));
         }
-        let (icon_step, star_step) = (size + 2.0 * scale, 9.0 * scale);
+        let (icon_step, star_step) = (size + 2.0 * scale, 10.0 * scale);
         let icon_count = unit.items.len() + usize::from(portrait);
-        let stars = f32::from(unit.stars) * star_step;
-        let mut at = x - (stars + icon_count as f32 * icon_step) / 2.0;
-        for _ in 0..unit.stars {
-            canvas.star([at + star_step / 2.0, y], 5.6 * scale, DARK);
-            canvas.star([at + star_step / 2.0, y], 4.2 * scale, GOLD);
-            at += star_step;
-        }
-        at += icon_step / 2.0;
+        let mut at = x - (icon_count as f32 - 1.0) * icon_step / 2.0;
         if portrait {
             match icon {
                 Some(icon) => canvas.icon([at, y], size, icon, size / 2.0),
@@ -411,6 +404,13 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
                 canvas.icon([at, y], size, icon, 4.5 * scale);
             }
             at += icon_step;
+        }
+        // Under the icons, where the hex gets narrow.
+        let y = if icon_count > 0 { y + 13.0 * scale } else { y };
+        for star in 0..unit.stars {
+            let x = x + (f32::from(star) - f32::from(unit.stars - 1) / 2.0) * star_step;
+            canvas.star([x, y], 5.6 * scale, DARK);
+            canvas.star([x, y], 4.2 * scale, GOLD);
         }
         return canvas;
     }

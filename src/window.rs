@@ -137,8 +137,8 @@ impl App {
     fn paint(&mut self, window: HWND, now: Instant) -> bool {
         let (scale, monitor) = (self.scale(), monitor(self.place));
         self.panel.room = (monitor.bottom - monitor.top) as f32 / scale;
-        let turning = self.panel.moving(now);
         self.panel.build(&self.engine, now);
+        let turning = self.panel.moving(now);
         let frame = self.panel.frame(&self.engine.settings, now);
         let size = frame.size.map(|side| (side * scale).ceil() as i32);
         self.shown = fit(self.place, size, &monitor);
@@ -190,10 +190,7 @@ impl App {
         match action {
             Action::Open(screen) => panel.open(screen, &engine.settings, now),
             Action::Back => panel.back(&engine.settings, now),
-            Action::Fold => {
-                panel.fold(&engine.settings, now);
-                engine.change(|settings| settings.small ^= true);
-            }
+            Action::Fold => engine.fold(),
             Action::EveryRival => engine.change(|settings| settings.every_rival ^= true),
             Action::Toggle(which) => {
                 engine.change(|settings| *settings.switch(which) ^= true);
@@ -426,6 +423,10 @@ fn tray(window: HWND, show: bool) {
 
 /// Looks at the game once.
 fn tick(window: HWND) {
+    // A look waits for Windows several times, and a movement would stutter.
+    if with_app(|app| app.moving || app.grip.is_some()) == Some(true) {
+        return;
+    }
     let mut place = RECT::default();
     // SAFETY: `place` outlives the call.
     let _ = unsafe { GetWindowRect(window, &mut place) };
@@ -683,8 +684,8 @@ fn open_menu(window: HWND) {
             }
             with_app(|app| {
                 let now = Instant::now();
-                if app.engine.settings.small {
-                    app.engine.change(|settings| settings.small = false);
+                if app.engine.is_small() {
+                    app.engine.fold();
                 }
                 if app.panel.screen != Screen::Settings {
                     app.panel.open(Screen::Settings, &app.engine.settings, now);

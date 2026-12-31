@@ -121,11 +121,8 @@ impl Hand {
             return Vec::new();
         };
         found.retain(|(order, ..)| *order == first);
-        // A wrong tip is worse than a missing one, so all that fit are gone.
-        // Of the plan only when there is no doubt.
-        if first >= 2 && found.len() > 1 {
-            return Vec::new();
-        }
+        // A wrong tip is worse than a missing one, so all that fit are gone. The
+        // next fight tells who is still there.
         for (_, at, copies) in &found {
             let held = self.copies.entry(*at).or_default();
             *held = held.saturating_sub(*copies);
