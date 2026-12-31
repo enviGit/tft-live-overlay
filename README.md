@@ -66,6 +66,8 @@ Needs 64-bit Windows 10 or 11; reading behind the panel needs version 2004 or ne
 
 **F8** hides and shows everything.
 
+Do you sell with a key other than E? Choose it in the settings, so that the program notices sales at once. It looks at this one key only, during a match.
+
 ## Status
 
 An early version. It was checked on recorded games and on a simulated match; tests in real matches are only starting. If something is wrong, open an issue with a screenshot. "Visible in screenshots" in the settings makes the panel show up on it.

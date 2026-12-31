@@ -66,6 +66,8 @@ Braucht 64-Bit-Windows 10 oder 11, zum Lesen hinter dem Fenster mindestens Versi
 
 **F8** versteckt und zeigt alles.
 
+Verkaufst du mit einer anderen Taste als E? Wähle sie in den Einstellungen, dann bemerkt das Programm Verkäufe sofort. Es achtet nur auf diese eine Taste, während eines Matches.
+
 ## Stand
 
 Eine frühe Version. Geprüft an aufgezeichneten Spielen und einem simulierten Match, Tests in echten Matches haben gerade erst begonnen. Stimmt etwas nicht, öffne ein Issue mit einem Screenshot. Mit „In Screenshots sichtbar“ in den Einstellungen ist das Fenster darauf zu sehen.

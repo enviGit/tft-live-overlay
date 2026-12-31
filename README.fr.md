@@ -66,6 +66,8 @@ Nécessite Windows 10 ou 11 en 64 bits ; pour lire derrière le panneau, la vers
 
 **F8** cache et montre tout.
 
+Vous vendez avec une autre touche que E ? Choisissez-la dans les réglages et le programme verra les ventes aussitôt. Il ne regarde que cette touche, pendant la partie.
+
 ## État
 
 C'est une version précoce. Elle a été vérifiée sur des parties enregistrées et une partie simulée ; les essais en partie réelle commencent à peine. Si quelque chose ne va pas, ouvrez une issue avec une capture d'écran. L'option « Visible sur les captures d'écran » des réglages y fait apparaître le panneau.

@@ -1173,6 +1173,8 @@
   "checked {count} min ago": "sprawdzone {count} min temu",
   "checked {count} h ago": "sprawdzone {count} godz. temu",
   "Level {level} comes by itself": "Poziom {level} wpadnie sam",
-  "The next round brings the last XP": "Brakujące XP da następna runda"
+  "The next round brings the last XP": "Brakujące XP da następna runda",
+  "Key that sells": "Klawisz sprzedaży",
+  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Wybierz klawisz, którym sprzedajesz postać w grze. Program od razu wie wtedy, że kogoś już nie ma. Sprawdza tylko ten jeden klawisz i tylko w trakcie meczu."
  }
 }

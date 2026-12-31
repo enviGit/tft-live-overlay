@@ -32,6 +32,17 @@ pub struct Hand {
     last: Offer,
 }
 
+/// What speaks for a sale when gold comes in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Proof {
+    /// The champion was dragged to the shop, which showed this price.
+    Price(u32),
+    /// The key that sells was pressed.
+    Key,
+    /// Nothing else brings gold at this time.
+    Calm,
+}
+
 /// A shop, from its first look to the next new one.
 #[derive(Default)]
 struct Offer {
@@ -152,17 +163,19 @@ impl Hand {
             .map(|(champion, copies)| (*champion, *copies))
     }
 
-    /// Gold came in between two fights, most likely for a champion. `price` is
-    /// known when the player was seen dragging one to the shop. Returns who is
-    /// gone now.
+    /// Gold came in, most likely for a champion. Returns who is gone now.
     pub fn see_sale(
         &mut self,
         gold: u32,
-        price: Option<u32>,
+        proof: Proof,
         units: &[Unit],
         comp: Option<&Comp>,
         names: &Names,
     ) -> Vec<usize> {
+        let price = match proof {
+            Proof::Price(price) => Some(price),
+            Proof::Key | Proof::Calm => None,
+        };
         let sum = price.filter(|price| *price <= gold).unwrap_or(gold);
         // Everyone who is worth this much, with the copies that would go.
         let mut found: Vec<(u8, usize, u32)> = Vec::new();
@@ -174,9 +187,9 @@ impl Hand {
             // What is ready for the plan stays: rather somebody was sold who was
             // never seen.
             let keep = wanted.filter(|wanted| held >= wanted).unwrap_or(0);
-            // Without the price it can be gold from anywhere, and champions of
-            // the plan are not what a player sells.
-            if planned && price.is_none() {
+            // Without a sign of the player it can be gold from anywhere, and
+            // champions of the plan are not what a player sells.
+            if planned && proof == Proof::Calm {
                 continue;
             }
             let fielded = units.iter().any(|unit| unit.id == champion.id);
@@ -197,7 +210,7 @@ impl Hand {
         let Some(first) = found.iter().map(|(order, ..)| *order).min() else {
             return match price {
                 Some(_) => Vec::new(),
-                None => self.see_sales(gold, comp, names),
+                None => self.see_sales(gold, proof, comp, names),
             };
         };
         found.retain(|(order, ..)| *order == first);
@@ -212,16 +225,28 @@ impl Hand {
 
     /// Two different champions that were sold between two looks. Only when no
     /// other two are worth as much.
-    fn see_sales(&mut self, gold: u32, comp: Option<&Comp>, names: &Names) -> Vec<usize> {
-        let planned = |at: usize| {
-            let mut spots = comp.into_iter().flat_map(|comp| &comp.board);
-            spots.any(|spot| spot.champion == at)
+    fn see_sales(
+        &mut self,
+        gold: u32,
+        proof: Proof,
+        comp: Option<&Comp>,
+        names: &Names,
+    ) -> Vec<usize> {
+        let wanted = |at: usize| {
+            let spots = comp.into_iter().flat_map(|comp| &comp.board);
+            spots.filter(|spot| spot.champion == at).map(enough).max()
         };
         let mut single = Vec::new();
-        for (at, held) in self.copies.iter().filter(|(at, _)| !planned(**at)) {
+        for (at, held) in &self.copies {
+            let wanted = wanted(*at);
+            if wanted.is_some() && proof == Proof::Calm {
+                continue;
+            }
+            // What is ready for the plan stays here as well.
+            let keep = wanted.filter(|wanted| held >= wanted).unwrap_or(0);
             for stars in 1..=3_u8 {
                 let size = copies_for(stars);
-                if held / size % 3 > 0 {
+                if held / size % 3 > 0 && held - size >= keep {
                     single.push((*at, size, worth(names.champions[*at].cost, stars)));
                 }
             }
@@ -871,12 +896,12 @@ mod tests {
         let price = worth(game.names.champions[ahri].cost, 2);
         let (comp, names) = (game.comp.as_ref(), &game.names);
         let hand = &mut game.hand;
-        hand.see_sale(price, Some(price), &game.units, comp, names);
+        hand.see_sale(price, Proof::Price(price), &game.units, comp, names);
         assert_eq!(hand.copies(ahri), 3);
         // A copy too many is sold without harm.
         hand.copies.insert(ahri, 4);
         let cost = u32::from(names.champions[ahri].cost);
-        hand.see_sale(cost, Some(cost), &game.units, comp, names);
+        hand.see_sale(cost, Proof::Price(cost), &game.units, comp, names);
         assert_eq!(hand.copies(ahri), 3);
         assert_eq!(game.buys(), [(1, Why::Copy)]);
     }
@@ -1035,29 +1060,34 @@ mod tests {
         game.plan(&[("Ahri", None)]);
         game.hold("Elise", 2);
         game.hold("Ahri", 1);
-        let sell = |game: &mut Game, gold, price| {
+        let sell = |game: &mut Game, gold, proof| {
             let (names, comp) = (&game.names, game.comp.as_ref());
-            game.hand.see_sale(gold, price, &game.units, comp, names)
+            game.hand.see_sale(gold, proof, &game.units, comp, names)
         };
         // Both between two looks.
         let gold = 2 * u32::from(cost(&game, "Elise"));
-        assert_eq!(sell(&mut game, gold, None), [elise]);
+        assert_eq!(sell(&mut game, gold, Proof::Calm), [elise]);
         assert_eq!(game.hand.copies(elise), 0);
         // Gold alone does not take a champion of the plan away.
         let gold = u32::from(cost(&game, "Ahri"));
-        assert!(sell(&mut game, gold, None).is_empty());
-        assert_eq!(sell(&mut game, gold + 2, Some(gold)), [ahri]);
+        assert!(sell(&mut game, gold, Proof::Calm).is_empty());
+        assert_eq!(sell(&mut game, gold + 2, Proof::Price(gold)), [ahri]);
+        assert_eq!(game.hand.copies(ahri), 0);
+        // The key that sells does.
+        game.hold("Ahri", 1);
+        assert_eq!(sell(&mut game, gold, Proof::Key), [ahri]);
         assert_eq!(game.hand.copies(ahri), 0);
         // Two stars and a copy: the price tells which of them is gone.
         game.hold("Elise", 4);
-        assert_eq!(sell(&mut game, 3, Some(3)), [elise]);
+        assert_eq!(sell(&mut game, 3, Proof::Price(3)), [elise]);
         assert_eq!(game.hand.copies(elise), 1);
-        assert!(sell(&mut game, 77, None).is_empty());
+        assert!(sell(&mut game, 77, Proof::Calm).is_empty());
+        assert!(sell(&mut game, 77, Proof::Key).is_empty());
         // Two different ones between two looks, a 3-cost and a 4-cost.
         let (viego, garen) = (game.at("Viego"), game.at("Garen"));
         game.hold("Viego", 1);
         game.hold("Garen", 1);
-        let mut gone = sell(&mut game, 7, None);
+        let mut gone = sell(&mut game, 7, Proof::Calm);
         gone.sort_unstable();
         let mut both = [viego, garen];
         both.sort_unstable();

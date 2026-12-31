@@ -270,6 +270,10 @@ impl App {
                 engine.change(|settings| settings.language = LANGUAGES[at].code);
                 panel.back(&engine.settings, now);
             }
+            Action::SellKey(key) => {
+                engine.change(|settings| settings.sell_key = key);
+                panel.back(&engine.settings, now);
+            }
             Action::Tab(tab) => panel.choose_tab(tab),
             Action::Sheet(sheet) => panel.choose_sheet(sheet),
             Action::Comp(at) => {

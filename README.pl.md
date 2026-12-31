@@ -66,6 +66,8 @@ Wymaga 64-bitowego Windows 10 lub 11, a czytanie pod okienkiem wersji 2004 lub n
 
 **F8** chowa i pokazuje wszystko.
 
+Sprzedajesz innym klawiszem niż E? Wybierz go w ustawieniach, a program od razu zauważy sprzedaż. Sprawdza tylko ten jeden klawisz, w trakcie meczu.
+
 ## Stan prac
 
 To wczesna wersja. Sprawdzona na nagraniach i udawanym meczu, testy w prawdziwych meczach dopiero się zaczynają. Jeśli coś się nie zgadza, załóż zgłoszenie ze zrzutem ekranu. Okienko będzie na nim widać po włączeniu w ustawieniach „Widoczne na zrzutach”.

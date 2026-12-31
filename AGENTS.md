@@ -6,6 +6,7 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 
 - Written from scratch. No code, graphics, name or API of other companions, and no patched clients.
 - No game memory access, no injection, no network interception, no input sent to the game.
+- The program asks Windows about one key only: the one that sells in the game, during a match, with the game in front. No keyboard hooks, no other keys. F8 is a registered hotkey.
 - Game files are opened read-only and shared, so the client can rename and delete them.
 - `TFT.log` also holds sign-in data and chat. Parse known lines only. Never store, print or send a raw line, a Riot ID, a PUUID or a game ID.
 - Live data and advice are separate modules. Showing data must work with advice switched off.

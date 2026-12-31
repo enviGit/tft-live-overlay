@@ -1231,6 +1231,8 @@
   "checked {count} min ago": "verificado há {count} min",
   "checked {count} h ago": "verificado há {count} h",
   "Level {level} comes by itself": "O nível {level} vem sozinho",
-  "The next round brings the last XP": "A próxima rodada dá a XP que falta"
+  "The next round brings the last XP": "A próxima rodada dá a XP que falta",
+  "Key that sells": "Tecla para vender",
+  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Escolha a tecla que vende um campeão no jogo. Assim o programa sabe na hora que alguém saiu. Ele só olha para esta tecla e só durante uma partida."
  }
 }

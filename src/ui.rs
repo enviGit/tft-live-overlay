@@ -67,6 +67,8 @@ pub enum Screen {
     /// What is special in this match.
     Encounters,
     Languages,
+    /// The key that sells.
+    Keys,
 }
 
 /// Lists of comps to choose from.
@@ -88,6 +90,8 @@ pub enum Action {
     Size(usize),
     /// A place in `LANGUAGES`.
     Language(usize),
+    /// The key that sells in the game.
+    SellKey(u8),
     Tab(Tab),
     /// One of the sheets to look something up.
     Sheet(usize),

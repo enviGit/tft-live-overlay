@@ -10,10 +10,13 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::{
+    Foundation::{HWND, RECT},
+    UI::Input::KeyboardAndMouse::GetAsyncKeyState,
+};
 
 use crate::{
-    advice::{Buy, Facts, Hand, LATE, Unlock, Why},
+    advice::{Buy, Facts, Hand, LATE, Proof, Unlock, Why},
     augments::{Augments, Cards},
     bench::Bench,
     board::{Move, Swap},
@@ -129,9 +132,19 @@ struct Till {
     /// What the shop offered for the champion that was dragged over it.
     price: Option<(u32, Instant)>,
     /// Gold from an unknown source, the oldest first.
-    income: Vec<(u32, Instant)>,
-    /// Start of the round, which brings gold by itself.
+    income: Vec<Income>,
+    /// Start of the round, which brings gold by itself, and whether it did.
     planning: Option<Instant>,
+    paid: bool,
+    /// The key that sells was pressed.
+    key: Option<Instant>,
+}
+
+struct Income {
+    gold: u32,
+    at: Instant,
+    /// Right after the key that sells.
+    by_key: bool,
 }
 
 impl Till {
@@ -139,26 +152,49 @@ impl Till {
     const PRICE_LASTS: Duration = Duration::from_secs(4);
     /// Gold of the round itself comes in this time.
     const ROUND_PAYS: Duration = Duration::from_secs(6);
+    /// From the second stage on it is at least this much.
+    const LEAST_PAY: u32 = 5;
+    /// The gold shows up this long after the key was pressed.
+    const KEY_LASTS: Duration = Duration::from_secs(2);
+
+    /// A new round begins.
+    fn begin(&mut self, now: Instant) {
+        (self.planning, self.paid) = (Some(now), false);
+    }
 
     /// Remembers gold that came in.
     fn earn(&mut self, gold: u32, now: Instant) {
-        self.income.push((gold, now));
+        let start = self.planning.filter(|start| *start <= now);
+        let is_new = start.is_some_and(|start| now.duration_since(start) < Self::ROUND_PAYS);
+        if is_new && !self.paid && gold >= Self::LEAST_PAY {
+            self.paid = true;
+            return;
+        }
+        let key = self.key;
+        self.income.push(Income {
+            gold,
+            at: now,
+            by_key: key.is_some_and(|key| now.duration_since(key) < Self::KEY_LASTS),
+        });
     }
 
-    /// Gold that is worth a look, with the price when it is known. Without one
-    /// it has to be clear first that no round has just begun.
-    fn sold(&mut self, now: Instant) -> Option<(u32, Option<u32>)> {
+    /// Gold that is worth a look, and what speaks for a sale. Without a sign of
+    /// the player it has to be clear first that no round has just begun.
+    fn sold(&mut self, now: Instant) -> Option<(u32, Proof)> {
         if let Some((price, seen)) = self.price {
-            let fits = |(gold, at): &(u32, Instant)| {
-                price <= *gold && at.duration_since(seen) < Self::PRICE_LASTS
+            let fits = |one: &Income| {
+                price <= one.gold && one.at.duration_since(seen) < Self::PRICE_LASTS
             };
             if let Some(at) = self.income.iter().position(fits) {
                 self.price = None;
-                return Some((self.income.remove(at).0, Some(price)));
+                return Some((self.income.remove(at).gold, Proof::Price(price)));
             }
         }
+        if let Some(at) = self.income.iter().position(|one| one.by_key) {
+            return Some((self.income.remove(at).gold, Proof::Key));
+        }
         // Several champions may be sold in a row.
-        while let Some(&(gold, at)) = self.income.first() {
+        while let Some(&Income { gold, at, .. }) = self.income.first() {
             if now.duration_since(at) < Self::ROUND_PAYS / 2 {
                 break;
             }
@@ -167,7 +203,7 @@ impl Till {
                 .planning
                 .is_some_and(|start| start < at && at.duration_since(start) >= Self::ROUND_PAYS);
             if calm {
-                return Some((gold, None));
+                return Some((gold, Proof::Calm));
             }
         }
         None
@@ -610,7 +646,7 @@ impl Engine {
             view.plan_b = self
                 .chosen
                 .and_then(|chosen| facts.plan_b(chosen, &view.fits));
-            let hand = self.fate.hand(&live.shop, &self.hand, &self.names);
+            let hand = self.fate.hand(&live.shop, units, &self.hand, &self.names);
             view.hand = hand.cloned();
         }
         if let Some(cards) = live.offer.as_ref().filter(|_| self.settings.advice) {
@@ -755,6 +791,7 @@ impl Engine {
         let game = screen::game_window();
         self.live.open = game.is_some();
         self.live.in_front = game.is_some_and(screen::in_front);
+        self.see_key(now);
         match game {
             Some(game) => self.look(game, own_window, now),
             None => self.live.playing = false,
@@ -785,6 +822,18 @@ impl Engine {
         changed
     }
 
+    /// Whether the key that sells was pressed since the last look. No other key
+    /// is ever asked for, and this one only while the game is in front.
+    fn see_key(&mut self, now: Instant) {
+        if self.live.playing && self.live.in_front {
+            // SAFETY: a plain call.
+            let state = unsafe { GetAsyncKeyState(self.settings.sell_key.into()) };
+            if state != 0 {
+                self.till.key = Some(now);
+            }
+        }
+    }
+
     /// Whether the player may be waiting for the grades of augments.
     pub fn is_offer_near(&self) -> bool {
         let live = &self.live;
@@ -802,6 +851,7 @@ impl Engine {
     /// Looks at the shop only. A player who rolls buys a card and takes it out
     /// of sight within half a second.
     pub fn quick_look(&mut self, own_window: Option<&RECT>) -> bool {
+        self.see_key(Instant::now());
         let (Some(game), Some(eyes)) = (screen::game_window(), &mut self.eyes) else {
             return false;
         };
@@ -856,7 +906,7 @@ impl Engine {
             return;
         }
         if self.live.phase != current.phase && current.phase == Some(Phase::Planning) {
-            self.till.planning = Some(now);
+            self.till.begin(now);
         }
         self.live.phase = current.phase;
         self.live.queue = current.queue.or(self.live.queue);
@@ -1017,12 +1067,12 @@ impl Engine {
 
     /// Takes sold champions out of the hand. Tells whether there were any.
     fn see_sale(&mut self, now: Instant) -> bool {
-        let Some((gold, price)) = self.till.sold(now) else {
+        let Some((gold, proof)) = self.till.sold(now) else {
             return false;
         };
         let units = self.live.own.as_ref().map_or(&[][..], |own| &own.units[..]);
         let comp = self.chosen.and_then(|at| self.guide.comps.get(at));
-        let gone = self.hand.see_sale(gold, price, units, comp, &self.names);
+        let gone = self.hand.see_sale(gold, proof, units, comp, &self.names);
         !gone.is_empty()
     }
 
@@ -1192,7 +1242,7 @@ mod tests {
         // round begins.
         till.earn(2, at(20));
         assert_eq!(till.sold(at(20)), None);
-        assert_eq!(till.sold(at(23)), Some((2, None)));
+        assert_eq!(till.sold(at(23)), Some((2, Proof::Calm)));
         assert_eq!(till.sold(at(24)), None);
         till.earn(6, at(30));
         till.planning = Some(at(31));
@@ -1200,15 +1250,33 @@ mod tests {
         // With the price on the screen there is nothing to wait for.
         till.price = Some((3, at(41)));
         till.earn(3, at(42));
-        assert_eq!(till.sold(at(42)), Some((3, Some(3))));
+        assert_eq!(till.sold(at(42)), Some((3, Proof::Price(3))));
         assert_eq!(till.sold(at(50)), None);
         // Two in a row are two sales.
         till.earn(3, at(51));
         till.earn(4, at(52));
         assert_eq!(till.sold(at(53)), None);
-        assert_eq!(till.sold(at(54)), Some((3, None)));
+        assert_eq!(till.sold(at(54)), Some((3, Proof::Calm)));
         assert_eq!(till.sold(at(54)), None);
-        assert_eq!(till.sold(at(55)), Some((4, None)));
+        assert_eq!(till.sold(at(55)), Some((4, Proof::Calm)));
+    }
+
+    /// The key tells about a sale at once, also right after the round has paid.
+    #[test]
+    fn a_key_that_sells_leaves_no_doubt() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut till = Till::default();
+        till.begin(start);
+        till.key = Some(at(1));
+        till.earn(9, at(1));
+        assert_eq!(till.sold(at(1)), None);
+        till.earn(3, at(2));
+        assert_eq!(till.sold(at(2)), Some((3, Proof::Key)));
+        // Long after the key it is any other gold.
+        till.earn(3, at(4));
+        assert_eq!(till.sold(at(4)), None);
+        assert_eq!(till.sold(at(30)), None);
     }
 
     #[test]

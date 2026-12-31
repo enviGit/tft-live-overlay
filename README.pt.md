@@ -66,6 +66,8 @@ Precisa do Windows 10 ou 11 de 64 bits; para ler atrás do painel, versão 2004 
 
 **F8** esconde e mostra tudo.
 
+Você vende com outra tecla que não seja E? Escolha-a nas configurações e o programa percebe as vendas na hora. Ele só olha para essa tecla, durante a partida.
+
 ## Situação
 
 É uma versão inicial. Foi testada em partidas gravadas e em uma partida simulada; os testes em partidas reais estão só começando. Se algo estiver errado, abra uma issue com uma captura de tela. Com “Visível em capturas de tela” nas configurações, o painel aparece nela.

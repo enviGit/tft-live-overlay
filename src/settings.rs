@@ -32,6 +32,9 @@ pub enum Switch {
     Updates,
 }
 
+/// Keys that may sell in the game. Windows knows them by the same numbers.
+pub const KEYS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
 /// Sizes of the panel.
 pub const SCALES: [f32; 3] = [0.88, 1.0, 1.16];
 
@@ -70,6 +73,8 @@ pub struct Settings {
     pub small: bool,
     /// Every rival with the chance to win, not only the average.
     pub every_rival: bool,
+    /// The key that sells a champion in the game, one of `KEYS`.
+    pub sell_key: u8,
     /// Where the window was dragged to.
     pub place: Option<[i32; 2]>,
 }
@@ -95,6 +100,7 @@ impl Default for Settings {
             size: 1,
             small: false,
             every_rival: false,
+            sell_key: b'E',
             place: None,
         }
     }
@@ -171,6 +177,11 @@ impl Settings {
                 .map_or(default.size, |size| size as usize),
             small: switch("small", default.small),
             every_rival: switch("every_rival", default.every_rival),
+            sell_key: data["sell_key"]
+                .as_str()
+                .and_then(|key| key.bytes().next())
+                .filter(|key| KEYS.as_bytes().contains(key))
+                .unwrap_or(default.sell_key),
             place: corner(0).zip(corner(1)).map(<[i32; 2]>::from),
         }
     }
@@ -193,6 +204,7 @@ impl Settings {
             "size": self.size,
             "small": self.small,
             "every_rival": self.every_rival,
+            "sell_key": char::from(self.sell_key).to_string(),
             "place": self.place,
         })
     }
@@ -221,6 +233,7 @@ mod tests {
             size: 2,
             small: true,
             place: Some([-1200, 40]),
+            sell_key: b'S',
             ..Settings::default()
         };
         let default = Settings::default();
@@ -235,6 +248,8 @@ mod tests {
         assert_eq!((default.language, polish.language), ("en", "pl"));
         let odd = Settings::parse(&json!({ "size": 9 }), &default);
         assert_eq!(odd.scale(), SCALES[2]);
+        let odd = Settings::parse(&json!({ "sell_key": "\u{e9}" }), &default);
+        assert_eq!(odd.sell_key, b'E');
         let mut settings = default;
         *settings.switch(Switch::Animations) ^= true;
         assert!(!settings.animations);

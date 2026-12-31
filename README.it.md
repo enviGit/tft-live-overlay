@@ -66,6 +66,8 @@ Richiede Windows 10 o 11 a 64 bit; per leggere dietro il pannello serve la versi
 
 **F8** nasconde e mostra tutto.
 
+Vendi con un tasto diverso da E? Sceglilo nelle impostazioni e il programma noterà subito le vendite. Guarda solo questo tasto, durante la partita.
+
 ## Stato
 
 È una versione iniziale. È stata provata su partite registrate e su una partita simulata; le prove in partite vere sono appena cominciate. Se qualcosa non va, apri una issue con uno screenshot. Con «Visibile negli screenshot» nelle impostazioni si vedrà anche il pannello.

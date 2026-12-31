@@ -66,6 +66,8 @@ Necesita Windows 10 u 11 de 64 bits; para leer detrás del panel, la versión 20
 
 **F8** oculta y muestra todo.
 
+¿Vendes con otra tecla que no sea la E? Elígela en los ajustes y el programa verá las ventas al instante. Solo mira esa tecla, durante la partida.
+
 ## Estado
 
 Es una versión temprana. Se ha probado con partidas grabadas y con una partida simulada; las pruebas en partidas reales acaban de empezar. Si algo falla, abre un issue con una captura. Con «Visible en capturas» en los ajustes, el panel saldrá en ella.

@@ -1227,6 +1227,8 @@
   "checked {count} min ago": "vor {count} Min. geprüft",
   "checked {count} h ago": "vor {count} Std. geprüft",
   "Level {level} comes by itself": "Stufe {level} kommt von selbst",
-  "The next round brings the last XP": "Die nächste Runde bringt die letzten XP"
+  "The next round brings the last XP": "Die nächste Runde bringt die letzten XP",
+  "Key that sells": "Taste zum Verkaufen",
+  "Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match.": "Wähle die Taste, die im Spiel einen Champion verkauft. Das Programm weiß dann sofort, dass jemand weg ist. Es achtet nur auf diese Taste und nur während eines Matches."
  }
 }

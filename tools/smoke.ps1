@@ -567,6 +567,13 @@ try {
     Set-Rerolls "2"; Expect "no free rerolls" { param($s) $s.free -eq 0 }
     Set-Gold "48"; Expect "gold 48 again" { param($s) $s.gold -eq 48 }
 
+    # The key that sells, chosen in the settings.
+    Push "Open(Settings)"; Push "Open(Keys)"; Save-Panel "keys"; Push "SellKey(83)"; Push "Back"
+    $lux = Get-Copies "Lux"; $shop[2].Text = ""; Set-Gold "46"; Expect "somebody to sell" { param($s) $s.copies.Lux -eq $lux + 1 }
+    Wait-Pumping 600
+    [Native]::Press(0x53); Wait-Pumping 150; Set-Gold "48"
+    Expect "sold with the key" { param($s) (Get-Copies "Lux") -eq $lux } 2
+
     # A finished comp gets better on a high level.
     $level.Text = "Lvl. 8"; $xp.Text = "10/68"; Expect "level 8" { param($s) $s.level -eq 8 }
     Expect "the late plan of a comp that is alike" { param($s) $s.late.Count -eq 2 -and $s.late[1][0] -eq "Yorick" }

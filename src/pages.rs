@@ -12,7 +12,7 @@ use crate::{
     names::{Effect, Kind},
     paint::{Align, Font},
     screen::Round,
-    settings::Switch,
+    settings::{KEYS, Switch},
     ui::{
         Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Pill,
         RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color,
@@ -146,6 +146,7 @@ impl Pages<'_> {
             Screen::Unlocks => self.unlocks(head, body),
             Screen::Sheets => self.sheets(head, body),
             Screen::Languages => self.languages(head, body),
+            Screen::Keys => self.keys(head, body),
             Screen::Encounters => self.encounters(head, body),
         }
         body.height += 2.0;
@@ -960,6 +961,10 @@ impl Pages<'_> {
             tr("What to buy, build and roll for, and who is ahead. Riot's rules do not allow this to other programs, so it is off until you switch it on."),
             THIRD,
         );
+        let key = char::from(engine.settings.sell_key).to_string();
+        body.card(&[Row::new(tr("Key that sells"))
+            .trail(Trail::Text(key))
+            .opens(Screen::Keys)]);
         body.heading(tr("Appearance"));
         let language = &LANGUAGES[place(engine.settings.language)];
         let sizes = [tr("Small"), tr("Medium"), tr("Large")];
@@ -1360,6 +1365,21 @@ impl Pages<'_> {
         body.card(&rows.collect::<Vec<_>>());
     }
 
+    fn keys(&self, head: &mut Part, body: &mut Part) {
+        head.bar(tr("Key that sells"));
+        let chosen = self.engine.settings.sell_key;
+        let keys: Vec<_> = KEYS
+            .char_indices()
+            .map(|(at, _)| (&KEYS[at..=at], KEYS.as_bytes()[at]))
+            .map(|(name, key)| (name, key == chosen, Action::SellKey(key)))
+            .collect();
+        body.chips(&keys);
+        body.note(
+            tr("Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match."),
+            THIRD,
+        );
+    }
+
     fn languages(&self, head: &mut Part, body: &mut Part) {
         head.bar(tr("Language"));
         let chosen = place(self.engine.settings.language);
@@ -1677,6 +1697,7 @@ mod tests {
             Screen::Unlocks,
             Screen::Encounters,
             Screen::Languages,
+            Screen::Keys,
         ];
         let sheets = (0..=engine.guide.sheets.len()).map(|at| (Screen::Sheets, at));
         let screens: Vec<_> = screens

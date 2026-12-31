@@ -571,10 +571,18 @@ impl Fate {
         }
     }
 
-    /// Name and reward of the best hand in the shop. It pays only for a player
-    /// who has Twisted Fate.
-    pub fn hand(&self, shop: &Shop, hand: &Hand, names: &Names) -> Option<&(String, String)> {
-        if !hand.has(self.dealer?) {
+    /// Name and reward of the best hand in the shop. It pays only while Twisted
+    /// Fate is on the board, which is known from the last fight.
+    pub fn hand(
+        &self,
+        shop: &Shop,
+        units: &[Unit],
+        hand: &Hand,
+        names: &Names,
+    ) -> Option<&(String, String)> {
+        let dealer = self.dealer?;
+        let mut known = units.iter().filter_map(|unit| names.by_id(&unit.id));
+        if !known.any(|at| at == dealer) || !hand.has(dealer) {
             return None;
         }
         self.hands.get(self.best(shop, names)?)
@@ -1161,9 +1169,17 @@ mod tests {
         assert_eq!(best(&game, ["?"; 5]), None);
 
         let shop = game.cards(["Jhin"; 5]);
-        assert!(fate.hand(&shop, &game.hand, &game.names).is_none());
-        game.field(fate.dealer.unwrap(), 1, &[]);
-        let hand = fate.hand(&shop, &game.hand, &game.names).unwrap();
+        let ask = |game: &Game| {
+            let hand = fate.hand(&shop, &game.units, &game.hand, &game.names);
+            hand.cloned()
+        };
+        assert!(ask(&game).is_none());
+        // On the bench he deals nothing.
+        let dealer = fate.dealer.unwrap();
+        game.hand.copy(dealer);
+        assert!(ask(&game).is_none());
+        game.field(dealer, 1, &[]);
+        let hand = ask(&game).unwrap();
         assert!(!hand.0.is_empty() && !hand.1.is_empty());
     }
 }
