@@ -129,7 +129,9 @@ impl Hand {
 
     /// Everyone with the number of copies, for tests.
     pub fn all(&self) -> impl Iterator<Item = (usize, u32)> {
-        self.copies.iter().map(|(champion, copies)| (*champion, *copies))
+        self.copies
+            .iter()
+            .map(|(champion, copies)| (*champion, *copies))
     }
 
     /// Gold came in between two fights, most likely for a champion. `price` is
@@ -685,7 +687,8 @@ mod tests {
         let ahri = game.at("Ahri");
         // From a real match: something over the shop was read as a card.
         let covered = game.cards(["", "Rell", "", "", ""]);
-        game.hand.see_shop(game.cards(["Jhin", "Ahri", "Zoe", "Graves", "Elise"]));
+        game.hand
+            .see_shop(game.cards(["Jhin", "Ahri", "Zoe", "Graves", "Elise"]));
         game.hand.see_shop(covered);
         let less = game.cards(["Jhin", "", "Zoe", "Graves", "Elise"]);
         game.hand.see_shop(less);
@@ -694,10 +697,14 @@ mod tests {
         game.hand.see_shop(less);
         assert_eq!(game.hand.copies(ahri), 1);
         // It would look like four purchases if the card fits by chance.
-        game.hand.see_shop(game.cards(["Jhin", "Rell", "Zoe", "Graves", "Elise"]));
+        game.hand
+            .see_shop(game.cards(["Jhin", "Rell", "Zoe", "Graves", "Elise"]));
         game.hand.see_shop(covered);
         let names = ["Jhin", "Zoe", "Graves", "Elise"];
-        let sum: u32 = names.iter().map(|name| game.hand.copies(game.at(name))).sum();
+        let sum: u32 = names
+            .iter()
+            .map(|name| game.hand.copies(game.at(name)))
+            .sum();
         assert_eq!(sum, 0);
     }
 
@@ -761,14 +768,18 @@ mod tests {
         let mut game = Game::new();
         let ahri = game.at("Ahri");
         let bought = [None, Some(ahri), None, None, None];
-        game.hand.see_shop(game.cards(["Jhin", "Ahri", "Zoe", "Graves", "Elise"]));
+        game.hand
+            .see_shop(game.cards(["Jhin", "Ahri", "Zoe", "Graves", "Elise"]));
         assert!(game.hand.buy(&bought));
-        game.hand.see_shop(game.cards(["Jhin", "", "Zoe", "Graves", "Elise"]));
+        game.hand
+            .see_shop(game.cards(["Jhin", "", "Zoe", "Graves", "Elise"]));
         assert!(!game.hand.buy(&bought));
         assert_eq!(game.hand.copies(ahri), 1);
         // The new shop was read before the gold told about the old one.
-        game.hand.see_shop(game.cards(["Elise", "Ahri", "Zoe", "Graves", "Jhin"]));
-        game.hand.see_shop(game.cards(["Jhin", "Jhin", "Jhin", "Zoe", "Zoe"]));
+        game.hand
+            .see_shop(game.cards(["Elise", "Ahri", "Zoe", "Graves", "Jhin"]));
+        game.hand
+            .see_shop(game.cards(["Jhin", "Jhin", "Jhin", "Zoe", "Zoe"]));
         assert!(game.hand.buy(&bought));
         assert_eq!(game.hand.copies(ahri), 2);
     }

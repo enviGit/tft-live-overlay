@@ -248,8 +248,7 @@ pub fn academy(data: &Value, set: u64) -> BTreeMap<String, f32> {
 fn is_about(id: &str, name: &str) -> bool {
     let name: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
     let mut found = id.match_indices(&*name);
-    !name.is_empty()
-        && found.any(|(at, _)| !id[at + name.len()..].starts_with(char::is_lowercase))
+    !name.is_empty() && found.any(|(at, _)| !id[at + name.len()..].starts_with(char::is_lowercase))
 }
 
 fn grade(score: f32) -> &'static str {
@@ -409,7 +408,7 @@ mod tests {
             ..Comp::default()
         };
         assert_eq!(augments.best(&cards, Some(&comp), &names), Some(0));
-        assert_eq!(augments.best(&[Some(solo), None, None], None), None);
+        assert_eq!(augments.best(&[Some(solo), None, None], None, &names), None);
         assert_eq!((grade(5.3), grade(1.0), grade(0.2)), ("S+", "D", "D-"));
     }
 }

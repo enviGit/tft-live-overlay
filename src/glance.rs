@@ -353,7 +353,8 @@ mod tests {
         // Reading the names again in between changes nothing.
         let [a, .., d, e] = [1, 2, 3, 4, 5].map(Card::Champion);
         let shop = [a, Card::Unread, Card::Unread, d, e];
-        game.glance.learn(&shop, look([1, 6, 6, 4, 5]), |at| at as u32);
+        game.glance
+            .learn(&shop, look([1, 6, 6, 4, 5]), |at| at as u32);
         assert_eq!(game.see([1, 6, 6, 4, 5], 41), NOTHING);
         assert_eq!(game.see([1, 6, 6, 4, 5], 41), [bought(1, 2)]);
     }

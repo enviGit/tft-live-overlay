@@ -441,7 +441,12 @@ impl Pages<'_> {
                     ),
                     Some(next) => fill(
                         "{next}% for 1 copy, {chance}% for {need}{keep}",
-                        &[("next", &next), ("chance", &chance), ("need", &need), ("keep", &keep)],
+                        &[
+                            ("next", &next),
+                            ("chance", &chance),
+                            ("need", &need),
+                            ("keep", &keep),
+                        ],
                     ),
                 };
                 rows.push(

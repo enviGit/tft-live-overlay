@@ -276,7 +276,9 @@ impl App {
             }
             Action::Pin(at) => {
                 let comp = engine.guide.comps.get(at).map(|comp| comp.key());
-                let Some(key) = comp else { return Then::Nothing };
+                let Some(key) = comp else {
+                    return Then::Nothing;
+                };
                 engine.change(|settings| {
                     let known = settings.pinned.len();
                     settings.pinned.retain(|other| *other != key);

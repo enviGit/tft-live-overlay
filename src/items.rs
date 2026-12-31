@@ -1237,7 +1237,12 @@ mod tests {
         comp.board[0].items = vec!["DA_VoidStaff".into()];
         (comp.carry, comp.core) = (Some(mel), None);
         let tear = "DA_Component_TearOfTheGoddess";
-        game.hold(&["DA_Component_BFSword", tear, tear, "DA_Component_GiantsBelt"]);
+        game.hold(&[
+            "DA_Component_BFSword",
+            tear,
+            tear,
+            "DA_Component_GiantsBelt",
+        ]);
         let found = game.facts().items(Some(&comp));
         let builds: Vec<_> = found.builds.iter().map(|one| &*one.item).collect();
         assert_eq!(builds, ["DA_BlueBuff"]);
