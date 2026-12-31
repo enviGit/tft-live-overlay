@@ -26,6 +26,8 @@ public static class Native {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string type, string title);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
   [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
@@ -124,8 +126,14 @@ function Save-Screen([string]$Name) {
 }
 # Keys for the menu, which opens with the button in the corner of the window.
 $up = 0x26; $down = 0x28; $right = 0x27; $enter = 0x0D
+# The buttons are in the right corner, which moves when a long page opens.
+function Push-Button([int]$FromRight) {
+    $rect = New-Object Native+Rect
+    [void][Native]::GetWindowRect([Native]::FindWindowW("TftLiveOverlay", [NullString]::Value), [ref]$rect)
+    [Native]::Click($rect.Right - $FromRight, $rect.Top + 13) # as in src/window.rs
+}
 function Use-Menu([byte[]]$Keys) {
-    [Native]::Click(330 + 330 - 26 - 13, 73); Wait-Pumping 700 # as in src/window.rs
+    Push-Button 39; Wait-Pumping 700
     foreach ($key in $Keys) { [Native]::Press($key); Wait-Pumping 300 }
 }
 function Show-InPictures([bool]$Show) {
@@ -214,6 +222,7 @@ try {
     Show-InPictures $true
     Expect "a window that pictures show" { Test-InPicture }
     Save-Screen "plan"
+    Show-InPictures $false
     $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -eq "Braum (do planu)" }
     $gold.Text = "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
     $gold.Text = "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (do planu)" }
@@ -227,7 +236,9 @@ try {
     $texts = 0..2 | ForEach-Object { Add-Text "Gain 3 gold now." (0.24 + 0.22 * $_) 0.6 }
     Expect "grades of the augments" { param($s) $s.offer -and ($s.offer | ForEach-Object { if ($_) { $_[1] } }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
     Expect "the grades are drawn" { Test-Drawing "TFT Live augments" }
+    Show-InPictures $true
     Save-Screen "augments"
+    Show-InPictures $false
     $cards[0].Text = "Cooking Pot"; Expect "a new augment" { param($s) $s.offer -and $s.offer[0] -and $null -eq $s.offer[0][1] -and $s.best -eq 2 }
     foreach ($label in $cards + $texts) { $label.Text = "" }
     Expect "the choice is over" { param($s) $null -eq $s.offer -and -not (Test-Drawing "TFT Live augments") }
@@ -251,8 +262,6 @@ try {
     }
     Expect "two components on the bench" { param($s) $s.items.$sword -eq 2 }
     Expect "what to build" { param($s) $s.build.Count -eq 1 -and $s.build[0] -match "Kai" -and $s.next.Count -gt 0 }
-    Save-Screen "items"
-    Show-InPictures $false
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
     Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
@@ -279,7 +288,7 @@ try {
     Use-Menu $down, $down, $down, $right, $enter
     Expect "the guide of the comp" { param($s) $s.page -match "Kai'Sa Draven Reroll" }
     Save-Screen "guide"
-    [Native]::Click(330 + 330 - 13, 73); Expect "the guide is closed" { param($s) $null -eq $s.page }
+    Push-Button 13; Expect "the guide is closed" { param($s) $null -eq $s.page }
     # The first of the other pages, after "Historia meczu" and a line.
     Use-Menu $down, $down, $down, $right, $down, $down, $enter
     Expect "a page to look something up" { param($s) $s.page -eq "Kule z łupem" }
@@ -294,7 +303,7 @@ try {
     Expect "no plan without a comp" { -not (Test-Drawing "TFT Live board") }
     $first = (Get-State).fits[0]
     "Fits: $((Get-State).fits -join ', ')"
-    [Native]::Click(330 + 330 - 26 - 13, 73); Wait-Pumping 700
+    Push-Button 39; Wait-Pumping 700
     foreach ($key in $down, $right, $down, $down) { [Native]::Press($key); Wait-Pumping 300 }
     Save-Screen "menu"
     [Native]::Press($enter); Wait-Pumping 300

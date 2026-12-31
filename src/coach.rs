@@ -593,6 +593,9 @@ mod tests {
         let comp = game.comp("reroll2");
         let carry = comp.carry.unwrap();
         let ask = |game: &Game| game.facts().money(&comp);
+        // Two stars are out of reach for 20 gold, but the first copy is not.
+        assert!(matches!(ask(&game), Some(Money::Roll { stars: 1, .. })));
+        game.field(carry, 1, &[]);
         let Some(Money::Roll {
             champion,
             stars,

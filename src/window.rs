@@ -695,7 +695,7 @@ fn build_menu(engine: &Engine, has_key: bool) -> Result<Menu> {
     } else {
         menu.title("F8 jest zajęte przez inny program");
     }
-    menu.line(SHOTS, "Widoczne na zrzutach ekranu", settings.shots);
+    menu.line(SHOTS, "Widoczne na zrzutach (nie czyta wtedy pod sobą)", settings.shots);
     Ok(menu)
 }
 
