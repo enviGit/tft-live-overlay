@@ -1216,6 +1216,7 @@
   "better board": "tabuleiro melhor",
   "brings you to {gold} gold": "deixa você com {gold} de ouro",
   "best here, but no room": "melhor aqui, mas sem espaço",
-  "Only with {augment}": "Só com {augment}"
+  "Only with {augment}": "Só com {augment}",
+  "unlocks {name}": "desbloqueia {name}"
  }
 }

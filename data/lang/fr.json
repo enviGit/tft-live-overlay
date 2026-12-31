@@ -1208,6 +1208,7 @@
   "better board": "meilleur plateau",
   "brings you to {gold} gold": "vous amène à {gold} PO",
   "best here, but no room": "mieux ici, mais plus de place",
-  "Only with {augment}": "Seulement avec {augment}"
+  "Only with {augment}": "Seulement avec {augment}",
+  "unlocks {name}": "débloque {name}"
  }
 }

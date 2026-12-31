@@ -12,7 +12,7 @@ use crate::{
     client::Unit,
     coach::Facts,
     guide::Comp,
-    names::{Effect, Kind, Names},
+    names::{Effect, Kind, Names, Needs},
 };
 
 /// Items on the bench by id.
@@ -84,6 +84,9 @@ pub enum Cause {
     Copies(u8),
     /// The same, but it has to wait for the last copy.
     Last(u8),
+    /// Two stars on this one unlock another champion of the comp, now or once
+    /// only the last copy is missing.
+    Opens { champion: usize, now: bool },
 }
 
 /// Something finished with a champion that can use it.
@@ -697,7 +700,13 @@ impl<'a> Facts<'a> {
             let cost = self.names.champions[champion].cost;
             let there = self.duplicators(cost).map_or(0, |(_, count)| count);
             let now = missing <= there;
-            let cause = if now {
+            let key = self.key(comp, limit).filter(|_| stars == 2);
+            let cause = if let Some((_, opens, _)) = key.filter(|(at, ..)| *at == champion) {
+                Cause::Opens {
+                    champion: opens,
+                    now,
+                }
+            } else if now {
                 Cause::Copies(stars)
             } else {
                 Cause::Last(stars)
@@ -914,16 +923,53 @@ impl<'a> Facts<'a> {
             let fits = self.names.champions[spot.champion].cost <= limit;
             (fits && (1..=2).contains(&missing)).then_some((spot.champion, stars, missing))
         });
-        let best = close.min_by_key(|(_, stars, missing)| (*missing, Reverse(*stars)));
+        let key = self.key(comp, limit).map(|(at, _, missing)| (at, 2, missing));
+        let key = key.filter(|(.., missing)| *missing <= 2).into_iter();
+        let best = key
+            .chain(close)
+            .min_by_key(|(_, stars, missing)| (*missing, Reverse(*stars)));
         best.or_else(|| self.to_copy(comp, limit))
+    }
+
+    /// Somebody whose second star unlocks a champion of the comp, such as Annie
+    /// for Tibbers: who it is, whom that brings and the copies that are missing.
+    fn key(&self, comp: Option<&Comp>, limit: u8) -> Option<(usize, usize, u32)> {
+        let champions = &self.names.champions;
+        let comp = comp?;
+        let on_board = |at: usize| comp.board.iter().any(|spot| spot.champion == at);
+        let missing = |at: usize| copies_for(2).saturating_sub(self.hand.copies(at));
+        let mut found: Vec<(usize, usize, u32)> = Vec::new();
+        for spot in &comp.board {
+            let opens = spot.champion;
+            let unlock = champions[opens].unlock.as_ref();
+            let Some(Needs::Holder { ids, stars: 2, .. }) =
+                unlock.and_then(|unlock| unlock.needs.as_ref())
+            else {
+                continue;
+            };
+            let keys: Vec<usize> = ids.iter().filter_map(|id| self.names.by_id(id)).collect();
+            // One of them is enough.
+            if self.hand.is_unlocked(opens) || keys.iter().any(|at| missing(*at) == 0) {
+                continue;
+            }
+            // One that copies everybody is too good for a cheap champion.
+            let fits = |cost: u8| cost <= limit && (limit <= 3 || cost >= 4);
+            let keys = keys.into_iter().filter(|at| fits(champions[*at].cost));
+            found.extend(keys.map(|at| (at, opens, missing(at))));
+        }
+        found.into_iter().min_by_key(|(at, opens, missing)| {
+            let cost = champions[*opens].cost;
+            (*missing, Reverse(cost), !on_board(*at))
+        })
     }
 
     /// Whom a duplicator is meant for, the stars it is about and the copies that
     /// are missing for them.
     ///
     /// A comp that rolls for three stars keeps it for the very last copy. The
-    /// others get further with it early, but only through a second star on a
-    /// champion that holds items. One more copy alone is a waste.
+    /// others get further with it early, but only through a second star: first
+    /// on somebody who unlocks a champion of the comp, then on one that holds
+    /// items. One more copy alone is a waste.
     pub fn to_copy(&self, comp: Option<&Comp>, limit: u8) -> Option<(usize, u8, u32)> {
         let champions = &self.names.champions;
         let missing = |at: usize, stars: u8| {
@@ -959,6 +1005,9 @@ impl<'a> Facts<'a> {
             && let Some(found) = planned(3, 1)
         {
             return Some(found);
+        }
+        if let Some((at, _, missing)) = self.key(comp, limit) {
+            return Some((at, 2, missing));
         }
         // One that copies everybody is too good for a cheap champion.
         if limit > 3
@@ -1415,6 +1464,43 @@ mod tests {
         game.items.clear();
         let used = game.facts().copied(Some(&reroll), 3);
         assert_eq!(used, Some((second, 3, 2)));
+    }
+
+    /// Annie with two stars brings Tibbers, Yone or Alune bring Aphelios.
+    #[test]
+    fn duplicators_unlock_champions_of_the_comp() {
+        let mut game = Game::new();
+        let at = |game: &Game, id: &str| game.names.by_id(id).unwrap();
+        let (annie, tibbers) = (at(&game, "DA_Annie19"), at(&game, "DA_Tibbers19"));
+        let (yone, aphelios) = (at(&game, "DA_Yone19"), at(&game, "DA_Aphelios19"));
+        let ask = |game: &Game, comp: &Comp| {
+            let gives = game.facts().items(Some(comp)).gives;
+            let one = gives.into_iter().next();
+            one.map(|one| (one.champion.unwrap(), one.cause))
+        };
+        let opens = |champion, now| Cause::Opens { champion, now };
+        let mut comp = game.comp("fast");
+        comp.board.truncate(3);
+        comp.board[0].champion = tibbers;
+        game.hold(&["DA_Consumable_LesserChampionDuplicator"]);
+        game.hand.copy(annie);
+        assert_eq!(ask(&game, &comp), Some((annie, opens(tibbers, false))));
+        game.hand.copy(annie);
+        assert_eq!(ask(&game, &comp), Some((annie, opens(tibbers, true))));
+        // Gone from the bench, so it was her.
+        let used = game.facts().copied(Some(&comp), 3);
+        assert_eq!(used, Some((annie, 2, 1)));
+        // With two stars, or with Tibbers there, it is free for others.
+        game.hand.copy(annie);
+        assert_ne!(ask(&game, &comp).map(|one| one.0), Some(annie));
+        // The big one is for expensive champions.
+        comp.board[0].champion = aphelios;
+        game.items.clear();
+        game.hold(&["DA_Consumable_ChampionDuplicator"]);
+        (0..2).for_each(|_| game.hand.copy(yone));
+        assert_eq!(ask(&game, &comp), Some((yone, opens(aphelios, true))));
+        game.hand.copy(aphelios);
+        assert_ne!(ask(&game, &comp), Some((yone, opens(aphelios, true))));
     }
 
     /// An emblem is good when it switches on a step of a trait that the comp has.

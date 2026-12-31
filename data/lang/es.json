@@ -1220,6 +1220,7 @@
   "better board": "mejor tablero",
   "brings you to {gold} gold": "te deja en {gold} de oro",
   "best here, but no room": "mejor aquí, pero no hay sitio",
-  "Only with {augment}": "Solo con {augment}"
+  "Only with {augment}": "Solo con {augment}",
+  "unlocks {name}": "desbloquea a {name}"
  }
 }

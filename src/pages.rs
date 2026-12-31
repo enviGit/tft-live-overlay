@@ -642,6 +642,16 @@ impl Pages<'_> {
                 let goal = stars(*goal);
                 fill("for the last copy of {stars}", &[("stars", &goal)])
             }
+            Cause::Opens { champion, now } => {
+                let name = self.name(*champion);
+                let opens = fill("unlocks {name}", &[("name", &name)]);
+                let first = if *now {
+                    Cause::Copies(2)
+                } else {
+                    Cause::Last(2)
+                };
+                format!("{}, {opens}", self.cause(&first))
+            }
         }
     }
 
@@ -669,7 +679,13 @@ impl Pages<'_> {
     fn to_give(&self, one: &Use) -> Option<Row> {
         let names = &self.engine.names;
         let what = match names.kind(&one.item) {
-            _ if matches!(one.cause, Cause::Last(_) | Cause::Full) => tr("Keep"),
+            _ if matches!(
+                one.cause,
+                Cause::Last(_) | Cause::Full | Cause::Opens { now: false, .. }
+            ) =>
+            {
+                tr("Keep")
+            }
             Some(Kind::Duplicator(_)) => tr("Use"),
             _ => tr("Put on"),
         };
