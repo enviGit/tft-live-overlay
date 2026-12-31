@@ -1180,6 +1180,15 @@
   "# The Baron's orchestra": "# La orquesta del Barón",
   "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.": "Los instrumentos de Barón Nashor tienen su propia reserva: 30 tambores, 25 acordeones, 18 chelos, 10 trompetas y 9 Heraldos de la Grieta.",
   "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Las pistas de las guías quedan en el idioma de su fuente. El juego puede estar en otro idioma que el panel.",
-  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% para 1 copia, {chance}% para {need}{keep}"
+  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% para 1 copia, {chance}% para {need}{keep}",
+  "late game": "late game",
+  "Late game": "Late game",
+  "Add at level {level}": "Añadir a nivel {level}",
+  "Instead of {who}": "En lugar de {who}",
+  "Fits as well": "También encaja",
+  "Late game from {name}": "Late game de {name}",
+  "Pinned": "Fijadas",
+  "All": "Todas",
+  "other comp": "otra compo"
  }
 }

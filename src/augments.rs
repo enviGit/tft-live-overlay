@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::{
     guide::Comp,
     lang,
-    names::{embedded, spellings, texts},
+    names::{Names, embedded, spellings, texts},
     ocr::Line,
 };
 
@@ -163,8 +163,33 @@ impl Augments {
         found
     }
 
+    /// Whether an augment is about a trait or a champion that the comp lacks.
+    /// Its grade says nothing then.
+    pub fn is_for_others(&self, at: usize, comp: &Comp, names: &Names) -> bool {
+        let named = |ids: &[String]| ids.iter().any(|id| self.by_id(id) == Some(at));
+        let Some(augment) = self.list.get(at) else {
+            return false;
+        };
+        if named(&comp.augments) || named(&comp.good_augments) {
+            return false;
+        }
+        let team = comp.champions();
+        if let Some(champion) = augment.id.strip_suffix("_HeroAugment") {
+            let champion = names.by_id(champion);
+            return champion.is_some_and(|champion| !team.contains(&champion));
+        }
+        let have = |wanted: &String| {
+            let team = team.iter();
+            let have = team.filter(|at| names.champions[**at].traits.contains(wanted));
+            have.count()
+        };
+        let about = names.traits.keys();
+        let about: Vec<_> = about.filter(|one| is_about(&augment.id, one)).collect();
+        !about.is_empty() && about.into_iter().all(|one| have(one) < 2)
+    }
+
     /// The slot of the strongest augment. One that the comp wants counts more.
-    pub fn best(&self, cards: &Cards, comp: Option<&Comp>) -> Option<usize> {
+    pub fn best(&self, cards: &Cards, comp: Option<&Comp>, names: &Names) -> Option<usize> {
         let fit = |at: usize| {
             let wanted = |ids: &[String]| ids.iter().any(|id| self.by_id(id) == Some(at));
             match comp {
@@ -177,6 +202,7 @@ impl Augments {
             .iter()
             .enumerate()
             .filter_map(|(slot, card)| Some((slot, (*card)?)))
+            .filter(|(_, at)| !comp.is_some_and(|comp| self.is_for_others(*at, comp, names)))
             .filter_map(|(slot, at)| Some((self.scores.get(&at)? + fit(at), slot)))
             .collect();
         scores.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -215,6 +241,15 @@ pub fn academy(data: &Value, set: u64) -> BTreeMap<String, f32> {
         }
     }
     scores
+}
+
+/// Whether an id has the name of a trait in it as a word of its own, as in
+/// "DA_Renegade19_HighRolling".
+fn is_about(id: &str, name: &str) -> bool {
+    let name: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
+    let mut found = id.match_indices(&*name);
+    !name.is_empty()
+        && found.any(|(at, _)| !id[at + name.len()..].starts_with(char::is_lowercase))
 }
 
 fn grade(score: f32) -> &'static str {
@@ -329,12 +364,34 @@ mod tests {
     }
 
     #[test]
+    fn augments_of_another_comp_are_told_apart() {
+        let (names, augments) = (Names::embedded(), Augments::embedded());
+        let guide = crate::guide::Guide::embedded(&names);
+        let comp = |name: &str| guide.comps.iter().find(|comp| comp.name == name).unwrap();
+        let rolling = augments.by_id("DA_Renegade19_HighRolling").unwrap();
+        assert!(augments.is_for_others(rolling, comp("Jazz Kayle"), &names));
+        assert!(!augments.is_for_others(rolling, comp("Qiyana Evelynn Reroll"), &names));
+        let olaf = augments.by_id("DA_Olaf19_HeroAugment").unwrap();
+        assert!(augments.is_for_others(olaf, comp("Jazz Kayle"), &names));
+        // One that the guide names is right, whatever it is about.
+        let mut kayle = comp("Jazz Kayle").clone();
+        kayle.good_augments = vec!["DA_Renegade19_HighRolling".into()];
+        assert!(!augments.is_for_others(rolling, &kayle, &names));
+        // Most are for everyone.
+        let trade = augments.by_id("DA_TradeSector").unwrap();
+        assert!(!augments.is_for_others(trade, &kayle, &names));
+        assert!(is_about("DA_19_RockCrown", "Rock") && !is_about("DA_Rocket", "Rock"));
+        assert!(is_about("DA_19_KDACirclet", "K/DA"));
+    }
+
+    #[test]
     fn grades_come_from_the_lists() {
         let data = json!({ "augments_tierlists": [
             { "set": 19, "stage": "All", "tier": { "S": ["DA_TradeSector", "DA_SoloPlate"], "C": ["DA_Nope"] } },
             { "set": 19, "stage": "2-1", "tier": { "C": ["DA_TradeSector"] } },
             { "set": 18, "stage": "All", "tier": { "D": ["DA_SoloPlate"] } },
         ]});
+        let names = Names::embedded();
         let mut augments = Augments::embedded();
         augments.set_scores(&academy(&data, 19));
         let at = |id: &str| augments.by_id(id).unwrap();
@@ -345,13 +402,13 @@ mod tests {
         assert_eq!(augments.grade(other), None);
 
         let cards = [Some(trade), Some(other), Some(solo)];
-        assert_eq!(augments.best(&cards, None), Some(2));
+        assert_eq!(augments.best(&cards, None, &names), Some(2));
         // The comp turns it around.
         let comp = Comp {
             augments: vec!["DA_TradeSector".into()],
             ..Comp::default()
         };
-        assert_eq!(augments.best(&cards, Some(&comp)), Some(0));
+        assert_eq!(augments.best(&cards, Some(&comp), &names), Some(0));
         assert_eq!(augments.best(&[Some(solo), None, None], None), None);
         assert_eq!((grade(5.3), grade(1.0), grade(0.2)), ("S+", "D", "D-"));
     }

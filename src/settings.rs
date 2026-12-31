@@ -39,6 +39,8 @@ pub const SCALES: [f32; 3] = [0.88, 1.0, 1.16];
 pub struct Settings {
     /// See `Comp::key`.
     pub comp: Option<String>,
+    /// Keys of the comps that stay at the top of the lists.
+    pub pinned: Vec<String>,
     /// Ids of locked champions to help with.
     pub asked: Vec<String>,
     /// The plan on the hexes of the board.
@@ -78,6 +80,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             comp: None,
+            pinned: Vec::new(),
             asked: Vec::new(),
             plan: true,
             advice: false,
@@ -151,6 +154,7 @@ impl Settings {
         let language = data["language"].as_str().unwrap_or(before);
         Self {
             comp: data["comp"].as_str().map(str::to_owned),
+            pinned: texts(&data["pinned"]),
             asked: texts(&data["asked"]),
             plan: switch("plan", default.plan),
             advice: switch("advice", default.advice),
@@ -174,6 +178,7 @@ impl Settings {
     fn data(&self) -> Value {
         json!({
             "comp": self.comp,
+            "pinned": self.pinned,
             "asked": self.asked,
             "plan": self.plan,
             "advice": self.advice,
@@ -207,6 +212,7 @@ mod tests {
     fn settings_survive_and_gaps_are_filled() {
         let chosen = Settings {
             comp: Some("BunnyMuffins/Test".into()),
+            pinned: vec!["TFTAcademy/Test".into()],
             asked: vec!["DA_Pyke19".into()],
             rivals: true,
             shots: true,

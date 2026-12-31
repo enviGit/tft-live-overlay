@@ -27,6 +27,7 @@ public static class Native {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string type, string title);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
@@ -134,11 +135,14 @@ $game = Get-Content (Join-Path $PSScriptRoot "../data/game.json") -Raw | Convert
 # The chosen comp once more with another champion, as a variant of it.
 $twin = $game.comps | Where-Object name -eq "Kai'Sa Draven Reroll" | ConvertTo-Json -Depth 9 | ConvertFrom-Json
 $twin.name = "Kai'Sa Draven Flex"; $twin.tier = "B"; $twin.tips = @(); $twin.board[1].id = "DA_Zac19"
-@{ shape = 4; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
+# Only its guide knows what to do late in the match, so the chosen comp borrows that.
+$late = @(@{ id = "DA_Rell19"; level = 9; instead = @(); items = @() }, @{ id = "DA_Yorick19"; level = $null; instead = @("DA_Illaoi19"); items = @() })
+$twin | Add-Member -NotePropertyName late -NotePropertyValue $late
+@{ shape = 5; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
 $grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
-@{ shape = 4; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
+@{ shape = 5; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
 $emblems = Join-Path $data "emblems.json"
-@{ shape = 4; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A" } } | ConvertTo-Json | Set-Content $emblems
+@{ shape = 5; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A" } } | ConvertTo-Json | Set-Content $emblems
 # Tips and rivals are off until somebody switches them on.
 @{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19"); advice = $true; rivals = $true } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
 function Test-Drawing([string]$Title) {
@@ -239,6 +243,11 @@ try {
     "CPU   first start with $icons icons: $([int][Native]::Busy($process.Handle)) ms" | Tee-Object -Variable first | Out-Host
     Measure-Cpu "waiting for the game" 8
 
+    # The console of the build machine and the taskbar may cover the shop.
+    if ($env:CI) {
+        (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+        $null = [Native]::ShowWindow([Native]::FindWindowW("Shell_TrayWnd", $null), 0)
+    }
     $form = New-Object System.Windows.Forms.Form
     $form.Text = "TFT smoke"; $form.FormBorderStyle = "None"; $form.WindowState = "Maximized"
     $form.BackColor = [System.Drawing.Color]::FromArgb(16, 20, 28)
@@ -512,12 +521,22 @@ try {
     Wait-Pumping 1200; Expect "nothing was bought" { param($s) ($s.copies | ConvertTo-Json -Compress) -eq $all }
     Set-Gold "48"; Expect "gold 48 again" { param($s) $s.gold -eq 48 }
 
+    # A finished comp gets better on a high level.
+    $level.Text = "Lvl. 8"; $xp.Text = "10/68"; Expect "level 8" { param($s) $s.level -eq 8 }
+    Expect "the late plan of a comp that is alike" { param($s) $s.late.Count -eq 2 -and $s.late[1][0] -eq "Yorick" }
+    $shop[0].Text = "Yorick"; Expect "a late champion in the shop" { param($s) $s.buy -match "Yorick \(late game\)" }
+    Show-InPictures $true; Save-Panel "late"; Save-Screen "late"; Show-InPictures $false
+    $level.Text = "Lvl. 5"; $xp.Text = "6/20"; Expect "level 5 again" { param($s) $s.level -eq 5 }
+
     # Without a comp, then the first one that fits what was bought.
     foreach ($name in "Braum", "Draven") {
         $shop[0].Text = $name; Expect "$name in the shop" { param($s) $s.shop[0] -eq $name }
         $shop[0].Text = ""; Expect "$name bought" { param($s) $s.shop[0] -eq "-" }
     }
-    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps"; Push "Comp(None)"
+    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps"
+    Push "Pin(0)"; Expect "a pinned comp" { param($s) $s.pinned -eq 1 }; Save-Panel "pinned"
+    Push "Pin(0)"; Expect "nothing is pinned" { param($s) $s.pinned -eq 0 }
+    Push "Comp(None)"
     Expect "no comp" { param($s) $null -eq $s.comp -and $s.fits.Count -gt 0 -and $s.panel.screen -eq "Main" }
     Expect "no plan without a comp" { -not (Test-Drawing "TFT Live board") }
     $first = (Get-State).fits[0]

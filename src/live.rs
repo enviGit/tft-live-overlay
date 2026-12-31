@@ -2,6 +2,7 @@
 //! modules what follows from it.
 
 use std::{
+    collections::BTreeMap,
     fs::OpenOptions,
     io::Write,
     path::PathBuf,
@@ -12,13 +13,13 @@ use serde_json::{Value, json};
 use windows::Win32::Foundation::{HWND, RECT};
 
 use crate::{
-    advice::{Buy, Facts, Hand, Unlock, Why},
+    advice::{Buy, Facts, Hand, LATE, Unlock, Why},
     augments::{Augments, Cards},
     bench::Bench,
     client::{self, Log, Own, Phase, Player, Stats},
     coach::{self, Fate, Fit, Money},
     encounters::Encounters,
-    guide::{Comp, Guide},
+    guide::{Comp, Guide, Late, Spot},
     items::{self, Held, Items, Source},
     lang::{self, fill, tr},
     marks::{Drawing, Marks, Placed, State, Tag},
@@ -198,6 +199,8 @@ pub struct Engine {
     looks: u32,
     /// Place of the chosen comp in the guide.
     chosen: Option<usize>,
+    /// What the comp is missing late in the match, and whose guide says so.
+    pub late: Option<(usize, Vec<Late>)>,
     hand: Hand,
     /// Something was bought since the last time the advice was worked out.
     bought: bool,
@@ -258,6 +261,7 @@ impl Engine {
             board_since: None,
             looks: 0,
             chosen: None,
+            late: None,
             hand: Hand::default(),
             bought: false,
             others: Vec::new(),
@@ -336,15 +340,25 @@ impl Engine {
         self.live.shop.contains(&Card::Champion(champion))
     }
 
+    fn find_late(&mut self) {
+        self.late = self.chosen.and_then(|chosen| self.guide.late(chosen));
+    }
+
+    fn late(&self) -> &[Late] {
+        self.late.as_ref().map_or(&[], |(_, late)| late)
+    }
+
     /// Finds the comp of the settings again and asks for its icons.
     fn find_comp(&mut self) {
         let key = self.settings.comp.as_deref();
         self.chosen = key.and_then(|key| self.guide.find(key));
+        self.find_late();
         let Some(comp) = self.comp() else { return };
         let spots = comp.board.iter().flat_map(|spot| &spot.items);
         let kits = comp.early.iter().chain(&comp.other);
         let items = spots.chain(kits.flat_map(|kit| &kit.items));
         let items = items.chain(&comp.carousel).chain(&comp.core);
+        let items = items.chain(self.late().iter().flat_map(|one| &one.items));
         let mut wanted: Vec<_> = items.map(|item| ("tft-item", item.clone())).collect();
         wanted.sort();
         wanted.dedup();
@@ -383,6 +397,7 @@ impl Engine {
         self.fate = Fate::embedded(&self.names);
         let key = self.settings.comp.as_deref();
         self.chosen = key.and_then(|key| self.guide.find(key));
+        self.find_late();
     }
 
     /// Whether something came from the network or the disk.
@@ -408,6 +423,7 @@ impl Engine {
                     self.guide.set_academy(comps);
                     let key = self.settings.comp.as_deref();
                     self.chosen = key.and_then(|key| self.guide.find(key));
+                    self.find_late();
                     if self.comp() != before.as_ref() {
                         self.find_comp();
                     }
@@ -462,7 +478,9 @@ impl Engine {
         let units = live.own.as_ref().map_or(&[][..], |own| &own.units[..]);
         let comp = self.comp();
         if live.playing && self.settings.advice {
+            let late: Vec<usize> = self.late().iter().map(|one| one.champion).collect();
             let facts = Facts {
+                late: &late,
                 names: &self.names,
                 hand: &self.hand,
                 units,
@@ -495,7 +513,7 @@ impl Engine {
             view.hand = hand.cloned();
         }
         if let Some(cards) = live.offer.as_ref().filter(|_| self.settings.advice) {
-            view.best = self.augments.best(cards, comp);
+            view.best = self.augments.best(cards, comp, &self.names);
         }
         if live.playing && self.settings.rivals && !units.is_empty() {
             view.rivals = rivals::compare(units, &self.others, comp, &self.names);
@@ -532,7 +550,12 @@ impl Engine {
         let tags = buy.collect();
         let offer = live.offer.iter().flatten().enumerate();
         let grades = offer.filter_map(|(slot, card)| {
-            let grade = self.augments.grade((*card)?)?;
+            let at = (*card)?;
+            let grade = self.augments.grade(at)?;
+            let is_other = self
+                .comp()
+                .is_some_and(|comp| self.augments.is_for_others(at, comp, &self.names));
+            let grade = if is_other { tr("other comp") } else { grade };
             Some(Tag {
                 slot,
                 text: grade.to_owned(),
@@ -560,13 +583,14 @@ impl Engine {
         let spots = self.comp().into_iter().flat_map(|comp| &comp.board);
         spots
             .map(|spot| {
-                let champion = &self.names.champions[spot.champion];
+                let at = self.stands_on(spot);
+                let champion = &self.names.champions[at];
                 let mut fielded = self.live.own.iter().flat_map(|own| &own.units);
                 let state = if fielded.any(|unit| unit.id == champion.id) {
                     State::Fielded
-                } else if self.has(spot.champion) {
+                } else if self.has(at) {
                     State::Held
-                } else if self.settings.advice && self.in_shop(spot.champion) {
+                } else if self.settings.advice && self.in_shop(at) {
                     State::InShop
                 } else {
                     State::Missing
@@ -576,13 +600,22 @@ impl Engine {
                     col: spot.col,
                     cost: champion.cost,
                     id: champion.id.clone(),
-                    name: champion.name.clone(),
                     items: spot.items.clone(),
                     stars: spot.stars.unwrap_or_default(),
                     state,
                 }
             })
             .collect()
+    }
+
+    /// Who belongs on a hex: late in the match a better champion, once it is
+    /// bought.
+    fn stands_on(&self, spot: &Spot) -> usize {
+        let is_late = self.live.level.is_some_and(|level| level >= LATE);
+        let mut better = self.late().iter().filter(|one| {
+            is_late && one.instead.contains(&spot.champion) && self.has(one.champion)
+        });
+        better.next().map_or(spot.champion, |one| one.champion)
     }
 
     /// Why to buy, short enough for a card.
@@ -595,6 +628,7 @@ impl Engine {
             }
             Why::New => tr("in plan").into(),
             Why::Start => tr("early game").into(),
+            Why::Late => tr("late game").into(),
             Why::Copy => tr("copy").into(),
             Why::Pair => tr("pair").into(),
         }
@@ -860,6 +894,10 @@ impl Engine {
                 "xp": live.xp,
                 "gold": live.gold,
                 "shop": self.shop_names(),
+                "late": self.late().iter().map(|one| {
+                    (&self.names.champions[one.champion].name, one.level, one.instead.len())
+                }).collect::<Vec<_>>(),
+                "pinned": self.settings.pinned.len(),
                 "copies": self.hand.all().map(|(at, copies)| {
                     (&self.names.champions[at].name, copies)
                 }).collect::<BTreeMap<_, _>>(),

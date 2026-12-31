@@ -1124,6 +1124,15 @@
   "# Warpath": "# Warpath",
   "Prismatic Tour": "Prismatic Tour",
   "Hints in the guides stay in the language of their source. The game may use another language than the panel.": "Wskazówki w poradnikach zostają w języku źródła. Gra może mieć inny język niż okienko.",
-  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% na 1 kopię, {chance}% na {need}{keep}"
+  "{next}% for 1 copy, {chance}% for {need}{keep}": "{next}% na 1 kopię, {chance}% na {need}{keep}",
+  "late game": "późna gra",
+  "Late game": "Późna gra",
+  "Add at level {level}": "Dołóż na poziomie {level}",
+  "Instead of {who}": "Zamiast: {who}",
+  "Fits as well": "Też pasuje",
+  "Late game from {name}": "Późna gra z: {name}",
+  "Pinned": "Przypięte",
+  "All": "Wszystkie",
+  "other comp": "inna kompozycja"
  }
 }

@@ -274,6 +274,17 @@ impl App {
                 }
                 panel.home(&engine.settings, now);
             }
+            Action::Pin(at) => {
+                let comp = engine.guide.comps.get(at).map(|comp| comp.key());
+                let Some(key) = comp else { return Then::Nothing };
+                engine.change(|settings| {
+                    let known = settings.pinned.len();
+                    settings.pinned.retain(|other| *other != key);
+                    if settings.pinned.len() == known {
+                        settings.pinned.push(key);
+                    }
+                });
+            }
             Action::Ask(at) => {
                 let id = engine.names.champions.get(at).map(|one| one.id.clone());
                 let Some(id) = id else { return Then::Nothing };
@@ -822,7 +833,6 @@ unsafe extern "system" fn procedure(
         }
         // The game keeps the keyboard.
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-        WM_RBUTTONUP => open_menu(window),
         TRAY => match lparam.0 as u32 & 0xFFFF {
             WM_LBUTTONUP => hide_or_show(window),
             WM_RBUTTONUP => open_menu(window),

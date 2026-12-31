@@ -1,7 +1,7 @@
 //! What the screens of the panel show.
 
 use crate::{
-    advice::Why,
+    advice::{LATE, Why},
     coach::{self, Money, Reason},
     encounters::Favour,
     guide::{ACADEMY, Comp, Kit, OWN},
@@ -21,6 +21,8 @@ use crate::{
 
 /// The shop itself is marked as well, so a few rows are enough.
 const BUYS: usize = 3;
+/// Champions of the late game on the first page. The guide has all of them.
+const LATE_ROWS: usize = 4;
 /// Reasons under a comp that fits.
 const REASONS: usize = 2;
 /// Until then the encounter is news.
@@ -212,6 +214,14 @@ impl Pages<'_> {
                 self.now(body);
             }
             self.plan(body);
+            if live.level.is_some_and(|level| level >= LATE) {
+                let mut rows = self.late();
+                rows.truncate(LATE_ROWS);
+                if !rows.is_empty() {
+                    body.heading(tr("Late game"));
+                    body.card(&rows);
+                }
+            }
             self.locked(body);
             self.chance(body);
         } else {
@@ -601,11 +611,36 @@ impl Pages<'_> {
         if self.engine.chosen() == Some(at) {
             row = row.trail(Trail::Check);
         }
-        if comp.tier.is_empty() {
-            row
-        } else {
-            row.trail(Trail::Tier(comp.tier.clone()))
+        if !comp.tier.is_empty() {
+            row = row.trail(Trail::Tier(comp.tier.clone()));
         }
+        row.trail(Trail::Pin(self.is_pinned(comp), at))
+    }
+
+    fn is_pinned(&self, comp: &Comp) -> bool {
+        self.engine.settings.pinned.contains(&comp.key())
+    }
+
+    /// What the guide adds and swaps late in the match.
+    fn late(&self) -> Vec<Row> {
+        let late = self.engine.late.iter().flat_map(|(_, late)| late);
+        let rows = late.map(|one| {
+            let instead: Vec<&str> = one.instead.iter().map(|at| self.name(*at)).collect();
+            let sub = match one.level {
+                Some(level) => fill("Add at level {level}", &[("level", &level)]),
+                None if instead.is_empty() => tr("Fits as well").into(),
+                None => fill("Instead of {who}", &[("who", &instead.join(" / "))]),
+            };
+            let row = Row::new(self.name(one.champion))
+                .sub(sub)
+                .lead(self.champion(one.champion));
+            if one.items.is_empty() {
+                row
+            } else {
+                row.trail(Trail::Items(one.items.clone()))
+            }
+        });
+        rows.collect()
     }
 
     fn locked(&self, body: &mut Part) {
@@ -772,6 +807,16 @@ impl Pages<'_> {
             body.card(&[Row::new("Encounter")
                 .trail(Trail::Text(name))
                 .opens(Screen::Encounters)]);
+        }
+        let pinned = engine.settings.pinned.iter();
+        let pinned = pinned.filter_map(|key| engine.guide.find(key));
+        let pinned: Vec<Row> = pinned
+            .map(|at| self.comp_row(at, &engine.guide.comps[at]))
+            .collect();
+        if !pinned.is_empty() {
+            body.heading(tr("Pinned"));
+            body.card(&pinned);
+            body.heading(tr("All"));
         }
         let of = |source: &str| -> Vec<Row> {
             let all = engine.guide.comps.iter().enumerate();
@@ -994,6 +1039,7 @@ impl Pages<'_> {
             (tr("Good emblems"), self.emblems(comp)),
             (tr("Weaken the enemy"), self.against(comp)),
             (tr("Early game"), kits(&comp.early)),
+            (tr("Late game"), self.late()),
             (tr("From the carousel"), carousel.collect()),
             (tr("Best augments"), augments(&comp.augments)),
             (tr("Good augments"), augments(&comp.good_augments)),
@@ -1003,6 +1049,12 @@ impl Pages<'_> {
                 body.heading(title);
                 body.card(&rows);
             }
+        }
+        let late = engine.late.as_ref().map(|(from, _)| *from);
+        if let Some(from) = late.filter(|from| Some(*from) != engine.chosen()) {
+            let name = engine.guide.comps[from].key();
+            let text = fill("Late game from {name}", &[("name", &name)]);
+            body.small(&text, THIRD, Align::Center);
         }
         body.small(
             &format!("{}: {}", tr("Source"), comp.source),

@@ -1,7 +1,7 @@
 //! Comps to choose from: the ones that come with the program and those from
 //! TFTAcademy, kept on disk between the runs.
 
-use std::collections::BTreeMap;
+use std::{cmp::Reverse, collections::BTreeMap};
 
 use serde_json::{Value, json};
 
@@ -51,6 +51,41 @@ impl Kit {
     }
 }
 
+/// Who makes the finished comp better late in the match.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Late {
+    /// Place in `Names`.
+    pub champion: usize,
+    /// Joins at this level.
+    pub level: Option<u8>,
+    /// Takes the place of one of these.
+    pub instead: Vec<usize>,
+    /// Ids.
+    pub items: Vec<String>,
+}
+
+impl Late {
+    fn parse(data: &Value, names: &Names) -> Option<Self> {
+        let instead = texts(&data["instead"]);
+        Some(Self {
+            champion: names.by_id(data["id"].as_str()?)?,
+            level: data["level"].as_u64().map(|level| level as u8),
+            instead: instead.iter().filter_map(|id| names.by_id(id)).collect(),
+            items: texts(&data["items"]),
+        })
+    }
+
+    fn save(&self, names: &Names) -> Value {
+        let id = |at: &usize| names.champions[*at].id.clone();
+        json!({
+            "id": id(&self.champion),
+            "level": self.level,
+            "instead": self.instead.iter().map(id).collect::<Vec<_>>(),
+            "items": self.items,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comp {
     pub name: String,
@@ -66,6 +101,8 @@ pub struct Comp {
     pub core: Option<String>,
     /// Who holds out until the comp is ready.
     pub early: Vec<Kit>,
+    /// What to add and to swap once it is.
+    pub late: Vec<Late>,
     /// Other items that work.
     pub other: Vec<Kit>,
     /// Items to take first, by id.
@@ -78,6 +115,8 @@ pub struct Comp {
 
 pub const OWN: &str = "BunnyMuffins";
 pub const ACADEMY: &str = "TFTAcademy";
+/// So many champions in common make two comps alike.
+const CLOSE: usize = 6;
 
 /// What two variants of a comp do differently.
 #[derive(Debug, Default, PartialEq)]
@@ -164,7 +203,9 @@ impl Comp {
             let list = data[key].as_array().into_iter().flatten();
             list.filter_map(|kit| Kit::parse(kit, names)).collect()
         };
+        let late = data["late"].as_array().into_iter().flatten();
         (!board.is_empty()).then_some(Self {
+            late: late.filter_map(|one| Late::parse(one, names)).collect(),
             carry: data["carry"].as_str().and_then(|id| names.by_id(id)),
             core: data["core"].as_str().map(str::to_owned),
             early: kits("early"),
@@ -196,6 +237,7 @@ impl Comp {
             "carry": self.carry.map(|at| &names.champions[at].id),
             "core": self.core,
             "early": kits(&self.early),
+            "late": self.late.iter().map(|one| one.save(names)).collect::<Vec<_>>(),
             "other": kits(&self.other),
             "carousel": self.carousel,
             "augments": self.augments,
@@ -334,6 +376,31 @@ impl Guide {
         std::iter::once(lead).chain(others).collect()
     }
 
+    /// What makes a comp better late in the match, and the comp whose guide
+    /// says so: a guide that is silent about it borrows from the closest one.
+    pub fn late(&self, at: usize) -> Option<(usize, Vec<Late>)> {
+        let comp = self.comps.get(at)?;
+        let shared = |other: usize| {
+            let all = self.comps[other].champions().into_iter();
+            all.filter(|champion| comp.has(*champion)).count()
+        };
+        let from = if comp.late.is_empty() {
+            let others = 0..self.comps.len();
+            let others = others.filter(|other| !self.comps[*other].late.is_empty());
+            others
+                .filter(|other| shared(*other) >= CLOSE)
+                .max_by_key(|other| (shared(*other), Reverse(*other)))?
+        } else {
+            at
+        };
+        let mut late = self.comps[from].late.clone();
+        late.retain(|one| !comp.has(one.champion));
+        for one in &mut late {
+            one.instead.retain(|old| comp.has(*old));
+        }
+        (!late.is_empty()).then_some((from, late))
+    }
+
     /// The level that the plan has in this round.
     fn planned(&self, comp: &Comp, round: Round) -> Option<u8> {
         let steps = self.tempo.get(comp.tempo.as_ref()?)?;
@@ -447,6 +514,7 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
                 carry: carry.and_then(|id| names.by_id(id)),
                 core: guide["mainItem"]["apiName"].as_str().map(str::to_owned),
                 early: kits("earlyComp"),
+                late: academy_late(guide, names),
                 other: kits("altBuilds"),
                 carousel: ids("carousel"),
                 augments: ids("augments"),
@@ -462,6 +530,34 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
         .collect();
     comps.sort_by_key(place);
     comps
+}
+
+/// Who joins at which level, then who takes whose place.
+fn academy_late(guide: &Value, names: &Names) -> Vec<Late> {
+    let list = |key: &str| {
+        let list = guide[key].as_array().into_iter().flatten();
+        let late = |unit: &Value| {
+            let before = texts(&unit["predecessors"]);
+            let level = before.iter().find_map(|id| id.strip_prefix("TFT_Flex_Lv"));
+            Some(Late {
+                champion: names.by_id(unit["apiName"].as_str()?)?,
+                level: level.and_then(|level| level.parse().ok()),
+                instead: before.iter().filter_map(|id| names.by_id(id)).collect(),
+                items: texts(&unit["items"]),
+            })
+        };
+        list.filter_map(late).collect::<Vec<_>>()
+    };
+    let mut late = list("levelUpUnits");
+    late.sort_by_key(|one| one.level);
+    for one in list("maxCap") {
+        // Once is enough for somebody who joins anyway.
+        let known = late.iter().any(|other| other.champion == one.champion);
+        if !known || !one.instead.is_empty() {
+            late.push(one);
+        }
+    }
+    late
 }
 
 fn tempo_for(style: &str) -> Option<String> {
@@ -507,6 +603,36 @@ mod tests {
         let key = guide.comps[1].key();
         assert_eq!(guide.find(&key), Some(1));
         assert_eq!(guide.find("BunnyMuffins/nope"), None);
+    }
+
+    #[test]
+    fn the_late_plan_may_come_from_a_comp_that_is_alike() {
+        let names = Names::embedded();
+        let mut guide = Guide::embedded(&names);
+        assert_eq!(guide.late(0), None);
+        let own = guide.comps[0].clone();
+        let mut new = (0..names.champions.len()).filter(|at| !own.has(*at));
+        let [joins, better, stranger] = [(); 3].map(|()| new.next().unwrap());
+        let old = own.board[1].champion;
+        let late = |champion, level, instead: &[usize]| Late {
+            champion,
+            level,
+            instead: instead.to_vec(),
+            items: Vec::new(),
+        };
+        let mut other = own.clone();
+        (other.source, other.name) = (ACADEMY, "Other".into());
+        other.board[0].champion = stranger;
+        other.late = vec![
+            late(joins, Some(9), &[]),
+            late(better, None, &[old]),
+            // On the own board already, so there is nothing to say about it.
+            late(own.board[0].champion, None, &[stranger]),
+        ];
+        guide.set_academy(vec![other]);
+        let expected = vec![late(joins, Some(9), &[]), late(better, None, &[old])];
+        assert_eq!(guide.late(0), Some((5, expected)));
+        assert_eq!(guide.late(1), None);
     }
 
     #[test]
@@ -582,6 +708,15 @@ mod tests {
             ],
               "mainChampion": { "apiName": "DA_Qiyana19", "cost": 2 },
               "earlyComp": [{ "apiName": "DA_Ekko19", "items": ["DA_HandOfJustice"], "stars": 2 }],
+              "levelUpUnits": [
+                { "apiName": "DA_Pyke19", "items": [], "predecessors": ["TFT_Flex_Lv10"] },
+                { "apiName": "DA_Rell19", "items": [], "predecessors": ["TFT_Flex_Lv9"] }
+              ],
+              "maxCap": [
+                { "apiName": "DA_KSante19", "items": [], "predecessors": ["DA_Leona19"] },
+                { "apiName": "DA_Pyke19", "items": [], "predecessors": [] },
+                { "apiName": "DA_Zeri19", "items": [], "predecessors": [] }
+              ],
               "carousel": [{ "apiName": "DA_Component_BFSword" }],
               "augments": [{ "apiName": "DA_SoloPlate", "disabled": false }, { "apiName": "DA_Old", "disabled": true }],
               "overlayAugments": [{ "apiName": "DA_TradeSector" }],
@@ -606,6 +741,18 @@ mod tests {
         assert_eq!((test.board[0].stars, test.board[1].stars), (Some(3), None));
         assert_eq!(test.carry, names.by_id("DA_Qiyana19"));
         assert_eq!(test.early[0].items, ["DA_HandOfJustice"]);
+        let late = test.late.iter().map(|one| {
+            let name = &*names.champions[one.champion].name;
+            (name, one.level, one.instead.len())
+        });
+        let late: Vec<_> = late.collect();
+        let expected = [
+            ("Rell", Some(9), 0),
+            ("Pyke", Some(10), 0),
+            ("K'Sante", None, 1),
+            ("Zeri", None, 0),
+        ];
+        assert_eq!(late, expected);
         assert_eq!(test.carousel, ["DA_Component_BFSword"]);
         assert_eq!(test.augments, ["DA_SoloPlate"]);
         assert_eq!(test.good_augments, ["DA_TradeSector"]);

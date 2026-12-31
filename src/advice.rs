@@ -207,6 +207,9 @@ fn enough(spot: &Spot) -> u32 {
     copies_for(spot.stars.unwrap_or(2).max(2))
 }
 
+/// From this level on the comp stands, and better champions are worth a place.
+pub const LATE: u8 = 8;
+
 /// Copies that make a champion of this many stars.
 pub fn copies_for(stars: u8) -> u32 {
     3_u32.pow(u32::from(stars.clamp(1, 4)) - 1)
@@ -230,6 +233,8 @@ pub struct Facts<'a> {
     pub units: &'a [Unit],
     pub shop: &'a Shop,
     pub comp: Option<&'a Comp>,
+    /// Champions that join the comp or take a place in it late in the match.
+    pub late: &'a [usize],
     pub level: Option<u8>,
     pub gold: Option<u32>,
     pub round: Option<Round>,
@@ -246,6 +251,8 @@ pub enum Why {
     New,
     /// Holds out until the plan is ready.
     Start,
+    /// Makes the finished plan better.
+    Late,
     /// One more copy for the plan.
     Copy,
     /// Two stars for a champion outside of the plan.
@@ -306,6 +313,10 @@ impl Facts<'_> {
         one == other || self.name(one) == self.name(other)
     }
 
+    fn is_in_late_plan(&self, champion: usize) -> bool {
+        self.late.iter().any(|at| self.is_same(*at, champion))
+    }
+
     fn reason(&self, champion: usize, held: u32, unlocks: &[Unlock]) -> Option<Why> {
         let makes = match held + 1 {
             3 => Some(2),
@@ -326,6 +337,10 @@ impl Facts<'_> {
         let starts = |comp: &Comp| comp.early.iter().any(|kit| kit.champion == champion);
         if early && held == 0 && self.comp.is_some_and(starts) {
             return Some(Why::Start);
+        }
+        let is_late = self.level.is_some_and(|level| level >= LATE);
+        if is_late && held < copies_for(2) && self.is_in_late_plan(champion) {
+            return Some(makes.map_or(Why::Late, Why::Stars));
         }
         let helped = unlocks.iter().find(|one| one.ways.contains(&champion));
         if let Some(one) = helped.filter(|_| held == 0) {
@@ -537,6 +552,7 @@ mod tests {
         units: Vec<Unit>,
         shop: Shop,
         comp: Option<Comp>,
+        late: Vec<usize>,
         level: Option<u8>,
         gold: Option<u32>,
         round: Option<Round>,
@@ -550,6 +566,7 @@ mod tests {
                 units: Vec::new(),
                 shop: Shop::default(),
                 comp: None,
+                late: Vec::new(),
                 level: Some(7),
                 gold: Some(50),
                 round: Some(Round { stage: 3, round: 2 }),
@@ -589,6 +606,7 @@ mod tests {
                 units: &self.units,
                 shop: &self.shop,
                 comp: self.comp.as_ref(),
+                late: &self.late,
                 level: self.level,
                 gold: self.gold,
                 round: self.round,
@@ -686,10 +704,10 @@ mod tests {
     #[test]
     fn two_stars_are_enough_unless_the_plan_wants_three() {
         let mut game = Game::new();
-        game.plan(&[("Ahri", None), ("Jhin", Some(3))]);
-        game.shop = game.cards(["Ahri", "Jhin", "", "", ""]);
+        game.plan(&[("Ahri", None), ("Zoe", Some(3))]);
+        game.shop = game.cards(["Ahri", "Zoe", "", "", ""]);
         game.field("Ahri", 2, 0);
-        game.field("Jhin", 2, 0);
+        game.field("Zoe", 2, 0);
         assert_eq!(game.buys(), [(1, Why::Copy)]);
         // Somebody unknown was sold for just as much as Ahri is worth.
         let ahri = game.at("Ahri");
@@ -704,6 +722,21 @@ mod tests {
         hand.see_sale(cost, Some(cost), &game.units, comp, names);
         assert_eq!(hand.copies(ahri), 3);
         assert_eq!(game.buys(), [(1, Why::Copy)]);
+    }
+
+    #[test]
+    fn late_champions_wait_for_a_high_level() {
+        let mut game = Game::new();
+        game.plan(&[("Ahri", None)]);
+        game.late = vec![game.at("Jhin")];
+        game.shop = game.cards(["Jhin", "Zoe", "", "", ""]);
+        assert!(game.buys().is_empty());
+        game.level = Some(LATE);
+        assert_eq!(game.buys(), [(0, Why::Late)]);
+        game.hold("Jhin", 2);
+        assert_eq!(game.buys(), [(0, Why::Stars(2))]);
+        game.hold("Jhin", 3);
+        assert!(game.buys().is_empty());
     }
 
     #[test]

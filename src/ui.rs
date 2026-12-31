@@ -48,6 +48,7 @@ pub mod sign {
     pub const ROLL: char = '\u{e72c}';
     pub const SAVE: char = '\u{e8c7}';
     pub const STAR: char = '\u{e734}';
+    pub const STARRED: char = '\u{e735}';
     pub const UNLOCK: char = '\u{e785}';
     pub const UP: char = '\u{e70e}';
 }
@@ -91,6 +92,8 @@ pub enum Action {
     Language(usize),
     Tab(Tab),
     Comp(Option<usize>),
+    /// Keeps a comp at the top of the lists, or not any more.
+    Pin(usize),
     /// Asks for help with a locked champion, or not any more.
     Ask(usize),
     /// Tells what is special in this match.
@@ -129,6 +132,8 @@ pub fn tier_color(tier: &str) -> Color {
         Some('A') => ORANGE,
         Some('B') => YELLOW,
         Some('C') => GREEN,
+        // Good only with the right augment, item or encounter.
+        Some('X') => BLUE,
         _ => GREY,
     }
 }
@@ -170,6 +175,8 @@ pub enum Trail {
     Switch(f32),
     Tier(String),
     Items(Vec<String>),
+    /// Whether a comp is pinned, and its place in the guide.
+    Pin(bool, usize),
     Choice(Vec<(&'static str, bool, Action)>),
 }
 
@@ -185,7 +192,7 @@ impl Trail {
             Self::Sign(_) => 12.0,
             Self::Check => 14.0,
             Self::Switch(_) => 40.0,
-            Self::Tier(_) => 22.0,
+            Self::Tier(_) | Self::Pin(..) => 22.0,
             Self::Items(items) => items.len() as f32 * (ITEM + 3.0) - 3.0,
             Self::Choice(all) => {
                 let widths = all.iter().map(|(text, ..)| choice_width(text));
@@ -542,6 +549,21 @@ impl Part {
                     let x = place as f32 * (ITEM + 3.0);
                     self.item(square(ITEM).moved(x, 0.0), id);
                 }
+            }
+            Trail::Pin(on, comp) => {
+                let (sign, color) = if *on {
+                    (sign::STARRED, YELLOW)
+                } else {
+                    (sign::STAR, THIRD)
+                };
+                self.sign(at, sign, 15, color);
+                self.zones.push(Zone {
+                    // Easy to hit without choosing the comp by mistake.
+                    at: Rect::new(at.x - BETWEEN, at.y, at.w + BETWEEN + PAD, at.h),
+                    action: Action::Pin(*comp),
+                    light: square(30.0).moved(-4.0, 0.0),
+                    radius: 8.0,
+                });
             }
             Trail::Choice(all) => {
                 let widths: Vec<f32> = all.iter().map(|(text, ..)| choice_width(text)).collect();

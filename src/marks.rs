@@ -54,10 +54,11 @@ const GOLD: Color = ui::YELLOW.rgb;
 /// How much there is of a champion of the plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
+    /// A small sign tells where it will stand.
     Missing,
     /// On sale right now.
     InShop,
-    /// Bought: a small sign tells where to put it.
+    /// Bought.
     Held,
     /// It fought already, so it most likely stands here. Only its items and
     /// stars are drawn, below its feet.
@@ -71,8 +72,6 @@ pub struct Placed {
     pub col: usize,
     pub cost: u8,
     pub id: String,
-    /// Stands in for a missing icon.
-    pub name: String,
     pub items: Vec<String>,
     pub stars: u8,
     pub state: State,
@@ -368,85 +367,42 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
     let mut canvas = Canvas::new([left - 2.0, top - 2.0, right + 2.0, bottom + 2.0]);
     let color = ui::cost_color(unit.cost).rgb;
     let icon = icons.get(&unit.id);
-    if unit.state >= State::Held {
-        // Out of the way at the lower edge: who belongs here, how many stars
-        // it needs and which items.
-        let size = 19.0 * scale;
-        let y = y + 24.0 * scale;
-        let portrait = unit.state == State::Held;
-        if portrait {
-            canvas.polygon(&hex, color, 0.7, Some(1.6 * scale));
-        }
-        let (icon_step, star_step) = (size + 2.0 * scale, 10.0 * scale);
-        let icon_count = unit.items.len() + usize::from(portrait);
-        let mut at = x - (icon_count as f32 - 1.0) * icon_step / 2.0;
-        if portrait {
-            match icon {
-                Some(icon) => canvas.icon([at, y], size, icon, size / 2.0),
-                None => canvas.disc([at, y], size / 2.0, color),
-            }
-            canvas.ring([at, y], size / 2.0, color, 1.4 * scale);
-            at += icon_step;
-        }
-        for item in &unit.items {
-            if let Some(icon) = icons.get(item) {
-                canvas.icon([at, y], size, icon, 4.5 * scale);
-            }
-            at += icon_step;
-        }
-        // Under the icons, where the hex gets narrow.
-        let y = if icon_count > 0 { y + 13.0 * scale } else { y };
-        for star in 0..unit.stars {
-            let x = x + (f32::from(star) - f32::from(unit.stars - 1) / 2.0) * star_step;
-            canvas.star([x, y], 5.6 * scale, DARK);
-            canvas.star([x, y], 4.2 * scale, GOLD);
-        }
-        return canvas;
+    // Out of the way at the lower edge, so that the board stays visible: who
+    // belongs here, how many stars it needs and which items.
+    let size = 19.0 * scale;
+    let y = y + 24.0 * scale;
+    let portrait = unit.state != State::Fielded;
+    if portrait {
+        let (line, width) = match unit.state {
+            State::InShop => (GOLD, 2.4),
+            _ => (color, 1.6),
+        };
+        canvas.polygon(&hex, line, 0.7, Some(width * scale));
     }
-    let (line, width) = match unit.state {
-        State::InShop => (GOLD, 3.6),
-        _ => (color, 2.2),
-    };
-    canvas.polygon(&hex, DARK, 0.5, None);
-    canvas.polygon(&hex, line, 0.95, Some(width * scale));
-    let (center, radius) = ([x, y - 6.0 * scale], 25.0 * scale);
-    match icon {
-        Some(icon) => canvas.icon(center, radius * 2.0, icon, radius),
-        None => {
+    let (icon_step, star_step) = (size + 2.0 * scale, 10.0 * scale);
+    let icon_count = unit.items.len() + usize::from(portrait);
+    let mut at = x - (icon_count as f32 - 1.0) * icon_step / 2.0;
+    if portrait {
+        match icon {
+            Some(icon) => canvas.icon([at, y], size, icon, size / 2.0),
             // Still on its way from the network.
-            let short: String = unit.name.chars().take(8).collect();
-            let text = Op::Text {
-                at: Rect::new(0.0, 0.0, radius * 3.0, radius),
-                text: short,
-                font: Font::Bold((14.0 * scale).max(8.0) as u16),
-                color: ui::WHITE,
-                align: Align::Center,
-                wrap: false,
-            };
-            let (left, top) = (x - radius * 1.5, center[1] - radius / 2.0);
-            canvas.over(&Canvas::drawn([left, top, radius * 3.0, radius], &[text]));
+            None => canvas.disc([at, y], size / 2.0, color),
         }
+        canvas.ring([at, y], size / 2.0, color, 1.4 * scale);
+        at += icon_step;
     }
-    canvas.ring(center, radius + scale, color, 2.0 * scale);
-    let size = 20.0 * scale;
-    let middle = (unit.items.len() as f32 - 1.0) / 2.0;
-    for (slot, item) in unit.items.iter().enumerate() {
-        let at = [
-            x + (slot as f32 - middle) * (size + 2.0 * scale),
-            y + 26.0 * scale,
-        ];
+    for item in &unit.items {
         if let Some(icon) = icons.get(item) {
-            canvas.icon(at, size, icon, 4.5 * scale);
+            canvas.icon([at, y], size, icon, 4.5 * scale);
         }
+        at += icon_step;
     }
-    let middle = (f32::from(unit.stars) - 1.0) / 2.0;
+    // Under the icons, where the hex gets narrow.
+    let y = if icon_count > 0 { y + 13.0 * scale } else { y };
     for star in 0..unit.stars {
-        let at = [
-            x + (f32::from(star) - middle) * 12.0 * scale,
-            y - 34.0 * scale,
-        ];
-        canvas.star(at, 7.4 * scale, DARK);
-        canvas.star(at, 5.6 * scale, GOLD);
+        let x = x + (f32::from(star) - f32::from(unit.stars - 1) / 2.0) * star_step;
+        canvas.star([x, y], 5.6 * scale, DARK);
+        canvas.star([x, y], 4.2 * scale, GOLD);
     }
     canvas
 }
@@ -518,7 +474,8 @@ fn label(tag: &Tag, [x, y]: [f32; 2], height: f32) -> Vec<Op> {
 fn grade(tag: &Tag, [x, y]: [f32; 2], height: f32) -> Vec<Op> {
     let size = height * 0.56;
     let color = ui::tier_color(&tag.text);
-    let chip = height * 1.5;
+    let [wide, _] = ui::measure(&tag.text, Font::Bold(size.round() as u16), None);
+    let chip = (height * 1.5).max(wide + height * 0.9);
     let best = tr("Best pick");
     let more = if tag.strong {
         let small = Font::Bold((size * 0.78).round() as u16);
@@ -786,7 +743,6 @@ mod tests {
             col,
             cost: 4,
             id: "DA_19_Ahri".into(),
-            name: "Ahri".into(),
             items: vec!["DA_AdaptiveHelm".into()],
             stars: 3,
             state,
@@ -834,21 +790,28 @@ mod tests {
         let units = [unit(3, 6, State::Missing), unit(0, 0, State::InShop)];
         let canvas = marks.paint_board(&units);
         let screen = Screen::new(FULL_HD);
-        let alpha = |canvas: &Canvas, row, col| {
-            let (x, y) = hex_center(row, col);
-            // Beside the name, which may leave a hole in the middle.
-            let [x, y] = screen.board(x, y + 0.6);
-            canvas.pixel(x, y)[3]
+        // The middle of the left edge.
+        let edge = |canvas: &Canvas, row, col| {
+            let hex = screen.hex(row, col);
+            let left = hex.iter().map(|corner| corner[0]).fold(f32::MAX, f32::min);
+            let ends = hex.iter().filter(|corner| corner[0] < left + 12.0);
+            let ends: Vec<_> = ends.collect();
+            let middle = |axis: usize| {
+                ends.iter().map(|corner| corner[axis]).sum::<f32>() / ends.len() as f32
+            };
+            canvas.pixel(middle(0), middle(1))[3]
         };
-        assert!(alpha(&canvas, 3, 6) > 120 && alpha(&canvas, 0, 0) > 120);
-        assert_eq!((alpha(&canvas, 3, 5), alpha(&canvas, 1, 3)), (0, 0));
+        assert!(edge(&canvas, 3, 6) > 60 && edge(&canvas, 0, 0) > 60);
+        assert_eq!((edge(&canvas, 3, 5), edge(&canvas, 1, 3)), (0, 0));
         assert!(canvas.is_premultiplied());
-        // Once bought, the middle of the hex is free again.
-        let canvas = marks.paint_board(&[unit(3, 6, State::Held)]);
+        // The middle of the hex stays free, whether it is bought or not.
         let (x, y) = hex_center(3, 6);
         let [x, y] = screen.board(x, y);
-        assert_eq!(canvas.pixel(x, y), [0; 4]);
-        assert_eq!(marks.tiles.len(), 1);
+        for state in [State::Missing, State::InShop, State::Held] {
+            let canvas = marks.paint_board(&[unit(3, 6, state)]);
+            assert_eq!(canvas.pixel(x, y), [0; 4]);
+            assert_eq!(marks.tiles.len(), 1);
+        }
         // After a fight only stars and items are left, below the feet.
         let canvas = marks.paint_board(&[unit(3, 6, State::Fielded)]);
         let painted = canvas.pixels.as_chunks::<4>().0.iter().enumerate();

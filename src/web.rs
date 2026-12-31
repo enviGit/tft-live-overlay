@@ -40,7 +40,7 @@ const COMPS: &str = "https://tftacademy.com/api/tierlist/comps";
 const AUGMENTS: &str = "https://tftacademy.com/api/tierlist/augments";
 const ITEMS: &str = "https://tftacademy.com/api/tierlist/items";
 /// Files of an older shape are downloaded again.
-const SHAPE: u64 = 4;
+const SHAPE: u64 = 5;
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
 /// Comps change with a patch, not during an evening.
 const MAX_AGE_SECS: u64 = 12 * 60 * 60;

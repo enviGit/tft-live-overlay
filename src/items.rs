@@ -20,6 +20,8 @@ pub type Held = BTreeMap<String, u8>;
 /// More at once would only hide the rest.
 const BUILDS: usize = 3;
 const COMPONENTS: usize = 2;
+/// The component to look for belongs to one of so many missing items.
+const NEXT_ITEMS: usize = 3;
 /// Other choices next to an item that is not the best one.
 const CHOICES: usize = 2;
 /// Finished things on the bench that nobody asked for.
@@ -507,8 +509,8 @@ impl<'a> Facts<'a> {
         found
     }
 
-    /// Components to look for. Those at hand are not among them, unless
-    /// another one of the same kind finishes something.
+    /// Components to look for: those that finish an item with one at hand, or
+    /// else the one that is of use for most of the items to come.
     fn to_find(
         &self,
         comp: Option<&Comp>,
@@ -521,32 +523,46 @@ impl<'a> Facts<'a> {
                 *left.entry(*id).or_default() += count;
             }
         }
-        let spare = left.clone();
-        // One that finishes something at once goes first.
-        let (mut last, mut open) = (Vec::new(), Vec::new());
+        let mut found: Vec<String> = Vec::new();
         for ([first, second], _) in missing {
-            match (take(&mut left, first), take(&mut left, second)) {
-                (true, false) => last.push(second),
-                (false, true) => last.push(first),
-                (false, false) => open.extend([first, second]),
-                (true, true) => {}
+            let other = match (take(&mut left, first), take(&mut left, second)) {
+                (true, false) => second,
+                (false, true) => first,
+                _ => continue,
+            };
+            if found.len() < COMPONENTS && !found.contains(other) {
+                found.push(other.clone());
             }
         }
-        let carousel = comp.into_iter().flat_map(|comp| &comp.carousel);
-        let carousel: Vec<_> = carousel.filter(|id| open.contains(id)).collect();
-        let (new, more): (Vec<_>, Vec<_>) = carousel
-            .into_iter()
-            .chain(open)
-            .partition(|id| count(&spare, id) == 0);
-        // Without a comp nothing calls for a second one.
-        let more = more.into_iter().filter(|_| comp.is_some());
-        let mut found: Vec<String> = Vec::new();
-        for id in last.into_iter().chain(new).chain(more) {
-            if found.len() < COMPONENTS && !found.contains(id) {
-                found.push(id.clone());
-            }
+        if found.is_empty() {
+            found.extend(self.most_useful(comp, missing));
         }
         found
+    }
+
+    /// The component that most of the missing items need. What else is good for
+    /// the champion that comes first counts as well.
+    fn most_useful(
+        &self,
+        comp: Option<&Comp>,
+        missing: &[(&[String; 2], usize)],
+    ) -> Option<String> {
+        let (_, champion) = missing.first()?;
+        let good = self.names.champions[*champion].good.iter();
+        let good = good.filter_map(|id| self.names.recipes.get(id));
+        let good: Vec<&[String; 2]> = good.collect();
+        let carousel = comp.map_or(&[][..], |comp| &comp.carousel);
+        let worth = |id: &String| {
+            let now = missing.iter().filter(|(recipe, _)| recipe.contains(id));
+            let later = good.iter().filter(|recipe| recipe.contains(id));
+            // The guide has an order of its own.
+            let place = carousel.iter().position(|other| other == id);
+            let place = place.map_or(0, |at| 3_usize.saturating_sub(at));
+            2 * now.count() + later.count() + place
+        };
+        let next = missing.iter().take(NEXT_ITEMS);
+        let next = next.flat_map(|(recipe, _)| recipe.iter());
+        next.min_by_key(|id| Reverse(worth(id))).cloned()
     }
 
     /// Good items that the components at hand make for a champion that still
@@ -853,7 +869,7 @@ mod tests {
         let carry = comp.carry.unwrap();
         // Nothing held: only what to look for.
         let found = game.facts().items(Some(&comp));
-        assert!(found.builds.is_empty() && found.next.len() == COMPONENTS);
+        assert!(found.builds.is_empty() && found.next.len() == 1);
 
         let [first, second] = game.names.recipes[DEATHBLADE].clone();
         game.hold(&[&first, &second]);
@@ -1203,10 +1219,44 @@ mod tests {
         let mut game = Game::new();
         let olaf = game.names.by_id("DA_Olaf19").unwrap();
         game.field(olaf, 2, &[]);
-        assert_eq!(game.facts().items(None).next, [vest, cloak]);
+        // Two of the three good items need a belt.
+        assert_eq!(game.facts().items(None).next, ["DA_Component_GiantsBelt"]);
         game.hold(&[cloak]);
-        let next = game.facts().items(None).next;
-        assert_eq!(next[0], vest);
-        assert!(!next.iter().any(|id| id == cloak));
+        assert_eq!(game.facts().items(None).next, [vest]);
+    }
+
+    /// From a real match: the components at hand make no Void Staff, but a Blue
+    /// Buff, and that is said without a fight in between.
+    #[test]
+    fn components_at_hand_make_the_next_best_item() {
+        let mut game = Game::new();
+        let mel = game.names.by_id("DA_Mel19").unwrap();
+        let mut comp = game.comp("reroll2");
+        comp.board.truncate(1);
+        comp.board[0].champion = mel;
+        comp.board[0].items = vec!["DA_VoidStaff".into()];
+        (comp.carry, comp.core) = (Some(mel), None);
+        let tear = "DA_Component_TearOfTheGoddess";
+        game.hold(&["DA_Component_BFSword", tear, tear, "DA_Component_GiantsBelt"]);
+        let found = game.facts().items(Some(&comp));
+        let builds: Vec<_> = found.builds.iter().map(|one| &*one.item).collect();
+        assert_eq!(builds, ["DA_BlueBuff"]);
+    }
+
+    /// Armor makes more items for a tank than anything else.
+    #[test]
+    fn the_most_useful_component_is_looked_for() {
+        let mut game = Game::new();
+        let yorick = game.names.by_id("DA_Yorick19").unwrap();
+        let mut comp = game.comp("reroll2");
+        comp.board.truncate(1);
+        comp.board[0].champion = yorick;
+        let items = ["DA_Crownguard", "DA_WarmogsArmor", "DA_GargoyleStoneplate"];
+        comp.board[0].items = items.map(str::to_owned).to_vec();
+        (comp.carry, comp.core) = (Some(yorick), None);
+        comp.carousel.clear();
+        game.field(yorick, 1, &["DA_Crownguard"]);
+        let next = game.facts().items(Some(&comp)).next;
+        assert_eq!(next, ["DA_Component_ChainVest"]);
     }
 }

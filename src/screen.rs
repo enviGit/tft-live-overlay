@@ -285,27 +285,42 @@ struct Watch {
 /// Something that keeps moving, such as an animation, is read this often.
 const MOVING: Duration = Duration::from_secs(2);
 const LONGEST_WAIT: Duration = Duration::from_secs(8);
+/// The augments fly in on cards that never stand still, and the player waits
+/// for them.
+const HASTE: Duration = Duration::from_millis(500);
 
 impl Watch {
     /// True when the part changed and has settled, or could not be read before
     /// and deserves another try.
     fn is_due(&mut self, look: Vec<u8>, now: Instant) -> bool {
+        self.is_due_within(look, now, MOVING, LONGEST_WAIT)
+    }
+
+    /// `moving` and `longest` are the waits for something that keeps moving, and
+    /// for something that could not be read again and again.
+    fn is_due_within(
+        &mut self,
+        look: Vec<u8>,
+        now: Instant,
+        moving: Duration,
+        longest: Duration,
+    ) -> bool {
         let settled = !differ(&self.last, &look);
         self.last = look;
         let rested = |wait: Duration| {
             self.last_read
                 .is_none_or(|last| now.duration_since(last) >= wait)
         };
-        let retry = Duration::from_millis(400 << self.misses.min(5)).min(LONGEST_WAIT);
+        let retry = Duration::from_millis(400 << self.misses.min(5)).min(longest);
         let due = if !differ(&self.read, &self.last) {
             self.moving_since = None;
             self.misses > 0 && rested(retry)
         } else if settled {
             // Changes that keep giving nothing are not worth every tick.
-            self.misses < 3 || rested(MOVING)
+            self.misses < 3 || rested(moving)
         } else {
             let since = *self.moving_since.get_or_insert(now);
-            now.duration_since(since) >= MOVING && rested(retry)
+            now.duration_since(since) >= moving && rested(retry)
         };
         if due {
             self.read.clone_from(&self.last);
@@ -833,7 +848,15 @@ impl Eyes {
         let part = self.names_of_offer.unwrap_or(OFFER_NAMES);
         let look = capture(&place(area, part), 1.0, u32::MAX)?.look(8);
         let misses = self.watches.offer.misses;
-        if !self.watches.offer.is_due(look, Instant::now()) {
+        let now = Instant::now();
+        let is_due = if self.names_of_offer.is_none() {
+            let longest = 2 * HASTE;
+            let watch = &mut self.watches.offer;
+            watch.is_due_within(look, now, HASTE, longest)
+        } else {
+            self.watches.offer.is_due(look, now)
+        };
+        if !is_due {
             return Ok(());
         }
         // The names stand somewhere else than expected, perhaps.
