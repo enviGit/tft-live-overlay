@@ -153,11 +153,14 @@ $twin.name = "Kai'Sa Draven Flex"; $twin.tier = "B"; $twin.tips = @(); $twin.boa
 $late = @(@{ id = "DA_Rell19"; level = 9; instead = @(); items = @() }, @{ id = "DA_Yorick19"; level = $null; instead = @("DA_Illaoi19"); items = @() })
 $twin | Add-Member -NotePropertyName late -NotePropertyValue $late
 $twin.early = @(@{ id = "DA_Olaf19"; items = @() }, @{ id = "DA_Sett19"; items = @() }, @{ id = "DA_Zoe19"; items = @() }, @{ id = "DA_Draven19"; items = @("DA_InfinityEdge", "DA_RedBuff") })
-@{ shape = 5; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
+@{ shape = 6; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
 $grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
-@{ shape = 5; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
+@{ shape = 6; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
 $kinds = Join-Path $data "items.json"
-@{ shape = 5; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A"; DA_Artifact_TitanicHydra = "S"; DA_Artifact_Fishbones = "B"; DA_Artifact_Mittens = "A"; DA_Artifact_GoldCollector = "S" } } | ConvertTo-Json | Set-Content $kinds
+@{ shape = 6; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A"; DA_Artifact_TitanicHydra = "S"; DA_Artifact_Fishbones = "B"; DA_Artifact_Mittens = "A"; DA_Artifact_GoldCollector = "S" } } | ConvertTo-Json | Set-Content $kinds
+# Nothing new from BunnyMuffins, so the comps of the program stay.
+$bunny = Join-Path $data "bunny.json"
+@{ shape = 6; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $bunny
 # Tips and rivals are off until somebody switches them on.
 @{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19"); advice = $true; rivals = $true } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
 function Test-Drawing([string]$Title) {
@@ -730,12 +733,21 @@ try {
         Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time }
         Close-Program "during a match, $time"
     }
-    # Once for real, as on a new computer: the comps and grades of TFTAcademy.
-    Remove-Item $academy, $graded, $kinds, (Join-Path $beside "tft-live-settings.json")
+    # Once for real, as on a new computer: comps and grades from the web.
+    Remove-Item $academy, $graded, $kinds, $bunny, (Join-Path $beside "tft-live-settings.json")
     $process = Start-Process $Exe -PassThru
     Expect "comps from TFTAcademy" { param($s) $s.comps -gt 10 } 20
     "Comps with things of traits: $((Get-State).things)"; Expect "idols and instruments" { param($s) $s.things -gt 0 }
-    "Comps: $((Get-State).comps)"
+    Expect "an answer about BunnyMuffins" { param($s) $s.bunny_look -match "Done|Failed" } 30
+    # Some sites turn machines of data centers away.
+    if ((Get-State).bunny_look -eq "Failed") { "SKIP  comps from BunnyMuffins: no answer to this machine" }
+    else {
+        Expect "comps from BunnyMuffins" { param($s) $s.bunny -gt 10 }
+        foreach ($one in (Get-Content $bunny -Raw | ConvertFrom-Json).list) {
+            "Bunny: $($one.tier) $($one.name) | $($one.tempo) | $($one.carry) | $($one.board.Count) champions, $(@($one.things).Count) things, $(@($one.augments).Count) augments, core $($one.core), needs $($one.needs)"
+        }
+    }
+    "Comps: $((Get-State).comps), ideas: $((Get-State).groups)"
     Expect "grades from TFTAcademy" { (Test-Path $graded) -and ((Get-Content $graded -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 200 } 20
     Expect "tiers of items" { (Test-Path $kinds) -and ((Get-Content $kinds -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 10 } 20
     Expect "no tips and no rivals at first" { param($s) $s.playing -and $s.shop.Count -eq 5 -and $s.buy -eq "" -and $s.fits.Count -eq 0 -and $s.rivals.Count -eq 0 -and $null -eq $s.chance }
@@ -753,6 +765,14 @@ try {
     Save-Scrolled "updates"; Push "Back"
     Close-Program "after the download"
     if (Test-Path (Join-Path $beside "tft-live-report.txt")) { $failed += "a report was written" }
+
+    # A comp that both have, with its variants.
+    if (Test-Path $bunny) {
+        @{ comp = "BunnyMuffins/Zeri Fast 9"; shots = $true; updates = $false } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
+        $process = Start-Process $Exe -PassThru
+        Expect "a comp with variants" { param($s) $s.comp -eq "Zeri Fast 9" }
+        Push "Open(Guide)"; Save-Panel "variants"; Close-Program "after the variants"
+    }
 
     # The comp that puts the most next to its champions, such as the idol of Rock.
     $rich = (Get-Content $academy -Raw | ConvertFrom-Json).list | Sort-Object { @($_.things).Count } -Descending | Select-Object -First 1

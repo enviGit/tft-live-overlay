@@ -9,6 +9,7 @@ mod anvils;
 mod augments;
 mod bench;
 mod board;
+mod bunny;
 mod client;
 mod coach;
 mod digits;

@@ -1095,9 +1095,17 @@ impl Pages<'_> {
                 .trail(Trail::Value(tr("Check").into(), BLUE))
                 .action(action),
         };
+        let mut age = first_up(&looked(engine.lists()));
+        if engine.is_page_silent() {
+            let silent = fill(
+                "No answer from {source}, its last comps stay",
+                &[("source", &guide::OWN)],
+            );
+            age += &format!("\n{silent}");
+        }
         let lists = Row::new(tr("Comps and grades"))
             .lead(Lead::Sign(sign::STAR, ORANGE))
-            .sub(first_up(&looked(engine.lists())));
+            .sub(age);
         let mut rows = vec![check(lists, engine.lists(), Action::CheckLists)];
         if let Some(patch) = &engine.patch {
             let own = patch_of(&engine.guide.version);
@@ -1170,7 +1178,8 @@ impl Pages<'_> {
                 all.sort_by_key(|at| guide::place(&comps[*at]));
                 let row = |at: usize| {
                     let comp = &comps[at];
-                    let sub = format!("{} \u{b7} {}", tempo(comp), comp.source);
+                    let sources = engine.guide.sources(at).join(", ");
+                    let sub = format!("{} \u{b7} {sources}", tempo(comp));
                     self.comp_row(at, comp).sub(sub)
                 };
                 all.into_iter().map(row).collect()
@@ -1199,12 +1208,10 @@ impl Pages<'_> {
         }
     }
 
-    /// Variants of a comp share one place in a list. It belongs to the chosen
-    /// one, or else to the best.
+    /// Variants of a comp share one place in a list, whoever wrote them. It
+    /// belongs to the chosen one, or else to the best.
     fn is_listed(&self, at: usize) -> bool {
-        let guide = &self.engine.guide;
-        let same = |other: &usize| guide.comps[*other].source == guide.comps[at].source;
-        let same: Vec<usize> = guide.variants(at).into_iter().filter(same).collect();
+        let same = self.engine.guide.variants(at);
         let chosen = self.engine.chosen().filter(|chosen| same.contains(chosen));
         chosen.or(same.first().copied()) == Some(at)
     }
@@ -1254,6 +1261,7 @@ impl Pages<'_> {
             } else {
                 self.difference(comp, other)
             };
+            let sub = format!("{}\n{sub}", other.source);
             self.comp_row(at, other).sub(sub)
         });
         body.heading(tr("Variants"));
@@ -1419,8 +1427,13 @@ impl Pages<'_> {
             let text = fill("Late game from {name}", &[("name", &name)]);
             body.small(&text, THIRD, Align::Center);
         }
+        // Its early game is not from there.
+        let also = match comp.source {
+            guide::OWN if !comp.early.is_empty() => format!(", {ACADEMY}"),
+            _ => String::new(),
+        };
         body.small(
-            &format!("{}: {}", tr("Source"), comp.source),
+            &format!("{}: {}{also}", tr("Source"), comp.source),
             THIRD,
             Align::Center,
         );

@@ -1,5 +1,6 @@
 //! Comps to choose from: the ones that come with the program and those from
-//! TFTAcademy, kept on disk between the runs.
+//! BunnyMuffins and TFTAcademy, kept on disk between the runs. Guides to the
+//! same idea are variants of one comp, whoever wrote them.
 
 use std::{cmp::Reverse, collections::BTreeMap};
 
@@ -87,8 +88,9 @@ impl Late {
 }
 
 /// Something that a trait puts on the board besides champions, and part of its
-/// name at TFTAcademy.
-const THINGS: [(&str, &str); 3] = [
+/// name in the guides.
+const THINGS: [(&str, &str); 4] = [
+    ("BeachPopInstrument", "Beach Pop"),
     ("InfernalIdol", "Rock"),
     ("Maracas", "Beach Pop"),
     ("Ukelele", "Beach Pop"),
@@ -116,10 +118,9 @@ impl Thing {
         json!({ "from": self.from, "row": self.row, "col": self.col })
     }
 
-    fn academy(unit: &Value) -> Option<Self> {
-        let id = unit["apiName"].as_str()?;
+    /// From its name in a guide and its place, counted row by row.
+    pub fn of(id: &str, place: usize) -> Option<Self> {
         let (_, from) = THINGS.iter().find(|(part, _)| id.contains(part))?;
-        let place = unit["boardIndex"].as_u64()? as usize;
         (place < ROWS * COLUMNS).then(|| Self {
             from: (*from).to_owned(),
             row: place / COLUMNS,
@@ -134,6 +135,8 @@ pub struct Comp {
     /// A letter, or empty for situational comps.
     pub tier: String,
     pub source: &'static str,
+    /// What its source calls the comp that this is a variant of.
+    pub family: Option<String>,
     /// Key of the levelling plan.
     pub tempo: Option<String>,
     pub board: Vec<Spot>,
@@ -194,19 +197,32 @@ impl Comp {
         self.board.iter().any(|spot| spot.champion == champion)
     }
 
-    /// The same idea: played the same way with one other champion at most.
-    /// Comps around one augment have no tier and stay on their own.
+    /// Whether a champion wears two items or more.
+    pub fn is_geared(&self, champion: usize) -> bool {
+        let mut spots = self.board.iter();
+        spots.any(|spot| spot.champion == champion && spot.items.len() >= 2)
+    }
+
+    /// The same idea: a source says so, or both are made for the same augment,
+    /// or they are played the same way with one other champion at most. It may
+    /// be two when each of them gives items to the carry of the other one.
     fn is_variant_of(&self, other: &Self) -> bool {
-        let rated = |comp: &Self| !matches!(&*comp.tier, "" | "X");
+        if self.source == other.source && self.family.is_some() && self.family == other.family
+            || self.needs.is_some() && self.needs == other.needs
+        {
+            return true;
+        }
+        let rated = |comp: &Self| !matches!(&*comp.tier, "" | SITUATIONAL);
+        if !rated(self) || !rated(other) || self.tempo != other.tempo {
+            return false;
+        }
         let missing = |from: &Self, to: &Self| {
             let all = from.champions().into_iter();
             all.filter(|at| !to.has(*at)).count()
         };
-        rated(self)
-            && rated(other)
-            && self.tempo == other.tempo
-            && missing(self, other) <= 1
-            && missing(other, self) <= 1
+        let shares = |from: &Self, to: &Self| from.carry.is_some_and(|at| to.is_geared(at));
+        let apart = missing(self, other).max(missing(other, self));
+        apart <= 1 || apart == 2 && shares(self, other) && shares(other, self)
     }
 
     pub fn difference(&self, other: &Self) -> Difference {
@@ -258,6 +274,7 @@ impl Comp {
             things: things.filter_map(Thing::parse).collect(),
             carry: data["carry"].as_str().and_then(|id| names.by_id(id)),
             core: data["core"].as_str().map(str::to_owned),
+            family: data["family"].as_str().map(str::to_owned),
             needs: data["needs"].as_str().map(str::to_owned),
             early: kits("early"),
             other: kits("other"),
@@ -287,6 +304,7 @@ impl Comp {
         json!({
             "carry": self.carry.map(|at| &names.champions[at].id),
             "core": self.core,
+            "family": self.family,
             "needs": self.needs,
             "early": kits(&self.early),
             "late": self.late.iter().map(|one| one.save(names)).collect::<Vec<_>>(),
@@ -412,11 +430,61 @@ impl Guide {
         self.comps.iter().position(|comp| comp.key() == key)
     }
 
-    /// Replaces the comps from TFTAcademy.
-    pub fn set_academy(&mut self, comps: Vec<Comp>) {
-        self.comps.retain(|comp| comp.source != ACADEMY);
+    /// Replaces the comps of a source, unless there are no new ones.
+    pub fn set_comps(&mut self, source: &str, mut comps: Vec<Comp>) {
+        if comps.is_empty() {
+            return;
+        }
+        // The hints that come with the program go on with the same comp.
+        let silent = |comp: &&mut Comp| comp.source == OWN && comp.tips.is_empty();
+        for comp in comps.iter_mut().filter(silent) {
+            let mut all = self.comps.iter();
+            let same = all.find(|old| old.key() == comp.key() && old.is_variant_of(comp));
+            comp.tips = same.map(|old| old.tips.clone()).unwrap_or_default();
+        }
+        self.comps.retain(|comp| comp.source != source);
         self.comps.extend(comps);
         self.leads = find_leads(&self.comps);
+        self.borrow_starts();
+    }
+
+    /// BunnyMuffins does not say who holds out until the comp is ready, or what
+    /// to take from the carousel. The closest variant from TFTAcademy does.
+    fn borrow_starts(&mut self) {
+        for at in 0..self.comps.len() {
+            if self.comps[at].source != OWN {
+                continue;
+            }
+            let variants = self.variants(at).into_iter();
+            let variants = variants.filter(|other| self.comps[*other].source == ACADEMY);
+            let closest = variants
+                .filter(|other| !self.comps[*other].early.is_empty())
+                .max_by_key(|other| (self.shared(at, *other), Reverse(*other)));
+            let from = closest.map(|other| &self.comps[other]);
+            let (early, carousel) = from.map_or_else(Default::default, |from| {
+                (from.early.clone(), from.carousel.clone())
+            });
+            (self.comps[at].early, self.comps[at].carousel) = (early, carousel);
+        }
+    }
+
+    /// How many champions two comps have in common.
+    fn shared(&self, one: usize, other: usize) -> usize {
+        let all = self.comps[other].champions().into_iter();
+        all.filter(|champion| self.comps[one].has(*champion))
+            .count()
+    }
+
+    /// Who wrote the guides to this idea, the source of the comp itself first.
+    pub fn sources(&self, at: usize) -> Vec<&'static str> {
+        let mut found = vec![self.comps[at].source];
+        for other in self.variants(at) {
+            let source = self.comps[other].source;
+            if !found.contains(&source) {
+                found.push(source);
+            }
+        }
+        found
     }
 
     pub fn set_item_tiers(&mut self, tiers: BTreeMap<String, String>) {
@@ -444,10 +512,7 @@ impl Guide {
     /// says so: a guide that is silent about it borrows from the closest one.
     pub fn late(&self, at: usize) -> Option<(usize, Vec<Late>)> {
         let comp = self.comps.get(at)?;
-        let shared = |other: usize| {
-            let all = self.comps[other].champions().into_iter();
-            all.filter(|champion| comp.has(*champion)).count()
-        };
+        let shared = |other: usize| self.shared(at, other);
         let from = if comp.late.is_empty() {
             let others = 0..self.comps.len();
             let others = others.filter(|other| !self.comps[*other].late.is_empty());
@@ -491,17 +556,18 @@ impl Guide {
     }
 }
 
+/// For each comp the best one of its kind. A variant of a variant belongs to it
+/// as well.
 fn find_leads(comps: &[Comp]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..comps.len()).collect();
-    // Stable, so of equal ones the first in the list leads.
-    order.sort_by_key(|at| place(&comps[*at]));
+    // Of equal ones TFTAcademy leads, whose guides say more. Stable, so after
+    // that the first in the list.
+    order.sort_by_key(|at| (place(&comps[*at]), comps[*at].source != ACADEMY));
     let mut leads: Vec<usize> = (0..comps.len()).collect();
-    let mut found: Vec<usize> = Vec::new();
-    for at in order {
-        let mut known = found.iter();
-        match known.find(|lead| comps[at].is_variant_of(&comps[**lead])) {
-            Some(lead) => leads[at] = *lead,
-            None => found.push(at),
+    for (done, at) in order.iter().enumerate() {
+        let mut known = order[..done].iter();
+        if let Some(other) = known.find(|other| comps[*at].is_variant_of(&comps[**other])) {
+            leads[*at] = leads[*other];
         }
     }
     leads
@@ -531,7 +597,11 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
         .filter_map(|guide| {
             let mut taken = Vec::new();
             let units = guide["finalComp"].as_array()?.iter();
-            let things = units.clone().filter_map(Thing::academy).collect();
+            let things = units.clone().filter_map(|unit| {
+                let place = unit["boardIndex"].as_u64()? as usize;
+                Thing::of(unit["apiName"].as_str()?, place)
+            });
+            let things = things.collect();
             let board: Vec<Spot> = units
                 .filter_map(|unit| {
                     let place = unit["boardIndex"].as_u64()? as usize;
@@ -591,6 +661,7 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
                 name: guide["title"].as_str()?.to_owned(),
                 tier: guide["tier"].as_str().unwrap_or_default().to_owned(),
                 source: ACADEMY,
+                family: None,
                 tempo: tempo_for(guide["style"].as_str().unwrap_or_default()),
                 board,
                 things,
@@ -702,7 +773,7 @@ mod tests {
             // On the own board already, so there is nothing to say about it.
             late(own.board[0].champion, None, &[stranger]),
         ];
-        guide.set_academy(vec![other]);
+        guide.set_comps(ACADEMY, vec![other]);
         let expected = vec![late(joins, Some(9), &[]), late(better, None, &[old])];
         assert_eq!(guide.late(0), Some((5, expected)));
         assert_eq!(guide.late(1), None);
@@ -738,10 +809,80 @@ mod tests {
         );
         let mut alone = other.clone();
         alone.tier = "X".into();
-        guide.set_academy(vec![other, alone]);
-        // Both are rated S, so the one that comes first leads.
-        assert_eq!((guide.lead(5), guide.variants(5)), (1, vec![1, 5]));
+        guide.set_comps(ACADEMY, vec![other, alone]);
+        // Both are rated S, so TFTAcademy leads.
+        assert_eq!((guide.lead(5), guide.variants(1)), (5, vec![5, 1]));
         assert_eq!((guide.lead(6), guide.variants(0)), (6, vec![0]));
+        assert_eq!(guide.sources(1), [OWN, ACADEMY]);
+        assert_eq!(guide.sources(0), [OWN]);
+    }
+
+    #[test]
+    fn two_sources_may_mean_the_same() {
+        let names = Names::embedded();
+        let mut guide = Guide::embedded(&names);
+        let own = guide.comps[4].clone();
+        let mut new = (0..names.champions.len()).filter(|at| !own.has(*at));
+        let mut change = |comp: &mut Comp, skip: usize, count: usize| {
+            let plain = comp.board.iter_mut().filter(|spot| spot.items.is_empty());
+            for (spot, new) in plain.skip(skip).take(count).zip(&mut new) {
+                spot.champion = new;
+            }
+        };
+        let mut two = own.clone();
+        (two.source, two.name) = (ACADEMY, "Two".into());
+        two.early = vec![Kit {
+            champion: own.board[0].champion,
+            items: Vec::new(),
+        }];
+        two.tips = vec!["Tip".into()];
+        change(&mut two, 0, 2);
+        // Two others and another carry without items: something else.
+        let mut stranger = two.clone();
+        stranger.name = "Stranger".into();
+        stranger.carry = stranger
+            .board
+            .iter()
+            .find(|spot| spot.items.is_empty())
+            .map(|spot| spot.champion);
+        assert!(two.is_variant_of(&own) && !stranger.is_variant_of(&own));
+        // Far from the first one, but close to its variant.
+        let mut four = two.clone();
+        four.name = "Four".into();
+        change(&mut four, 2, 1);
+        assert!(four.is_variant_of(&two) && !four.is_variant_of(&own));
+        guide.set_comps(ACADEMY, vec![two.clone(), four]);
+        assert_eq!(guide.variants(4).len(), 3);
+        assert_eq!(guide.comps[4].early, two.early);
+        assert!(guide.comps[0].early.is_empty());
+        // A new list of the other source keeps the hints of the program.
+        let mut fresh = own.clone();
+        fresh.tips.clear();
+        let mut hero = own.clone();
+        (hero.name, hero.tier) = ("Hero".into(), SITUATIONAL.into());
+        (hero.needs, hero.tips) = (Some("DA_Olaf19_HeroAugment".into()), Vec::new());
+        let mut other_hero = guide.comps[0].clone();
+        other_hero.name = "Other".into();
+        (other_hero.needs, other_hero.tier) = (hero.needs.clone(), SITUATIONAL.into());
+        let mut tab = guide.comps[1].clone();
+        (tab.name, tab.family) = ("Tab".into(), Some("Family".into()));
+        let mut other_tab = guide.comps[2].clone();
+        (other_tab.name, other_tab.family) = ("Other tab".into(), Some("Family".into()));
+        guide.set_comps(OWN, vec![fresh, hero, other_hero, tab, other_tab]);
+        assert_eq!(guide.comps.len(), 7);
+        let find = |name: &str| guide.comps.iter().position(|comp| comp.name == name);
+        let at = guide.find(&own.key()).unwrap();
+        assert_eq!(guide.comps[at].tips, own.tips);
+        assert!(guide.comps[find("Hero").unwrap()].tips.is_empty());
+        let same = |a: &str, b: &str| {
+            let [a, b] = [a, b].map(|name| guide.lead(find(name).unwrap()));
+            a == b
+        };
+        assert!(same("Hero", "Other") && same("Tab", "Other tab"));
+        assert!(!same("Hero", &own.name) && !same("Tab", "Hero"));
+        // Nothing new changes nothing.
+        guide.set_comps(OWN, Vec::new());
+        assert_eq!(guide.comps.len(), 7);
     }
 
     #[test]
@@ -749,6 +890,7 @@ mod tests {
         let names = Names::embedded();
         let mut guide = Guide::embedded(&names);
         guide.comps[0].core = Some("DA_KDA19_Emblem".into());
+        guide.comps[1].family = Some("Jazz".into());
         let saved = save_comps(&guide.comps, &names);
         assert_eq!(parse_comps(&saved, OWN, &names), guide.comps);
     }

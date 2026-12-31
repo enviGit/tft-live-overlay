@@ -38,7 +38,7 @@ use crate::{
     spare::Spare,
     stands,
     update::{self, Update},
-    web::{ICON, Look, News, Web},
+    web::{BUNNY_LIST, ICON, Look, News, Web},
 };
 
 /// Between two looks while a match runs, and while there is nothing to see.
@@ -353,7 +353,7 @@ pub struct Engine {
     pub update: Option<Update>,
     checked_version: Instant,
     /// When each of the lists and the version were looked up.
-    looks_at_lists: [Look; 3],
+    looks_at_lists: [Look; 4],
     pub version: Look,
     /// The newest patch of the game.
     pub patch: Option<String>,
@@ -372,7 +372,9 @@ impl Engine {
         lang::choose(settings.language);
         let (names, web) = (Names::embedded(), Web::new());
         let mut guide = Guide::embedded(&names);
-        guide.set_academy(web.comps(guide.set, false));
+        for (source, comps) in web.comps(guide.set, false) {
+            guide.set_comps(source, comps);
+        }
         guide.set_item_tiers(web.items(guide.set, false));
         let mut augments = Augments::embedded();
         augments.set_scores(&web.augments(guide.set, false));
@@ -418,7 +420,7 @@ impl Engine {
             match_start: now,
             update: None,
             checked_version: now,
-            looks_at_lists: [Look::Never; 3],
+            looks_at_lists: [Look::Never; 4],
             version: Look::Never,
             patch: None,
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
@@ -445,9 +447,19 @@ impl Engine {
         engine
     }
 
-    /// How old the comps and grades are.
+    /// How old the comps and grades are. When only the page of BunnyMuffins
+    /// does not answer, the others still count.
     pub fn lists(&self) -> Look {
-        Look::of(&self.looks_at_lists)
+        let all = &self.looks_at_lists;
+        Look::of(if self.is_page_silent() {
+            &all[..BUNNY_LIST]
+        } else {
+            all
+        })
+    }
+
+    pub fn is_page_silent(&self) -> bool {
+        self.looks_at_lists[BUNNY_LIST] == Look::Failed
     }
 
     /// Downloads comps and grades again. What is new arrives as news.
@@ -568,8 +580,9 @@ impl Engine {
         lang::choose(self.settings.language);
         self.names = Names::embedded();
         self.guide = Guide::embedded(&self.names);
-        self.guide
-            .set_academy(self.web.comps(self.guide.set, false));
+        for (source, comps) in self.web.comps(self.guide.set, false) {
+            self.guide.set_comps(source, comps);
+        }
         let tiers = self.web.items(self.guide.set, false);
         self.guide.set_item_tiers(tiers);
         self.encounters = Encounters::embedded();
@@ -603,9 +616,9 @@ impl Engine {
                     add_icons(icons);
                     self.marks.repaint();
                 }
-                News::Comps(comps) => {
+                News::Comps(source, comps) => {
                     let before = self.comp().cloned();
-                    self.guide.set_academy(comps);
+                    self.guide.set_comps(source, comps);
                     let key = self.settings.comp.as_deref();
                     self.chosen = key.and_then(|key| self.guide.find(key));
                     self.find_late();
@@ -1307,6 +1320,11 @@ impl Engine {
                 "reads": self.eyes.as_ref().map(|eyes| eyes.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),
+                "bunny": self.guide.comps.iter().filter(|one| one.family.is_some()).count(),
+                "bunny_look": format!("{:?}", self.looks_at_lists[BUNNY_LIST]),
+                "groups": (0..self.guide.comps.len()).filter(|at| {
+                    self.guide.lead(*at) == *at
+                }).count(),
                 "drawn_things": self.things(&self.placed()).len(),
                 "things": self.guide.comps.iter().filter(|one| !one.things.is_empty()).count(),
                 "buy": self.buys(";"),

@@ -11,7 +11,8 @@ As of 2026-12-31, set 19. Since November 2026 TFT has its own client on Unreal E
 | Round, level, XP, gold, shop, augments, items on the bench, cards of anvils and chests | small parts of the screen | usually within a second |
 | Augment that was taken | the card under the mouse pointer when the choice goes away; the player can correct it in the panel | at once |
 | Champions that were sold | gold that comes in, the price at the shop while one is dragged there, the key that sells (chosen in the settings, no other key is looked at) | at once with the key or by dragging, else after 3 seconds |
-| Comps, grades of augments | [TFTAcademy](https://tftacademy.com/), guides from BunnyMuffins that come with the program | twice a day at most, or when the player asks |
+| Comps | [BunnyMuffins](https://bunnymuffins.lol/meta/) and [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
+| Grades of augments | [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
 | New versions | releases of this repository | twice a day at most, or when the player asks |
 | Newest patch | list of versions of Riot's Data Dragon | at the start and with the comps |
 | Icons | [Riot Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | with a patch |
@@ -51,12 +52,14 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - **Hands of Twisted Fate.** The rewards come from the League of Legends Wiki, those of four of a kind from [TFTips](https://tftips.app/en/set19/tables/twisted-fate-hands), because players have seen other ones than the wiki lists. Take them as likely.
 - **Fitting comps** need two champions that you have, on the final board or on the guide's board for the early game. The missing copies of a pair in the shop count like one. With less than that, up to three comps with a single champion fill the list. A comp made for an augment (tier X) comes only after that augment was on offer.
 - **Taken augments.** The game writes them nowhere, so the program looks where the pointer is while a choice is open, and only then. Whoever chooses in another way corrects it in the panel.
-- **Idol and instruments.** Where the idol of Rock and the instruments of Beach Pop stand comes from the boards of TFTAcademy, so comps from BunnyMuffins have none. No source tells where Rakan's clones belong.
+- **Idol and instruments.** Where the idol of Rock and the instruments of Beach Pop stand comes from the boards of the guides. No source tells where Rakan's clones belong.
 - **What augments do** is worked out from their descriptions by `tools/make_data.py`: whether they give items, shuffle the bench or ask for places on the board. Twin Guardians keeps the two toughest champions in the first row. Strange Duet puts champions in pairs, unless there are too many of them for that. Other effects are not known.
 - **An emblem frees a place** when a champion of the comp is only there for that trait: no step of the plan may get lost, and somebody of the same cost or more has to switch on another one. The carry and champions with two items or more always stay.
 - **Grades of items** come from TFTAcademy. The best pick also weighs who in the comp can still wear the item, and which component finishes one now. Tactician's items have no grade.
 - **Duplicators** wait for the last copy of three stars in a reroll. Other comps use them for a second star: first on somebody who unlocks a champion of the comp (Annie for Tibbers), then on one that holds items. The smallest one finishes any pair of a 1-cost.
-- **Late game** comes from TFTAcademy. A guide that is silent about it borrows from the comp with the most champions in common, and the panel names it.
+- **Late game** comes from TFTAcademy. A guide that is silent about it borrows from the comp with the most champions in common, and the panel names it. Comps from BunnyMuffins take their early game and carousel from their closest variant there.
+- **BunnyMuffins** has no list for programs, only a page. Every board on it links to a team builder, and the program reads the board from that link: places, items, stars, augments, idol. The text of the guides stays on their page. When the page changes its form or does not answer, the last comps stay.
+- **Variants.** Guides to the same idea share one place in the list, whoever wrote them: those that a source puts together, those made for the same augment, and those with the same levelling plan and one other champion at most, or two when each carry wears items in both. The one with the best tier leads, and with equal tiers the one from TFTAcademy, because its guides say more.
 - **Advice** follows plain rules from the guide of the comp, not statistics.
 
 ## Languages

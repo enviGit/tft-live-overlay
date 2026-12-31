@@ -514,10 +514,12 @@ impl Facts<'_> {
             let strong = b.is_strong.cmp(&a.is_strong);
             strong.then(b.score.total_cmp(&a.score))
         });
-        let mut carries = Vec::new();
+        let (mut carries, mut leads) = (Vec::new(), Vec::new());
         found.retain(|fit| {
             let carry = self.guide.comps[fit.comp].carry;
-            let new = carry.is_none() || !carries.contains(&carry);
+            let lead = self.guide.lead(fit.comp);
+            let new = !leads.contains(&lead) && (carry.is_none() || !carries.contains(&carry));
+            leads.push(lead);
             carries.push(carry);
             new
         });
@@ -535,6 +537,7 @@ impl Facts<'_> {
         let own = self.fit(chosen, comps.get(chosen)?);
         let closer = |fit: &&Fit| {
             comps[fit.comp].carry != comps[chosen].carry
+                && self.guide.lead(fit.comp) != self.guide.lead(chosen)
                 && fit.have >= own.have + 2
                 && fit.score > own.score
         };

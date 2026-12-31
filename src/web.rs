@@ -1,5 +1,5 @@
-//! Comps and grades of augments and emblems from TFTAcademy, icons from Riot's
-//! Data Dragon. Everything runs on a background thread, once: what was
+//! Comps from BunnyMuffins and TFTAcademy, which also grades augments and items,
+//! icons from Riot's Data Dragon. Everything runs on a background thread, once: what was
 //! downloaded stays on disk. New versions of the program come from GitHub.
 //! Nothing about the player or the game is sent.
 
@@ -29,8 +29,8 @@ use windows::{
 };
 
 use crate::{
-    augments,
-    guide::{ACADEMY, Comp, academy, parse_comps, save_comps},
+    augments, bunny,
+    guide::{ACADEMY, Comp, OWN, academy, parse_comps, save_comps},
     names::Names,
     settings::beside,
     update::{self, Answer, Release, Update},
@@ -40,7 +40,8 @@ const COMPS: &str = "https://tftacademy.com/api/tierlist/comps";
 const AUGMENTS: &str = "https://tftacademy.com/api/tierlist/augments";
 const ITEMS: &str = "https://tftacademy.com/api/tierlist/items";
 /// Files of an older shape are downloaded again.
-const SHAPE: u64 = 5;
+const SHAPE: u64 = 6;
+const BUNNY: &str = "https://bunnymuffins.lol/meta/";
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
 const VERSIONS: &str = "https://ddragon.leagueoflegends.com/api/versions.json";
 /// Comps change with a patch, not during an evening.
@@ -59,7 +60,8 @@ pub type Scores = BTreeMap<String, f32>;
 pub type Tiers = BTreeMap<String, String>;
 
 pub enum News {
-    Comps(Vec<Comp>),
+    /// The source and all its comps.
+    Comps(&'static str, Vec<Comp>),
     /// Scores by id.
     Augments(Scores),
     Items(Tiers),
@@ -73,8 +75,10 @@ pub enum News {
     Patch(String),
 }
 
-/// Files of the lists from TFTAcademy.
-const LISTS: [&str; 3] = ["comps.json", "augments.json", "items.json"];
+/// Files of the lists from TFTAcademy, and of the comps from BunnyMuffins.
+const LISTS: [&str; 4] = ["comps.json", "augments.json", "items.json", "bunny.json"];
+/// The place of the last one.
+pub const BUNNY_LIST: usize = 3;
 
 /// When something was asked for on the web.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -137,22 +141,31 @@ impl Web {
         self.receiver.try_recv().ok()
     }
 
-    /// The comps from the last download, and a new download when they are old or
-    /// when it is `forced`.
-    pub fn comps(&self, set: u64, forced: bool) -> Vec<Comp> {
-        let kept = self.list(0, set, COMPS, forced, move |answer| {
+    /// The comps of each source from the last download, and a new download when
+    /// they are old or when it is `forced`.
+    pub fn comps(&self, set: u64, forced: bool) -> [(&'static str, Vec<Comp>); 2] {
+        let news = |source, comps: Vec<Comp>, names: &Names| {
+            let data = save_comps(&comps, names);
+            (!comps.is_empty()).then_some((data, News::Comps(source, comps)))
+        };
+        let theirs = self.list(0, set, COMPS, forced, move |answer| {
             let names = Names::embedded();
-            let comps = academy(answer, set, &names);
-            let data = save_comps(&comps, &names);
-            (!comps.is_empty()).then_some((data, News::Comps(comps)))
+            news(ACADEMY, academy(&json_of(answer)?, set, &names), &names)
         });
-        parse_comps(&kept, ACADEMY, &Names::embedded())
+        let own = self.list(BUNNY_LIST, set, BUNNY, forced, move |answer| {
+            let names = Names::embedded();
+            let page = String::from_utf8_lossy(answer);
+            news(OWN, bunny::comps(&page, set, &names), &names)
+        });
+        let names = Names::embedded();
+        [(ACADEMY, theirs), (OWN, own)]
+            .map(|(source, kept)| (source, parse_comps(&kept, source, &names)))
     }
 
     /// The same for the grades of augments.
     pub fn augments(&self, set: u64, forced: bool) -> Scores {
         let kept = self.list(1, set, AUGMENTS, forced, move |answer| {
-            let scores = augments::academy(answer, set);
+            let scores = augments::academy(&json_of(answer)?, set);
             (!scores.is_empty()).then(|| (json!(scores), News::Augments(scores)))
         });
         let kept = kept.as_object().into_iter().flatten();
@@ -164,7 +177,7 @@ impl Web {
     /// build, emblems, artifacts and radiant ones.
     pub fn items(&self, set: u64, forced: bool) -> Tiers {
         let kept = self.list(2, set, ITEMS, forced, move |answer| {
-            let tiers = item_tiers(answer, set);
+            let tiers = item_tiers(&json_of(answer)?, set);
             (!tiers.is_empty()).then(|| (json!(tiers), News::Items(tiers)))
         });
         let kept = kept.as_object().into_iter().flatten();
@@ -180,7 +193,7 @@ impl Web {
         set: u64,
         url: &'static str,
         forced: bool,
-        understand: impl FnOnce(&Value) -> Option<(Value, News)> + Send + 'static,
+        understand: impl FnOnce(&[u8]) -> Option<(Value, News)> + Send + 'static,
     ) -> Value {
         let path = folder().map(|folder| folder.join(LISTS[which]));
         let text = path.as_ref().and_then(|path| fs::read(path).ok());
@@ -197,9 +210,9 @@ impl Web {
             let _ = sender.send(News::List(which, Look::Now));
             spawn(move || {
                 let answer = if forced {
-                    download_json(&fresh(url))
+                    download(&fresh(url))
                 } else {
-                    download_json(url)
+                    download(url)
                 };
                 let Some((list, news)) = answer.and_then(|answer| understand(&answer)) else {
                     let _ = sender.send(News::List(which, Look::Failed));
@@ -337,8 +350,16 @@ pub fn fresh(url: &str) -> String {
 }
 
 pub fn download_json(url: &str) -> Option<Value> {
+    json_of(&download(url)?)
+}
+
+fn download(url: &str) -> Option<Vec<u8>> {
     let raw = get(&client().ok()?, url).ok()?;
-    serde_json::from_slice(&bytes_of(&raw).ok()?).ok()
+    bytes_of(&raw).ok()
+}
+
+fn json_of(raw: &[u8]) -> Option<Value> {
+    serde_json::from_slice(raw).ok()
 }
 
 pub fn bytes_of(raw: &IBuffer) -> windows::core::Result<Vec<u8>> {
