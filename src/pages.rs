@@ -12,11 +12,11 @@ use crate::{
     paint::{Align, Font},
     screen::Round,
     settings::Switch,
-    update::{self, Update},
     ui::{
         Action, BLUE, Face, GREEN, GREY, Lead, Number, ORANGE, PURPLE, Part, Pill, RED, Row,
         SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color, sign,
     },
+    update::{self, Update},
 };
 
 /// The shop itself is marked as well, so a few rows are enough.
@@ -245,7 +245,10 @@ impl Pages<'_> {
                 .opens(Screen::Comps);
         };
         let sub = match self.have(comp) {
-            Some((have, of)) if self.engine.live.playing => fill("You have {have} of {of} champions", &[("have", &have), ("of", &of)]),
+            Some((have, of)) if self.engine.live.playing => fill(
+                "You have {have} of {of} champions",
+                &[("have", &have), ("of", &of)],
+            ),
             _ => tempo(comp).into(),
         };
         let row = Row::new(&*comp.name).sub(sub).opens(Screen::Guide);
@@ -264,8 +267,8 @@ impl Pages<'_> {
                 .lead(Lead::Sign(sign::CHECK, GREEN))
         } else {
             Row::new(tr("Copy the Team Planner code"))
-            .sub(tr("The game then marks these champions in the shop"))
-            .lead(Lead::Sign(sign::COPY, BLUE))
+                .sub(tr("The game then marks these champions in the shop"))
+                .lead(Lead::Sign(sign::COPY, BLUE))
         };
         row.action(Action::CopyComp).wrap()
     }
@@ -358,9 +361,12 @@ impl Pages<'_> {
         if let Some((name, reward)) = &view.hand {
             rows.push(
                 Row::new(tr("Keep this shop until combat"))
-                .sub(fill("{name}. Reward: {reward}", &[("name", &name), ("reward", &reward)]))
-                .lead(Lead::Sign(sign::STAR, PURPLE))
-                .wrap(),
+                    .sub(fill(
+                        "{name}. Reward: {reward}",
+                        &[("name", &name), ("reward", &reward)],
+                    ))
+                    .lead(Lead::Sign(sign::STAR, PURPLE))
+                    .wrap(),
             );
         }
         for buy in view.buy.iter().filter(|buy| buy.affordable).take(BUYS) {
@@ -385,9 +391,9 @@ impl Pages<'_> {
             };
             rows.push(
                 Row::new(fill("Go to level {level}", &[("level", &level)]))
-                .sub(sub)
-                .lead(Lead::Sign(sign::LEVEL, BLUE))
-                .trail(Trail::Value(gold(price), WHITE)),
+                    .sub(sub)
+                    .lead(Lead::Sign(sign::LEVEL, BLUE))
+                    .trail(Trail::Value(gold(price), WHITE)),
             );
         }
         match &view.money {
@@ -404,9 +410,12 @@ impl Pages<'_> {
                 if let Some((price, chance)) = level {
                     rows.push(
                         Row::new(tr("Level up first, then roll"))
-                        .sub(fill("The chance grows to {chance}%", &[("chance", &chance)]))
-                        .lead(Lead::Sign(sign::LEVEL, BLUE))
-                        .trail(Trail::Value(gold(price), WHITE)),
+                            .sub(fill(
+                                "The chance grows to {chance}%",
+                                &[("chance", &chance)],
+                            ))
+                            .lead(Lead::Sign(sign::LEVEL, BLUE))
+                            .trail(Trail::Value(gold(price), WHITE)),
                     );
                 }
                 let keep = match keep {
@@ -420,14 +429,20 @@ impl Pages<'_> {
                         self.name(*champion),
                         stars(*goal)
                     ))
-                    .sub(fill("Chance about {chance}%{keep}", &[("chance", &chance), ("keep", &keep)]))
+                    .sub(fill(
+                        "Chance about {chance}%{keep}",
+                        &[("chance", &chance), ("keep", &keep)],
+                    ))
                     .lead(Lead::Sign(sign::ROLL, GREEN))
                     .trail(Trail::Value(gold(spend), WHITE)),
                 );
             }
             Some(Money::Save(missing)) => rows.push(
                 Row::new(tr("Save gold"))
-                    .sub(fill("{missing} gold to full interest", &[("missing", &missing)]))
+                    .sub(fill(
+                        "{missing} gold to full interest",
+                        &[("missing", &missing)],
+                    ))
                     .lead(Lead::Sign(sign::SAVE, ORANGE)),
             ),
             None => {}
@@ -436,8 +451,7 @@ impl Pages<'_> {
         rows.extend(view.items.gives.iter().filter_map(|one| self.to_give(one)));
         if !view.items.next.is_empty() {
             rows.push(
-                Row::new(tr("Components to look for"))
-                    .trail(Trail::Items(view.items.next.clone())),
+                Row::new(tr("Components to look for")).trail(Trail::Items(view.items.next.clone())),
             );
         }
         if rows.is_empty() {
@@ -463,7 +477,10 @@ impl Pages<'_> {
             Cause::Suits => tr("a good item here").into(),
             Cause::Step(id, step) => {
                 let name = name(id);
-                fill("completes {step} {name}", &[("step", &step), ("name", &name)])
+                fill(
+                    "completes {step} {name}",
+                    &[("step", &step), ("name", &name)],
+                )
             }
             Cause::Trait(id) => {
                 let name = name(id);
@@ -475,11 +492,7 @@ impl Pages<'_> {
 
     /// An item to build or to put on, with other choices at the end of the row.
     fn to_build(&self, one: &Build) -> Row {
-        let what = if one.ready {
-            tr("Put on")
-        } else {
-            tr("Build")
-        };
+        let what = if one.ready { tr("Put on") } else { tr("Build") };
         let why = match &one.why {
             Pick::Best => None,
             Pick::Parts => Some(tr("replacement").into()),
@@ -532,10 +545,7 @@ impl Pages<'_> {
         }
         body.close_card(card);
         if engine.was_copied() {
-            body.note(
-                tr("Code copied. Paste it in the Team Planner."),
-                GREEN,
-            );
+            body.note(tr("Code copied. Paste it in the Team Planner."), GREEN);
         }
     }
 
@@ -569,7 +579,7 @@ impl Pages<'_> {
         }
     }
 
-        fn comp_row(&self, at: usize, comp: &Comp) -> Row {
+    fn comp_row(&self, at: usize, comp: &Comp) -> Row {
         let mut row = Row::new(&*comp.name)
             .sub(tempo(comp))
             .action(Action::Comp(Some(at)));
@@ -605,7 +615,9 @@ impl Pages<'_> {
                     .lead(self.champion(one.champion))
                     .wrap();
                 match one.level {
-                    Some(level) => row.trail(Trail::Text(fill("Lvl {level}", &[("level", &level)]))),
+                    Some(level) => {
+                        row.trail(Trail::Text(fill("Lvl {level}", &[("level", &level)])))
+                    }
                     None => row,
                 }
             })
@@ -649,9 +661,7 @@ impl Pages<'_> {
                 .map(|one| format!("{} {}/{}", self.name(one.champion), one.copies, one.of))
                 .collect();
             if !taken.is_empty() {
-                let row = Row::new(tr("Taken by others"))
-                    .sub(taken.join(", "))
-                    .wrap();
+                let row = Row::new(tr("Taken by others")).sub(taken.join(", ")).wrap();
                 body.row(&mut card, &row);
             }
         }
@@ -711,31 +721,20 @@ impl Pages<'_> {
         body.card(&[
             self.switch(tr("Transparency"), Switch::Transparency),
             self.switch(tr("Animations"), Switch::Animations),
-            self.switch(
-                tr("Transitions"),
-                Switch::Transitions,
-            ),
+            self.switch(tr("Transitions"), Switch::Transitions),
             Row::new(tr("Size")).trail(Trail::Choice(sizes.collect())),
             Row::new(tr("Language"))
                 .trail(Trail::Text(language.name.to_owned()))
                 .opens(Screen::Languages),
-            self.switch(
-                tr("Visible in screenshots"),
-                Switch::Shots,
-            ),
+            self.switch(tr("Visible in screenshots"), Switch::Shots),
         ]);
         body.note(
             tr("While screenshots show the panel, the program cannot read what lies under it."),
             THIRD,
         );
         self.update(body);
-        body.card(&[self.switch(
-            tr("Update by itself"),
-            Switch::Updates,
-        )]);
-        body.card(&[Row::new(tr("Quit"))
-            .color(RED)
-            .action(Action::Quit)]);
+        body.card(&[self.switch(tr("Update by itself"), Switch::Updates)]);
+        body.card(&[Row::new(tr("Quit")).color(RED).action(Action::Quit)]);
         let key = if self.has_key {
             tr("F8 hides and shows everything.")
         } else {
@@ -753,11 +752,7 @@ impl Pages<'_> {
             .tab
             .unwrap_or(if fits.is_empty() { Tab::Own } else { Tab::Fits });
         body.tabs(&[
-            (
-                tr("Fitting"),
-                tab == Tab::Fits,
-                Action::Tab(Tab::Fits),
-            ),
+            (tr("Fitting"), tab == Tab::Fits, Action::Tab(Tab::Fits)),
             (OWN, tab == Tab::Own, Action::Tab(Tab::Own)),
             (ACADEMY, tab == Tab::Academy, Action::Tab(Tab::Academy)),
         ]);
@@ -781,7 +776,9 @@ impl Pages<'_> {
         };
         if rows.is_empty() {
             let text = match tab {
-                Tab::Fits if !engine.settings.advice => tr("Switch on Tips in the settings to see what fits your champions."),
+                Tab::Fits if !engine.settings.advice => {
+                    tr("Switch on Tips in the settings to see what fits your champions.")
+                }
                 Tab::Fits => tr("Comps that fit your champions show up here during a match."),
                 _ => tr("The list is still on its way."),
             };
@@ -789,8 +786,7 @@ impl Pages<'_> {
         }
         body.card(&rows);
         if engine.comp().is_some() {
-            body.card(&[Row::new(tr("Play without a comp"))
-                .action(Action::Comp(None))]);
+            body.card(&[Row::new(tr("Play without a comp")).action(Action::Comp(None))]);
         }
     }
 
@@ -814,7 +810,10 @@ impl Pages<'_> {
         let (new, gone) = (names(&found.new), names(&found.gone));
         let mut parts = Vec::new();
         match (new.is_empty(), gone.is_empty()) {
-            (false, false) => parts.push(fill("{new} instead of {gone}", &[("new", &new), ("gone", &gone)])),
+            (false, false) => parts.push(fill(
+                "{new} instead of {gone}",
+                &[("new", &new), ("gone", &gone)],
+            )),
             (false, true) => parts.push(fill("also {new}", &[("new", &new)])),
             (true, false) => parts.push(fill("without {gone}", &[("gone", &gone)])),
             (true, true) => {}
@@ -982,22 +981,13 @@ impl Pages<'_> {
             (tr("Stages"), text(engine.guide.hints(comp))),
             (tr("Hints"), text(&comp.tips)),
             (tr("Best items"), kits(&best)),
-            (
-                tr("Good replacements"),
-                kits(&instead),
-            ),
+            (tr("Good replacements"), kits(&instead)),
             (tr("Good emblems"), self.emblems(comp)),
             (tr("Weaken the enemy"), self.against(comp)),
             (tr("Early game"), kits(&comp.early)),
             (tr("From the carousel"), carousel.collect()),
-            (
-                tr("Best augments"),
-                augments(&comp.augments),
-            ),
-            (
-                tr("Good augments"),
-                augments(&comp.good_augments),
-            ),
+            (tr("Best augments"), augments(&comp.augments)),
+            (tr("Good augments"), augments(&comp.good_augments)),
         ];
         for (title, rows) in parts {
             if !rows.is_empty() {
@@ -1023,7 +1013,11 @@ impl Pages<'_> {
         let known = engine.live.encounter;
         let row = |row: Row, at: Option<usize>| {
             let row = row.action(Action::Encounter(at)).wrap();
-            if at == known { row.trail(Trail::Check) } else { row }
+            if at == known {
+                row.trail(Trail::Check)
+            } else {
+                row
+            }
         };
         body.card(&[row(Row::new(tr("None or unknown")), None)]);
         let mut all: Vec<_> = engine.encounters.list().iter().enumerate().collect();
@@ -1038,11 +1032,15 @@ impl Pages<'_> {
         let chosen = place(self.engine.settings.language);
         let rows = LANGUAGES.iter().enumerate().map(|(at, language)| {
             let row = Row::new(language.name).action(Action::Language(at));
-            if at == chosen { row.trail(Trail::Check) } else { row }
+            if at == chosen {
+                row.trail(Trail::Check)
+            } else {
+                row
+            }
         });
         body.card(&rows.collect::<Vec<_>>());
         body.note(
-            tr("Guides from TFTAcademy are in English only. The language of the game does not have to be the same."),
+            tr("Hints in the guides stay in the language of their source. The game may use another language than the panel."),
             THIRD,
         );
     }
@@ -1130,14 +1128,13 @@ impl Pages<'_> {
             .iter()
             .rev()
             .map(|past| {
-                let row =
-                    Row::new(format!("{} {}", tr("Round"), past.round)).sub(format!(
-                        "{} {} \u{b7} {} \u{b7} HP {}",
-                        tr("Level"),
-                        known(number(past.level)),
-                        gold(known(number(past.gold))),
-                        known(number(past.hp)),
-                    ));
+                let row = Row::new(format!("{} {}", tr("Round"), past.round)).sub(format!(
+                    "{} {} \u{b7} {} \u{b7} HP {}",
+                    tr("Level"),
+                    known(number(past.level)),
+                    gold(known(number(past.gold))),
+                    known(number(past.hp)),
+                ));
                 match past.chance {
                     Some(chance) => {
                         row.trail(Trail::Value(format!("{chance}%"), chance_color(chance)))
@@ -1187,8 +1184,8 @@ mod tests {
     #[test]
     fn every_screen_can_be_drawn() {
         let mut engine = Engine::new();
-        engine.settings.comp = Some(engine.guide.comps[0].key());
-        engine.change(|settings| settings.asked.clear());
+        let comp = Some(engine.guide.comps[0].key());
+        engine.change(|settings| settings.comp = comp);
         // A match with everything on it that takes a row.
         engine.live.playing = true;
         (engine.settings.advice, engine.settings.rivals) = (true, true);
@@ -1225,7 +1222,11 @@ mod tests {
             assert!(scene.head.height > 40.0 && scene.body.height > 40.0);
             for zone in scene.head.zones.iter().chain(&scene.body.zones) {
                 assert!(zone.at.x >= 0.0 && zone.at.x + zone.at.w <= WIDTH);
-                assert!(zone.at.w > 10.0 && zone.at.h > 10.0, "{screen:?} {}", language.name);
+                assert!(
+                    zone.at.w > 10.0 && zone.at.h > 10.0,
+                    "{screen:?} {}",
+                    language.name
+                );
             }
         }
     }

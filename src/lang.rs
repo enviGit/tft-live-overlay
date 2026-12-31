@@ -124,9 +124,15 @@ mod tests {
 
     #[test]
     fn texts_follow_the_language() {
-        assert_eq!((tr("Combat"), tr("no such text")), ("Combat", "no such text"));
+        assert_eq!(
+            (tr("Combat"), tr("no such text")),
+            ("Combat", "no such text")
+        );
         choose("pl");
-        assert_eq!((tr("Combat"), tr("no such text")), ("Walka", "no such text"));
+        assert_eq!(
+            (tr("Combat"), tr("no such text")),
+            ("Walka", "no such text")
+        );
         assert_eq!(local("Combat"), "Walka");
         assert_eq!(fill("{amount} gold", &[("amount", &7)]), "7 zł");
         assert_eq!(name("DA_RedBuff", "Red Buff"), "Czerwone Wzmocnienie");
@@ -140,7 +146,11 @@ mod tests {
         let size = |at| (table(at).names.len(), table(at).texts.len());
         for (at, language) in LANGUAGES.iter().enumerate().skip(1) {
             let (names, texts) = size(at);
-            assert!(names > 300 && texts > 200, "{}: {names} {texts}", language.name);
+            assert!(
+                names > 300 && texts > 200,
+                "{}: {names} {texts}",
+                language.name
+            );
         }
         let all: Vec<&str> = all_names("DA_RedBuff", "Red Buff").collect();
         assert_eq!(all.len(), LANGUAGES.len());

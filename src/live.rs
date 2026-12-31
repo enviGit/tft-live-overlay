@@ -447,7 +447,9 @@ impl Engine {
             0
         };
         let needed = self.names.xp.iter();
-        self.needed = needed.map(|xp| if *xp > less { xp - less } else { *xp }).collect();
+        self.needed = needed
+            .map(|xp| if *xp > less { xp - less } else { *xp })
+            .collect();
         let mut view = View::default();
         let live = &self.live;
         let units = live.own.as_ref().map_or(&[][..], |own| &own.units[..]);
@@ -896,7 +898,6 @@ impl Engine {
         });
         buys.collect::<Vec<_>>().join(separator)
     }
-
 }
 
 pub fn phase_name(phase: Phase) -> &'static str {

@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     client::Unit,
-    guide::Comp,
+    guide::{Comp, Spot},
     lang::{fill, tr},
     names::{Names, Needs},
-    screen::{Card, Round, Shop},
+    screen::{CARDS, Card, Round, Shop},
 };
 
 /// Champions named as a way to an unlock. More would not fit in a line.
@@ -23,9 +23,34 @@ pub struct Hand {
     copies: BTreeMap<usize, u32>,
     /// Locked champions that have been in the shop or on the board.
     unlocked: BTreeSet<usize>,
-    shop: Shop,
-    /// What was bought from each card since the shop was last new.
-    bought: Shop,
+    offer: Offer,
+    /// The one before, as the newest may turn out to be a wrong reading.
+    last: Offer,
+}
+
+/// A shop, from its first look to the next new one.
+#[derive(Default)]
+struct Offer {
+    /// Who was on each card, also after it was bought or could not be read.
+    cards: [Option<usize>; CARDS],
+    bought: [bool; CARDS],
+}
+
+impl Offer {
+    /// Whether these cards are what is left of this shop.
+    fn is_shown_by(&self, new: &Shop) -> bool {
+        let (mut same, mut gone) = (0, 0);
+        for (at, card) in new.iter().enumerate() {
+            match (*card, self.cards[at]) {
+                (Card::Champion(new), Some(old)) if new != old => return false,
+                (Card::Champion(_), Some(_)) => same += 1,
+                (Card::Empty, Some(_)) if !self.bought[at] => gone += 1,
+                _ => {}
+            }
+        }
+        // Hardly anything is left at once: more likely it was covered.
+        same > 0 && gone <= 2 * same
+    }
 }
 
 impl Hand {
@@ -43,39 +68,35 @@ impl Hand {
 
     /// A card that disappears while others stay was bought.
     pub fn see_shop(&mut self, new: Shop) {
-        for card in new {
-            if let Card::Champion(champion) = card {
-                self.unlocked.insert(champion);
-            }
-        }
-        let before = std::mem::replace(&mut self.shop, new);
         // The shop is out of sight, or everything was sold out.
         if new == Shop::default() {
             return;
         }
-        let same = |at: usize| match (before[at], new[at]) {
-            (old, new) if old == new => true,
-            (Card::Champion(_) | Card::Unread, Card::Empty) => true,
-            // Back again: something had covered the card.
-            (Card::Empty, back @ Card::Champion(_)) => self.bought[at] == back,
-            _ => false,
-        };
-        if !(0..new.len()).all(same) {
-            self.bought = Shop::default();
-            return;
+        if !self.offer.is_shown_by(&new) {
+            // Something lay over the shop for a moment, and it is back.
+            if self.last.is_shown_by(&new) {
+                std::mem::swap(&mut self.offer, &mut self.last);
+            } else {
+                self.last = std::mem::take(&mut self.offer);
+            }
         }
-        for at in 0..new.len() {
-            match (before[at], new[at]) {
-                (Card::Champion(champion), Card::Empty) => {
-                    *self.copies.entry(champion).or_default() += 1;
-                    self.bought[at] = before[at];
+        for (at, card) in new.into_iter().enumerate() {
+            match card {
+                Card::Champion(champion) => {
+                    self.unlocked.insert(champion);
+                    self.offer.cards[at] = Some(champion);
+                    if std::mem::take(&mut self.offer.bought[at]) {
+                        let copies = self.copies.entry(champion).or_default();
+                        *copies = copies.saturating_sub(1);
+                    }
                 }
-                (Card::Empty, Card::Champion(champion)) => {
-                    let copies = self.copies.entry(champion).or_default();
-                    *copies = copies.saturating_sub(1);
-                    self.bought[at] = Card::Empty;
+                Card::Empty if !self.offer.bought[at] => {
+                    if let Some(champion) = self.offer.cards[at] {
+                        *self.copies.entry(champion).or_default() += 1;
+                        self.offer.bought[at] = true;
+                    }
                 }
-                _ => {}
+                Card::Empty | Card::Unread => {}
             }
         }
     }
@@ -96,8 +117,12 @@ impl Hand {
         let mut found: Vec<(u8, usize, u32)> = Vec::new();
         for (at, held) in &self.copies {
             let champion = &names.champions[*at];
-            let planned =
-                comp.is_some_and(|comp| comp.board.iter().any(|spot| spot.champion == *at));
+            let spots = comp.into_iter().flat_map(|comp| &comp.board);
+            let wanted = spots.filter(|spot| spot.champion == *at).map(enough).max();
+            let planned = wanted.is_some();
+            // What is ready for the plan stays: rather somebody was sold who was
+            // never seen.
+            let keep = wanted.filter(|wanted| held >= wanted).unwrap_or(0);
             // Without the price it can be gold from anywhere, and champions of
             // the plan are not what a player sells.
             if planned && price.is_none() {
@@ -111,7 +136,8 @@ impl Hand {
                 let worth = worth(champion.cost, stars);
                 // Several of them may be sold between two looks.
                 let most = if price.is_some() { there.min(1) } else { there };
-                if let Some(count) = (1..=most).find(|count| count * worth == sum) {
+                let sold = (1..=most).find(|count| count * worth == sum);
+                if let Some(count) = sold.filter(|count| held - count * size >= keep) {
                     found.push((order, *at, count * size));
                     break;
                 }
@@ -142,6 +168,12 @@ impl Hand {
             *known = copies.max(*known);
         }
     }
+}
+
+/// Copies that the plan needs. Two stars are worth it for everyone, three only
+/// where it matters.
+fn enough(spot: &Spot) -> u32 {
+    copies_for(spot.stars.unwrap_or(2).max(2))
 }
 
 /// Copies that make a champion of this many stars.
@@ -208,7 +240,7 @@ impl Facts<'_> {
             };
             // Copies in the same shop count one after the other.
             let picked = found.iter().filter(|buy| buy.champion == champion).count();
-            let held = self.hand.copies(champion) + picked as u32;
+            let held = self.held(champion) + picked as u32;
             if let Some(why) = self.reason(champion, held, unlocks) {
                 found.push(Buy {
                     slot,
@@ -231,25 +263,33 @@ impl Facts<'_> {
         found
     }
 
+    /// Copies of a champion in all of its forms.
+    fn held(&self, champion: usize) -> u32 {
+        let all = 0..self.names.champions.len();
+        let forms = all.filter(|at| self.is_same(*at, champion));
+        forms.map(|at| self.hand.copies(at)).sum()
+    }
+
+    /// The shop does not tell one form of a champion from another.
+    fn is_same(&self, one: usize, other: usize) -> bool {
+        one == other || self.name(one) == self.name(other)
+    }
+
     fn reason(&self, champion: usize, held: u32, unlocks: &[Unlock]) -> Option<Why> {
         let makes = match held + 1 {
             3 => Some(2),
             9 => Some(3),
             _ => None,
         };
-        let spot = self
-            .comp
-            .and_then(|comp| comp.board.iter().find(|spot| spot.champion == champion));
-        if let Some(spot) = spot {
-            // Two stars are worth it for everyone, three only where it matters.
-            let wanted = copies_for(spot.stars.unwrap_or(2).max(2));
-            if held < wanted {
-                return Some(match makes {
-                    Some(stars) => Why::Stars(stars),
-                    None if held == 0 => Why::New,
-                    None => Why::Copy,
-                });
-            }
+        let spots = self.comp.into_iter().flat_map(|comp| &comp.board);
+        let spots = spots.filter(|spot| self.is_same(spot.champion, champion));
+        let wanted = spots.map(enough).max();
+        if wanted.is_some_and(|wanted| held < wanted) {
+            return Some(match makes {
+                Some(stars) => Why::Stars(stars),
+                None if held == 0 => Why::New,
+                None => Why::Copy,
+            });
         }
         let early = self.round.is_some_and(|round| round.stage <= 2);
         let starts = |comp: &Comp| comp.early.iter().any(|kit| kit.champion == champion);
@@ -262,7 +302,7 @@ impl Facts<'_> {
         }
         // Next to a plan only for someone who already fights.
         let useful = self.comp.is_none() || self.on_board(champion).is_some();
-        (makes == Some(2) && spot.is_none() && useful).then_some(Why::Pair)
+        (makes == Some(2) && wanted.is_none() && useful).then_some(Why::Pair)
     }
 
     /// Champions of the plan that are still locked, then the ones asked for.
@@ -299,8 +339,14 @@ impl Facts<'_> {
             Some(Needs::Gold(needed)) => {
                 if let Some(gold) = self.gold {
                     one.now = match needed.saturating_sub(gold) {
-                        0 => fill("you have {gold} gold, keep it until combat ends", &[("gold", &gold)]),
-                        missing => fill("you have {gold} gold, {missing} missing", &[("gold", &gold), ("missing", &missing)]),
+                        0 => fill(
+                            "you have {gold} gold, keep it until combat ends",
+                            &[("gold", &gold)],
+                        ),
+                        missing => fill(
+                            "you have {gold} gold, {missing} missing",
+                            &[("gold", &gold), ("missing", &missing)],
+                        ),
                     };
                 }
             }
@@ -360,7 +406,10 @@ impl Facts<'_> {
         one.ways.clone_from(&other);
         other.truncate(WAYS);
         let (have, other) = (have.len(), self.list(&other));
-        one.now = fill("you have {have}/{count}, buy {other}", &[("have", &have), ("count", &count), ("other", &other)]);
+        one.now = fill(
+            "you have {have}/{count}, buy {other}",
+            &[("have", &have), ("count", &count), ("other", &other)],
+        );
     }
 
     /// One champion with enough stars and items.
@@ -402,7 +451,10 @@ impl Facts<'_> {
             } else {
                 let name = self.name(at);
                 let missing = missing.join(tr(" and "));
-                fill("{name} needs {missing}", &[("name", &name), ("missing", &missing)])
+                fill(
+                    "{name} needs {missing}",
+                    &[("name", &name), ("missing", &missing)],
+                )
             };
             return;
         }
@@ -426,8 +478,7 @@ impl Facts<'_> {
 }
 
 fn ready() -> String {
-    tr("done, look for it in the shop")
-    .into()
+    tr("done, look for it in the shop").into()
 }
 
 /// How to get a locked champion.
@@ -447,7 +498,7 @@ pub struct Unlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::guide::{Guide, Kit, Spot};
+    use crate::guide::{Guide, Kit};
 
     struct Game {
         names: Names,
@@ -571,11 +622,74 @@ mod tests {
         assert_eq!(game.hand.copies(game.at("Ahri")), 1);
         game.hand.see_shop(full);
         assert_eq!(game.hand.copies(game.at("Ahri")), 0);
-        // Unread once: whatever it was, it is not known who was bought.
+        // Unread for a moment: it is still known who that was.
         let unread = game.cards(["Jhin", "?", "Jhin", "Graves", "Elise"]);
         game.hand.see_shop(unread);
-        game.hand.see_shop(covered);
         assert_eq!(game.hand.copies(game.at("Ahri")), 0);
+        game.hand.see_shop(covered);
+        assert_eq!(game.hand.copies(game.at("Ahri")), 1);
+    }
+
+    #[test]
+    fn a_covered_shop_does_not_hide_who_was_bought() {
+        let mut game = Game::new();
+        let ahri = game.at("Ahri");
+        // From a real match: something over the shop was read as a card.
+        let covered = game.cards(["", "Rell", "", "", ""]);
+        game.hand.see_shop(game.cards(["Jhin", "Ahri", "Zoe", "Graves", "Elise"]));
+        game.hand.see_shop(covered);
+        let less = game.cards(["Jhin", "", "Zoe", "Graves", "Elise"]);
+        game.hand.see_shop(less);
+        assert_eq!(game.hand.copies(ahri), 1);
+        game.hand.see_shop(covered);
+        game.hand.see_shop(less);
+        assert_eq!(game.hand.copies(ahri), 1);
+        // It would look like four purchases if the card fits by chance.
+        game.hand.see_shop(game.cards(["Jhin", "Rell", "Zoe", "Graves", "Elise"]));
+        game.hand.see_shop(covered);
+        let names = ["Jhin", "Zoe", "Graves", "Elise"];
+        let sum: u32 = names.iter().map(|name| game.hand.copies(game.at(name))).sum();
+        assert_eq!(sum, 0);
+    }
+
+    #[test]
+    fn two_stars_are_enough_unless_the_plan_wants_three() {
+        let mut game = Game::new();
+        game.plan(&[("Ahri", None), ("Jhin", Some(3))]);
+        game.shop = game.cards(["Ahri", "Jhin", "", "", ""]);
+        game.field("Ahri", 2, 0);
+        game.field("Jhin", 2, 0);
+        assert_eq!(game.buys(), [(1, Why::Copy)]);
+        // Somebody unknown was sold for just as much as Ahri is worth.
+        let ahri = game.at("Ahri");
+        let price = worth(game.names.champions[ahri].cost, 2);
+        let (comp, names) = (game.comp.as_ref(), &game.names);
+        let hand = &mut game.hand;
+        hand.see_sale(price, Some(price), &game.units, comp, names);
+        assert_eq!(hand.copies(ahri), 3);
+        // A copy too many is sold without harm.
+        hand.copies.insert(ahri, 4);
+        let cost = u32::from(names.champions[ahri].cost);
+        hand.see_sale(cost, Some(cost), &game.units, comp, names);
+        assert_eq!(hand.copies(ahri), 3);
+        assert_eq!(game.buys(), [(1, Why::Copy)]);
+    }
+
+    #[test]
+    fn forms_of_a_champion_count_together() {
+        let mut game = Game::new();
+        let all = game.names.champions.iter().enumerate();
+        let forms: Vec<usize> = all
+            .filter(|(_, one)| one.name == "Akali")
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(forms.len(), 2);
+        game.plan(&[("Akali", None)]);
+        game.comp.as_mut().unwrap().board[0].champion = forms[1];
+        game.shop = game.cards(["Akali", "", "", "", ""]);
+        assert_eq!(game.buys(), [(0, Why::New)]);
+        game.hand.copies.insert(forms[1], 3);
+        assert!(game.buys().is_empty());
     }
 
     #[test]

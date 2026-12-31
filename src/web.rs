@@ -309,7 +309,10 @@ mod tests {
             { "set": 18, "type": "emblems", "updated": "2026-12-31", "tier": { "S": ["Old"] } }
         ] });
         let tiers = emblem_tiers(&answer, 19);
-        assert_eq!((&*tiers["DA_KDA19_Emblem"], &*tiers["DA_Jazz19_Emblem"]), ("S", "C"));
+        assert_eq!(
+            (&*tiers["DA_KDA19_Emblem"], &*tiers["DA_Jazz19_Emblem"]),
+            ("S", "C")
+        );
         assert_eq!(tiers.len(), 2);
         assert!(emblem_tiers(&json!({}), 19).is_empty());
     }

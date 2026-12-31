@@ -307,7 +307,11 @@ impl<'a> Facts<'a> {
         // An item may wait on another champion until the right one is there.
         for id in self.units.iter().flat_map(|unit| &unit.items) {
             let single = is_part(id);
-            let to = if single { &mut stock.single } else { &mut stock.worn };
+            let to = if single {
+                &mut stock.single
+            } else {
+                &mut stock.worn
+            };
             *to.entry(names.plain(id)).or_default() += 1;
         }
         for (item, ..) in &self.placed.finished {
@@ -550,8 +554,7 @@ impl<'a> Facts<'a> {
     fn instead(&self, comp: Option<&Comp>, draft: &Draft) -> Option<Build> {
         draft.missing.iter().find_map(|(_, champion)| {
             let choices = self.choices(comp, *champion, &draft.effects).into_iter();
-            let mut choices =
-                choices.filter(|id| draft.stock.can_build(&self.names.recipes[id]));
+            let mut choices = choices.filter(|id| draft.stock.can_build(&self.names.recipes[id]));
             Some(Build {
                 item: choices.next()?,
                 champion: *champion,
@@ -697,7 +700,13 @@ impl<'a> Facts<'a> {
                 worth,
             })
         };
-        let of = |champion| if comp.carry == Some(champion) { 1.5 } else { 0.8 };
+        let of = |champion| {
+            if comp.carry == Some(champion) {
+                1.5
+            } else {
+                0.8
+            }
+        };
         if let Kind::Duplicator(limit) = names.kind(id)? {
             // Rolling finds the cheap ones as well, so the smallest helps less.
             let carry = comp.carry?;
@@ -1020,10 +1029,20 @@ mod tests {
         assert!(!one.others.contains(&one.item) && others.contains(&one.others[0]));
         // An effect that a champion of the comp has is not on offer.
         let annie = game.names.effect_by_champion(Effect::Wound);
-        comp.board.push(Spot { champion: annie, row: 0, col: 0, stars: None, items: Vec::new() });
+        comp.board.push(Spot {
+            champion: annie,
+            row: 0,
+            col: 0,
+            stars: None,
+            items: Vec::new(),
+        });
         let choices = game.facts().choices(Some(&comp), carry, &[]);
         assert!(!choices.is_empty());
-        assert!(choices.iter().all(|id| game.names.effect(id) != Some(Effect::Wound)));
+        assert!(
+            choices
+                .iter()
+                .all(|id| game.names.effect(id) != Some(Effect::Wound))
+        );
     }
 
     #[test]
@@ -1046,7 +1065,10 @@ mod tests {
         // The guide knows better than the general lists.
         let other = comp.board.iter().find(|spot| spot.champion != carry);
         let other = other.unwrap().champion;
-        comp.other = vec![Kit { champion: other, items: vec![artifact.clone()] }];
+        comp.other = vec![Kit {
+            champion: other,
+            items: vec![artifact.clone()],
+        }];
         let found = game.facts().items(Some(&comp));
         assert_eq!(found.gives[0].cause, Cause::Guide);
         assert_eq!(found.gives[0].champion, Some(other));
@@ -1114,7 +1136,10 @@ mod tests {
         assert_eq!(game.facts().items(Some(&comp)).next[0], parts[1]);
         game.hold(&[&parts[1]]);
         let found = game.facts().items(Some(&comp));
-        assert_eq!((&found.builds[0].item, &found.builds[0].why), (&core, &Pick::Best));
+        assert_eq!(
+            (&found.builds[0].item, &found.builds[0].why),
+            (&core, &Pick::Best)
+        );
     }
 
     #[test]
@@ -1128,13 +1153,25 @@ mod tests {
         comp.board[0].items = vec!["DA_LastWhisper".into()];
         let first = comp.board[0].champion;
         let shred = game.names.effect_by_champion(Effect::Shred);
-        comp.board.push(Spot { champion: shred, row: 0, col: 0, stars: None, items: Vec::new() });
+        comp.board.push(Spot {
+            champion: shred,
+            row: 0,
+            col: 0,
+            stars: None,
+            items: Vec::new(),
+        });
         let sources = |game: &Game| {
             let found = game.facts().against(Some(&comp));
-            found.into_iter().map(|(_, source)| source).collect::<Vec<_>>()
+            found
+                .into_iter()
+                .map(|(_, source)| source)
+                .collect::<Vec<_>>()
         };
         let planned = Source::Planned("DA_LastWhisper".into(), first);
-        assert_eq!(sources(&game), [Source::Nothing, planned, Source::Later(shred)]);
+        assert_eq!(
+            sources(&game),
+            [Source::Nothing, planned, Source::Later(shred)]
+        );
         game.hold(&["DA_SunfireCape_Radiant"]);
         game.field(shred, 1, &["DA_LastWhisper"]);
         let sunder = Source::Item("DA_LastWhisper".into());

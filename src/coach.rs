@@ -222,7 +222,9 @@ impl Facts<'_> {
             Favour::GoldAugments => augments("Gold", USUAL_GOLD),
             Favour::PrismaticAugments => augments("Prismatic", USUAL_PRISMATIC),
             Favour::Reroll(cost) => {
-                let found = tempo.strip_prefix("reroll").and_then(|cost| cost.parse().ok());
+                let found = tempo
+                    .strip_prefix("reroll")
+                    .and_then(|cost| cost.parse().ok());
                 let same = |found: u8| cost.is_none_or(|cost| cost == found);
                 f32::from(u8::from(found.is_some_and(same)))
             }

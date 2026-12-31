@@ -243,7 +243,8 @@ impl Names {
     #[cfg(test)]
     pub fn effect_by_champion(&self, effect: Effect) -> usize {
         let mut all = self.champions.iter();
-        all.position(|one| self.effect(&one.id) == Some(effect)).unwrap()
+        all.position(|one| self.effect(&one.id) == Some(effect))
+            .unwrap()
     }
 
     /// None for everything that is no use for a champion, such as chests.
@@ -421,20 +422,45 @@ mod tests {
     #[test]
     fn items_have_kinds_and_effects() {
         let names = Names::embedded();
-        let count = |kind: Kind| names.wearable().filter(|id| names.kind(id) == Some(kind)).count();
+        let count = |kind: Kind| {
+            names
+                .wearable()
+                .filter(|id| names.kind(id) == Some(kind))
+                .count()
+        };
         assert_eq!((count(Kind::Component), count(Kind::Emblem)), (10, 20));
         assert!(count(Kind::Artifact) > 25 && count(Kind::Radiant) > 30);
-        assert_eq!(names.kind("DA_Consumable_LesserChampionDuplicator"), Some(Kind::Duplicator(3)));
-        assert_eq!((names.kind("DA_RadiantLuckyItemChest"), names.kind("DA_Reforger")), (None, None));
+        assert_eq!(
+            names.kind("DA_Consumable_LesserChampionDuplicator"),
+            Some(Kind::Duplicator(3))
+        );
+        assert_eq!(
+            (
+                names.kind("DA_RadiantLuckyItemChest"),
+                names.kind("DA_Reforger")
+            ),
+            (None, None)
+        );
         assert_eq!(names.plain("DA_SunfireCape_Radiant"), "DA_SunfireCape");
         assert_eq!(names.effect("DA_SunfireCape_Radiant"), Some(Effect::Wound));
         assert_eq!(names.effect("DA_LastWhisper"), Some(Effect::Sunder));
-        assert_eq!((names.effect("DA_Malzahar19"), names.effect("DA_Deathblade")), (Some(Effect::Shred), None));
+        assert_eq!(
+            (names.effect("DA_Malzahar19"), names.effect("DA_Deathblade")),
+            (Some(Effect::Shred), None)
+        );
         let known = |id: &String| names.by_id(id).is_some() || names.items.contains_key(id);
         assert!(names.effects.len() >= 10 && names.effects.keys().all(known));
-        assert!(names.emblems.values().all(|id| names.traits.contains_key(id)));
+        assert!(
+            names
+                .emblems
+                .values()
+                .all(|id| names.traits.contains_key(id))
+        );
         let emblem = names.trait_of("DA_IllBeats19_Emblem").unwrap();
-        assert_eq!((names.next_step(emblem, 1), names.next_step(emblem, 9)), (Some(2), None));
+        assert_eq!(
+            (names.next_step(emblem, 1), names.next_step(emblem, 9)),
+            (Some(2), None)
+        );
         // The steps of this one differ from match to match.
         assert_eq!(names.next_step("Collab", 2), None);
     }

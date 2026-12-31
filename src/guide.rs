@@ -516,15 +516,27 @@ mod tests {
         assert!((0..5).all(|at| guide.variants(at) == [at]));
         // The same comp with one other champion and other items.
         let mut other = guide.comps[1].clone();
-        let new = (0..names.champions.len()).find(|at| !other.has(*at)).unwrap();
+        let new = (0..names.champions.len())
+            .find(|at| !other.has(*at))
+            .unwrap();
         let old = other.board[0].champion;
         other.board[0].champion = new;
-        let armed = 1 + other.board[1..].iter().position(|s| !s.items.is_empty()).unwrap();
+        let armed = 1 + other.board[1..]
+            .iter()
+            .position(|s| !s.items.is_empty())
+            .unwrap();
         let champion = other.board[armed].champion;
         other.board[armed].items.pop();
         (other.source, other.name, other.tier) = (ACADEMY, "Other".into(), "S".into());
         let found = guide.comps[1].difference(&other);
-        assert_eq!(found, Difference { gone: vec![old], new: vec![new], items: vec![champion] });
+        assert_eq!(
+            found,
+            Difference {
+                gone: vec![old],
+                new: vec![new],
+                items: vec![champion]
+            }
+        );
         let mut alone = other.clone();
         alone.tier = "X".into();
         guide.set_academy(vec![other, alone]);

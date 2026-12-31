@@ -111,7 +111,10 @@ fn plain(text: &str) -> String {
         'ź' | 'ż' => 'z',
         c => c,
     };
-    text.chars().flat_map(char::to_lowercase).map(letter).collect()
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(letter)
+        .collect()
 }
 
 #[cfg(test)]
@@ -152,20 +155,59 @@ mod tests {
     #[test]
     fn texts_from_the_screen_are_told_apart() {
         for (text, name) in [
-            ("Ahri changes the first augment to be gold this\ngame.", "Golden Prelude"),
-            ("All augments offered this game will be prismatic\ntier. Gain 3 different 1-cost Prismatic Tour\nmembers.", "Prismatic Tour"),
-            ("Gain a 5-cost champion holding a recommended\nitem that cannot be fielded until Stage 4-6.", "Star Attraction"),
-            ("Smeech begins your journey with 3 random\nemblems.", "Emblem Ensemble"),
-            ("Nunu & Willump make the final augment round\nprismatic!", "Prismatic Finale"),
+            (
+                "Ahri changes the first augment to be gold this\ngame.",
+                "Golden Prelude",
+            ),
+            (
+                "All augments offered this game will be prismatic\ntier. Gain 3 different 1-cost Prismatic Tour\nmembers.",
+                "Prismatic Tour",
+            ),
+            (
+                "Gain a 5-cost champion holding a recommended\nitem that cannot be fielded until Stage 4-6.",
+                "Star Attraction",
+            ),
+            (
+                "Smeech begins your journey with 3 random\nemblems.",
+                "Emblem Ensemble",
+            ),
+            (
+                "Nunu & Willump make the final augment round\nprismatic!",
+                "Prismatic Finale",
+            ),
             ("Gain +1 Augment rerolls this game.", "Scouting Party"),
-            ("Teemo grants you free Shop rerolls every stage.", "Reroll Subscription"),
-            ("Rell turns the last augment to gold this game.", "Golden Finale"),
-            ("Mel changes all augments to gold tier this game.", "Golden Gala"),
-            ("Malzahar changes augments this game to be silver,\ngold, then prismatic tier.", "Augment Crescendo"),
-            ("Janna modifies each level to cost 2 XP less.", "Cheaper Levels"),
-            ("On Stage 3-3, all players gain 2 random completed\nitems and 2 Reforgers.", "Item Forge"),
-            ("Kobuko upgrades your starting champion to 2-star.", "Upgraded Start"),
-            ("Start with a random 3-cost champion this game.", "3 Cost Start"),
+            (
+                "Teemo grants you free Shop rerolls every stage.",
+                "Reroll Subscription",
+            ),
+            (
+                "Rell turns the last augment to gold this game.",
+                "Golden Finale",
+            ),
+            (
+                "Mel changes all augments to gold tier this game.",
+                "Golden Gala",
+            ),
+            (
+                "Malzahar changes augments this game to be silver,\ngold, then prismatic tier.",
+                "Augment Crescendo",
+            ),
+            (
+                "Janna modifies each level to cost 2 XP less.",
+                "Cheaper Levels",
+            ),
+            (
+                "On Stage 3-3, all players gain 2 random completed\nitems and 2 Reforgers.",
+                "Item Forge",
+            ),
+            (
+                "Kobuko upgrades your starting champion to 2-star.",
+                "Upgraded Start",
+            ),
+            (
+                "Start with a random 3-cost champion this game.",
+                "3 Cost Start",
+            ),
             ("Jinx gives you two component anvils.", "Component Anvils"),
         ] {
             assert_eq!(find(text).as_deref(), Some(name), "{text}");
@@ -184,15 +226,39 @@ mod tests {
         crate::lang::choose("pl");
         // The game's own Polish, from encounters of earlier sets.
         for (text, name) in [
-            ("Annie zmienia wszystkie ulepszenia w tej grze na złote.", "Złota Gala"),
-            ("Aurora zamienia pierwsze ulepszenie w tej grze na pryzmatyczne.", "Pryzmatyczne otwarcie"),
-            ("Aurora zamienia ostatnie ulepszenie w tej grze na pryzmatyczne.", "Pryzmatyczny Finał"),
-            ("Zyskujesz w tej grze 1 wymianę ulepszeń.", "Drużyna Zwiadowcza"),
+            (
+                "Annie zmienia wszystkie ulepszenia w tej grze na złote.",
+                "Złota Gala",
+            ),
+            (
+                "Aurora zamienia pierwsze ulepszenie w tej grze na pryzmatyczne.",
+                "Pryzmatyczne otwarcie",
+            ),
+            (
+                "Aurora zamienia ostatnie ulepszenie w tej grze na pryzmatyczne.",
+                "Pryzmatyczny Finał",
+            ),
+            (
+                "Zyskujesz w tej grze 1 wymianę ulepszeń.",
+                "Drużyna Zwiadowcza",
+            ),
             ("Vi rzuca ci dwa Kowadła Składników.", "Kowadła Składników"),
-            ("Ryze zapewnia ci 3 losowe emblematy na dobry początek podróży.", "Zestaw Emblematów"),
-            ("Twisted Fate zapewnia ci darmowe odświeżenia na każdym etapie.", "Subskrypcja rolli"),
-            ("Twisted Fate zapewnia ci złoto na każdym etapie.", "Złota Subskrypcja"),
-            ("Arena pełna jest krabów z dodatkowymi łupami.", "Krabia Impreza"),
+            (
+                "Ryze zapewnia ci 3 losowe emblematy na dobry początek podróży.",
+                "Zestaw Emblematów",
+            ),
+            (
+                "Twisted Fate zapewnia ci darmowe odświeżenia na każdym etapie.",
+                "Subskrypcja rolli",
+            ),
+            (
+                "Twisted Fate zapewnia ci złoto na każdym etapie.",
+                "Złota Subskrypcja",
+            ),
+            (
+                "Arena pełna jest krabów z dodatkowymi łupami.",
+                "Krabia Impreza",
+            ),
         ] {
             assert_eq!(find(text).as_deref(), Some(name), "{text}");
         }

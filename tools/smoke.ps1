@@ -290,7 +290,7 @@ try {
 
     # The player knows better.
     function Set-Encounter([string]$Name) {
-        $at = 0..($game.encounters.Count - 1) | Where-Object { $game.encounters[$_].name.en -eq $Name }
+        $at = 0..($game.encounters.Count - 1) | Where-Object { $game.encounters[$_].name -eq $Name }
         Push "Open(Encounters)"; Push "Encounter(Some($at))"
         Expect "the encounter $Name" { param($s) $s.encounter -eq $Name -and $s.panel.screen -eq "Main" }
     }
@@ -466,9 +466,9 @@ try {
     Push "Open(Settings)"; Save-Panel "settings"
     Expect "the settings" { param($s) $s.panel.screen -eq "Settings" }
     foreach ($at in 1..6) {
-        $before = (Get-State).unlock -join "|"
+        $words = (Get-State).unlock -join "|"
         Push "Open(Languages)"; if ($at -eq 1) { Save-Panel "languages" }
-        Push "Language($at)"; Expect "language $at" { param($s) $s.panel.screen -eq "Settings" -and $s.unlock -join "|" -ne $before }
+        Push "Language($at)"; Expect "language $at" { param($s) $s.panel.screen -eq "Settings" -and $s.unlock -join "|" -ne $words }
         Save-Panel "settings-$at"; Push "Back"; Save-Panel "match-$at"; Push "Open(Settings)"
     }
     Push "Open(Languages)"; Push "Language(0)"
