@@ -129,7 +129,7 @@ impl Names {
         let traits = traits.map(|(id, data)| {
             let steps = data["steps"].as_array().into_iter().flatten();
             let one = Trait {
-                name: tr(id, data["pl"].as_str().unwrap_or(id)).to_owned(),
+                name: tr(id.as_str(), data["pl"].as_str().unwrap_or(id)).to_owned(),
                 steps: steps
                     .filter_map(|step| Some(step.as_u64()? as usize))
                     .collect(),

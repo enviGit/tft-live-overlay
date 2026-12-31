@@ -448,6 +448,7 @@ mod tests {
                         .collect(),
                 },
             });
+            rest = next;
         }
         samples
     }

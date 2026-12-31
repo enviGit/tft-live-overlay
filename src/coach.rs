@@ -62,7 +62,7 @@ pub struct Items {
     /// Components to look for.
     pub next: Vec<String>,
     /// How many items of the comp are worn, held or can be built.
-    covered: usize,
+    pub covered: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]

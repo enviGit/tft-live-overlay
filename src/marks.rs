@@ -21,7 +21,7 @@ use windows::{
 
 use crate::{
     lang::tr,
-    paint::{Align, Font, Op, Rect, Surface, picture, rgb, with_icons},
+    paint::{Align, Font, Op, Rect, Surface, picture, with_icons},
     screen::{CARD_WIDTH, CARDS, FIRST_CARD, keep_out},
     ui,
     web::{ICON, Icons},

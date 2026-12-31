@@ -779,7 +779,7 @@ impl Pages<'_> {
             .take(3)
             .map(|kit| Kit {
                 champion: kit.champion,
-                items: coach::replacements(&engine.names, comp, kit.champion),
+                items: coach::replacements(&engine.names, Some(comp), kit.champion),
             })
             .filter(|kit| !kit.items.is_empty())
             .collect();
