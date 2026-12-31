@@ -1,21 +1,79 @@
-//! Names of champions and items, and finding a champion in text from the screen.
+//! Champions, traits and items of the set, and finding a champion in text from
+//! the screen.
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-const EMBEDDED: &str = include_str!("../data/names.json");
+/// Made by `tools/make_data.py`.
+const EMBEDDED: &str = include_str!("../data/game.json");
 /// How alike a misread name has to be.
 const MIN_SCORE: f64 = 0.75;
 
 pub struct Champion {
     pub id: String,
     pub name: String,
+    pub cost: u8,
+    /// English names, see `Names::trait_name`.
+    pub traits: Vec<String>,
+    /// None for champions that are in the shop from the start.
+    pub unlock: Option<Unlock>,
     spellings: Vec<String>,
+}
+
+/// What has to happen before a champion shows up in the shop.
+pub struct Unlock {
+    pub text: String,
+    /// The player's level that is needed as well.
+    pub level: Option<u8>,
+    /// The condition, where the board or the gold can tell.
+    pub needs: Option<Needs>,
+}
+
+pub enum Needs {
+    /// Different champions with any of these traits.
+    Champions { count: usize, traits: Vec<String> },
+    /// Gold at the end of combat.
+    Gold(u32),
+    /// One champion, given by id or trait, with so many stars and items.
+    Holder {
+        ids: Vec<String>,
+        traits: Vec<String>,
+        stars: u8,
+        items: usize,
+    },
+}
+
+impl Needs {
+    fn parse(data: &Value) -> Option<Self> {
+        let (kind, need) = data.as_object()?.iter().next()?;
+        let count = |key: &str| need[key].as_u64().unwrap_or_default();
+        Some(match kind.as_str() {
+            "champions" => Self::Champions {
+                count: count("count") as usize,
+                traits: texts(&need["traits"]),
+            },
+            "gold" => Self::Gold(need.as_u64()? as u32),
+            "holder" => Self::Holder {
+                ids: texts(&need["ids"]),
+                traits: texts(&need["traits"]),
+                stars: count("stars") as u8,
+                items: count("items") as usize,
+            },
+            _ => return None,
+        })
+    }
+}
+
+struct Trait {
+    name: String,
+    /// Champions needed for each step. Empty when something else counts.
+    steps: Vec<usize>,
 }
 
 pub struct Names {
     pub champions: Vec<Champion>,
+    traits: BTreeMap<String, Trait>,
     items: BTreeMap<String, String>,
     /// XP needed to leave level 1, 2 and so on.
     pub xp: Vec<u32>,
@@ -23,7 +81,7 @@ pub struct Names {
 
 impl Names {
     pub fn embedded() -> Self {
-        let data: Value = serde_json::from_str(EMBEDDED).unwrap_or_default();
+        let data = embedded();
         let list = |key: &str| data[key].as_array().cloned().unwrap_or_default();
         let champions = list("champions")
             .iter()
@@ -33,6 +91,13 @@ impl Names {
                 Some(Champion {
                     id: entry["id"].as_str()?.to_owned(),
                     name: local.unwrap_or(name).to_owned(),
+                    cost: entry["cost"].as_u64()? as u8,
+                    traits: texts(&entry["traits"]),
+                    unlock: entry.get("unlock").map(|unlock| Unlock {
+                        text: unlock["text"].as_str().unwrap_or_default().to_owned(),
+                        level: unlock["level"].as_u64().map(|level| level as u8),
+                        needs: Needs::parse(&unlock["needs"]),
+                    }),
                     spellings: [Some(name), local]
                         .into_iter()
                         .flatten()
@@ -42,8 +107,20 @@ impl Names {
             })
             .collect();
         let items = data["items"].as_object().into_iter().flatten();
+        let traits = data["traits"].as_object().into_iter().flatten();
+        let traits = traits.map(|(id, data)| {
+            let steps = data["steps"].as_array().into_iter().flatten();
+            let one = Trait {
+                name: data["pl"].as_str().unwrap_or(id).to_owned(),
+                steps: steps
+                    .filter_map(|step| Some(step.as_u64()? as usize))
+                    .collect(),
+            };
+            (id.clone(), one)
+        });
         Self {
             champions,
+            traits: traits.collect(),
             items: items
                 .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
                 .collect(),
@@ -54,10 +131,25 @@ impl Names {
         }
     }
 
-    /// The game's own id, such as "DA_19_Ahri". Unknown ones stay readable.
+    /// The game's own id, such as "DA_19_Ahri".
+    pub fn by_id(&self, id: &str) -> Option<usize> {
+        self.champions.iter().position(|champion| champion.id == id)
+    }
+
+    /// Unknown ids stay readable.
     pub fn champion(&self, id: &str) -> String {
-        let known = self.champions.iter().find(|champion| champion.id == id);
-        known.map_or_else(|| tidy(id), |champion| champion.name.clone())
+        let known = self.by_id(id).map(|at| self.champions[at].name.clone());
+        known.unwrap_or_else(|| tidy(id))
+    }
+
+    pub fn trait_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.traits.get(id).map_or(id, |found| &found.name)
+    }
+
+    /// How many steps of a trait this many champions switch on.
+    pub fn steps(&self, id: &str, champions: usize) -> usize {
+        let steps = self.traits.get(id).into_iter().flat_map(|t| &t.steps);
+        steps.filter(|step| **step <= champions).count()
     }
 
     pub fn item(&self, id: &str) -> String {
@@ -89,6 +181,18 @@ impl Names {
         }
         best.map(|(at, _)| at)
     }
+}
+
+/// The data of the set that comes with the program.
+pub fn embedded() -> Value {
+    serde_json::from_str(EMBEDDED).unwrap_or_default()
+}
+
+/// A list of texts.
+pub fn texts(data: &Value) -> Vec<String> {
+    let list = data.as_array().into_iter().flatten();
+    list.filter_map(|text| Some(text.as_str()?.to_owned()))
+        .collect()
 }
 
 fn normalize(text: &str) -> String {
@@ -125,6 +229,46 @@ mod tests {
         assert!(names.items.len() > 100);
         assert_eq!(names.xp.len(), 9);
         assert!(names.champions.iter().all(|c| !c.name.is_empty()));
+        assert!(names.champions.iter().all(|c| (1..=7).contains(&c.cost)));
+        assert_eq!(names.trait_name("Beach Pop"), "Plażowy Pop");
+        let known = |name: &String| names.traits.contains_key(name);
+        assert!(names.champions.iter().all(|c| c.traits.iter().all(known)));
+    }
+
+    #[test]
+    fn unlocks_are_complete() {
+        let names = Names::embedded();
+        let locked = |name: &str| {
+            let champion = names.champions.iter().find(|c| c.name == name);
+            champion.and_then(|c| c.unlock.as_ref()).unwrap()
+        };
+        assert!(matches!(
+            &locked("Evelynn").needs,
+            Some(Needs::Champions { count: 3, traits }) if traits.len() == 2
+        ));
+        assert!(matches!(locked("Pyke").needs, Some(Needs::Gold(85))));
+        assert_eq!(locked("Pyke").level, Some(7));
+        let Some(Needs::Holder { ids, stars, .. }) = &locked("Tibbers").needs else {
+            panic!("no holder");
+        };
+        assert_eq!((ids.len(), *stars), (1, 2));
+        // Only the text says what this one wants.
+        assert!(locked("Gwen").needs.is_none() && !locked("Gwen").text.is_empty());
+    }
+
+    #[test]
+    fn traits_count_their_steps() {
+        let names = Names::embedded();
+        let id = names
+            .traits
+            .iter()
+            .find(|(_, found)| found.steps.len() > 1)
+            .map(|(id, _)| id.clone())
+            .unwrap();
+        let steps = names.traits[&id].steps.clone();
+        assert_eq!(names.steps(&id, steps[0] - 1), 0);
+        assert_eq!(names.steps(&id, steps[1]), 2);
+        assert_eq!(names.steps("no such trait", 9), 0);
     }
 
     #[test]

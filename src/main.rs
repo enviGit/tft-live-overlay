@@ -2,11 +2,17 @@
 //! TFT client writes and small parts of its window, never the game's memory.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod advice;
 mod client;
+mod guide;
 mod live;
+mod marks;
 mod names;
 mod ocr;
+mod rivals;
 mod screen;
+mod settings;
+mod web;
 mod window;
 
 fn main() {

@@ -24,21 +24,28 @@ use windows::{
                 SetProcessDpiAwarenessContext,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-                GetMessageW, GetWindowRect, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
-                LWA_ALPHA, LoadCursorW, MB_ICONERROR, MSG, MessageBoxW, PostQuitMessage,
-                RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-                SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TranslateMessage,
-                WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONUP, WM_NCHITTEST, WM_PAINT, WM_TIMER,
-                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-                WS_POPUP,
+                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+                DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetMessageW,
+                GetWindowRect, HMENU, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
+                LoadCursorW, MB_ICONERROR, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
+                MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SetForegroundWindow,
+                SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TPM_NONOTIFY,
+                TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, WM_DESTROY, WM_ERASEBKGND,
+                WM_LBUTTONUP, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL, WM_PAINT, WM_RBUTTONUP,
+                WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
     core::{HSTRING, PCWSTR, Result, w},
 };
 
-use crate::live::{Engine, PLAYING_MS, WAITING_MS, mode, phase_name};
+use crate::{
+    guide::{ACADEMY, OWN},
+    live::{Engine, PLAYING_MS, WAITING_MS, mode, phase_name},
+    screen::game_window,
+};
 
 const TITLE: PCWSTR = w!("TFT Live Overlay");
 const TIMER: usize = 1;
@@ -47,13 +54,18 @@ const TIMER: usize = 1;
 const WIDTH: i32 = 330;
 const LINE: i32 = 21;
 const MARGIN: i32 = 10;
-const CLOSE: i32 = 26;
+/// Width of each of the two buttons in the upper right corner.
+const BUTTON: i32 = 26;
+/// Letters that fit in a line, for text that may take several.
+const LETTERS: usize = 44;
 
 const BACK: COLORREF = rgb(0x12, 0x16, 0x1f);
 const BRIGHT: COLORREF = rgb(0xf0, 0xf2, 0xf5);
 const NORMAL: COLORREF = rgb(0xc3, 0xc9, 0xd4);
 const DIM: COLORREF = rgb(0x84, 0x8d, 0x9c);
 const GOLDEN: COLORREF = rgb(0xf2, 0xc1, 0x4e);
+const GREEN: COLORREF = rgb(0x7f, 0xd1, 0x8b);
+const RED: COLORREF = rgb(0xf0, 0x8a, 0x7c);
 
 const fn rgb(r: u32, g: u32, b: u32) -> COLORREF {
     COLORREF(r | (g << 8) | (b << 16))
@@ -179,29 +191,130 @@ fn tick(window: HWND) {
         };
         let timer = (app.timer_ms != wanted).then_some(wanted);
         app.timer_ms = wanted;
-        if changed || first {
-            app.lines = lines(&app.engine);
-        }
-        let size = (changed || first).then(|| (app.scaled(WIDTH), app.height()));
-        (timer, size)
+        (timer, changed || first)
     });
-    let Some((timer, size)) = update else { return };
-    // SAFETY: the window belongs to this thread. The app is not borrowed any
-    // more, because these calls may come back to the window procedure.
-    unsafe {
-        if let Some(milliseconds) = timer {
-            SetTimer(Some(window), TIMER, milliseconds, None);
-        }
-        if let Some((width, height)) = size {
-            let flags = SWP_NOMOVE | SWP_NOACTIVATE;
-            let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, width, height, flags);
-            let _ = InvalidateRect(Some(window), None, false);
-        }
+    let Some((timer, changed)) = update else {
+        return;
+    };
+    if let Some(milliseconds) = timer {
+        // SAFETY: the window belongs to this thread.
+        unsafe { SetTimer(Some(window), TIMER, milliseconds, None) };
+    }
+    if changed {
+        refresh(window);
     }
 }
 
+/// Brings the text and the drawings up to date.
+fn refresh(window: HWND) {
+    let size = with_app(|app| {
+        app.lines = lines(&app.engine);
+        app.engine.draw(window);
+        (app.scaled(WIDTH), app.height())
+    });
+    let Some((width, height)) = size else { return };
+    // SAFETY: the window belongs to this thread. The app is not borrowed any
+    // more, because these calls may come back to the window procedure.
+    unsafe {
+        let flags = SWP_NOMOVE | SWP_NOACTIVATE;
+        let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, width, height, flags);
+        let _ = InvalidateRect(Some(window), None, false);
+    }
+}
+
+type Lines = Vec<(String, COLORREF)>;
+
+/// The plan, what to buy and how to unlock the missing champions.
+fn advice(engine: &Engine, lines: &mut Lines) {
+    let view = &engine.view;
+    lines.push(match engine.comp() {
+        Some(comp) => (format!("Plan: {}", comp.name), NORMAL),
+        None => ("Wybierz kompozycję: przycisk \u{2261}".to_owned(), GOLDEN),
+    });
+    let buys = engine.buys(", ");
+    if !buys.is_empty() {
+        wrap(lines, &format!("Kup: {buys}"), GREEN);
+    }
+    if let Some((level, price)) = view.level {
+        let now = match engine.live.gold {
+            Some(gold) if gold < price => format!(", brakuje {}", price - gold),
+            _ => String::new(),
+        };
+        let text = format!("Poziom {level} wg planu: {price} zł{now}");
+        lines.push((text, GREEN));
+    }
+    for one in &view.unlocks {
+        let name = &engine.names.champions[one.champion].name;
+        let level = one.level.map(|level| format!("poziom {level}"));
+        let now = (!one.now.is_empty()).then(|| one.now.clone());
+        let parts: Vec<String> = level.into_iter().chain(now).collect();
+        let colon = if parts.is_empty() { "" } else { ": " };
+        let text = format!("Odblokuj {name}{colon}{}", parts.join(", "));
+        wrap(lines, &text, BRIGHT);
+        wrap(lines, &one.rule, DIM);
+    }
+}
+
+fn rivals(engine: &Engine, lines: &mut Lines) {
+    let view = &engine.view;
+    if let Some((mean, worst, best)) = view.chance {
+        let text = format!("Szansa na wygraną: ok. {mean}% ({worst}-{best}%)");
+        lines.push((text, BRIGHT));
+    }
+    for one in &view.rivals {
+        let shared = match one.shared {
+            0 => String::new(),
+            count => format!(", wspólne: {count}"),
+        };
+        let color = if one.chance < 50 { RED } else { NORMAL };
+        // The name last: it is the part that may be cut.
+        let text = format!("{}% z HP {}{shared}: {}", one.chance, one.hp, one.name);
+        lines.push((text, color));
+    }
+    let taken = view.taken.iter().take(3).map(|one| {
+        let name = &engine.names.champions[one.champion].name;
+        format!("{name} {}/{}", one.copies, one.of)
+    });
+    let taken: Vec<String> = taken.collect();
+    if !taken.is_empty() {
+        wrap(lines, &format!("Zajęte: {}", taken.join(", ")), DIM);
+    }
+}
+
+/// What was read, as it is.
+fn readings(engine: &Engine, lines: &mut Lines) {
+    let shop = engine.shop_names();
+    if !shop.is_empty() {
+        wrap(lines, &format!("Sklep: {}", shop.join(", ")), DIM);
+    }
+    let Some(own) = &engine.live.own else { return };
+    lines.push(("Plansza z ostatniej walki:".to_owned(), DIM));
+    for unit in &own.units {
+        let items = unit.items.iter().map(|item| engine.names.item(item));
+        let items: Vec<String> = items.collect();
+        let stars = "\u{2605}".repeat(unit.stars.into());
+        let name = engine.names.champion(&unit.id);
+        lines.push((format!("{name} {stars}  {}", items.join(", ")), DIM));
+    }
+}
+
+/// Splits a long text between words.
+fn wrap(lines: &mut Lines, text: &str, color: COLORREF) {
+    let mut line = String::new();
+    for word in text.split(' ') {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > LETTERS {
+            lines.push((std::mem::take(&mut line), color));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line += word;
+    }
+    lines.push((line, color));
+}
+
 /// The text of the window.
-fn lines(engine: &Engine) -> Vec<(String, COLORREF)> {
+fn lines(engine: &Engine) -> Lines {
     let live = &engine.live;
     let mut lines = Vec::new();
     let mode = live.queue.map(mode).unwrap_or_default();
@@ -232,22 +345,10 @@ fn lines(engine: &Engine) -> Vec<(String, COLORREF)> {
             format!("Złoto {gold}   Poziom {level}{xp}   HP {hp}"),
             GOLDEN,
         ));
-        let shop = engine.shop_names();
-        if !shop.is_empty() {
-            lines.push((format!("Sklep: {}", shop.join(", ")), NORMAL));
-        }
-        if let Some(own) = &live.own {
-            lines.push(("Plansza z ostatniej walki:".to_owned(), DIM));
-            for unit in &own.units {
-                let items: Vec<String> = unit
-                    .items
-                    .iter()
-                    .map(|item| engine.names.item(item))
-                    .collect();
-                let stars = "\u{2605}".repeat(unit.stars.into());
-                let name = engine.names.champion(&unit.id);
-                lines.push((format!("{name} {stars}  {}", items.join(", ")), NORMAL));
-            }
+        advice(engine, &mut lines);
+        rivals(engine, &mut lines);
+        if engine.settings.readings {
+            readings(engine, &mut lines);
         }
     }
     if let Some(problem) = &engine.problem {
@@ -294,7 +395,7 @@ unsafe fn paint(window: HWND, app: &App) {
         let margin = app.scaled(MARGIN);
         for (row, (text, color)) in app.lines.iter().enumerate() {
             SetTextColor(target, *color);
-            let close = if row == 0 { app.scaled(CLOSE) } else { 0 };
+            let close = if row == 0 { app.scaled(2 * BUTTON) } else { 0 };
             let room = area.right - 2 * margin - close;
             draw(
                 target,
@@ -305,13 +406,10 @@ unsafe fn paint(window: HWND, app: &App) {
             );
         }
         SetTextColor(target, DIM);
-        draw(
-            target,
-            "\u{00d7}",
-            area.right - app.scaled(18),
-            app.scaled(5),
-            app.scaled(18),
-        );
+        for (place, sign) in ["\u{00d7}", "\u{2261}"].into_iter().enumerate() {
+            let left = area.right - app.scaled(18 + BUTTON * place as i32);
+            draw(target, sign, left, app.scaled(5), app.scaled(18));
+        }
         let _ = BitBlt(
             screen,
             0,
@@ -332,8 +430,14 @@ unsafe fn paint(window: HWND, app: &App) {
     }
 }
 
-/// Whether a point given in screen coordinates is on the cross.
-fn on_close(window: HWND, lparam: LPARAM, on_screen: bool) -> bool {
+#[derive(PartialEq)]
+enum Button {
+    Close,
+    Menu,
+}
+
+/// The button at a point given in coordinates of the screen or of the window.
+fn button(window: HWND, lparam: LPARAM, on_screen: bool) -> Option<Button> {
     let mut point = POINT {
         x: i32::from(lparam.0 as i16),
         y: i32::from((lparam.0 >> 16) as i16),
@@ -346,8 +450,148 @@ fn on_close(window: HWND, lparam: LPARAM, on_screen: bool) -> bool {
         }
         let _ = GetClientRect(window, &mut area);
     }
-    let size = with_app(|app| app.scaled(CLOSE)).unwrap_or(CLOSE);
-    point.x >= area.right - size && point.y <= size
+    let size = with_app(|app| app.scaled(BUTTON)).unwrap_or(BUTTON);
+    if point.y > size {
+        return None;
+    }
+    match (area.right - point.x) / size {
+        0 => Some(Button::Close),
+        1 => Some(Button::Menu),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------- menu
+
+// What the lines of the menu stand for. Comps and champions count from theirs.
+const NO_COMP: usize = 1;
+const PLAN: usize = 2;
+const ADVICE: usize = 3;
+const RIVALS: usize = 4;
+const READINGS: usize = 5;
+const COMPS: usize = 1000;
+const CHAMPIONS: usize = 5000;
+
+/// A menu of Windows: nothing to draw, and it costs nothing while it is closed.
+struct Menu(HMENU);
+
+impl Menu {
+    fn new() -> Result<Self> {
+        // SAFETY: a plain call.
+        unsafe { CreatePopupMenu() }.map(Self)
+    }
+
+    fn line(&self, id: usize, text: &str, checked: bool) {
+        let flags = if checked {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        };
+        // An & would underline the next letter.
+        let text = HSTRING::from(text.replace('&', "&&"));
+        // SAFETY: Windows copies the text.
+        let _ = unsafe { AppendMenuW(self.0, flags, id, &text) };
+    }
+
+    fn title(&self, text: &str) {
+        // SAFETY: Windows copies the text.
+        let _ = unsafe { AppendMenuW(self.0, MF_STRING | MF_GRAYED, 0, &HSTRING::from(text)) };
+    }
+
+    fn separator(&self) {
+        // SAFETY: a plain call.
+        let _ = unsafe { AppendMenuW(self.0, MF_SEPARATOR, 0, PCWSTR::null()) };
+    }
+
+    /// The other menu goes away together with this one.
+    fn inside(&self, text: &str, other: Self) {
+        // SAFETY: Windows copies the text and owns the other menu from now on.
+        let _ = unsafe { AppendMenuW(self.0, MF_POPUP, other.0.0 as usize, &HSTRING::from(text)) };
+    }
+}
+
+fn build_menu(engine: &Engine) -> Result<Menu> {
+    let (menu, comps, champions) = (Menu::new()?, Menu::new()?, Menu::new()?);
+    let settings = &engine.settings;
+    comps.line(NO_COMP, "Bez kompozycji", settings.comp.is_none());
+    for source in [OWN, ACADEMY] {
+        let list = engine.guide.comps.iter().enumerate();
+        let mut list = list.filter(|(_, comp)| comp.source == source).peekable();
+        if list.peek().is_some() {
+            comps.separator();
+            comps.title(source);
+        }
+        for (at, comp) in list {
+            let checked = settings.comp.as_deref() == Some(&comp.key());
+            comps.line(COMPS + at, &format!("{}  {}", comp.tier, comp.name), checked);
+        }
+    }
+    let locked = engine.names.champions.iter().enumerate();
+    let mut locked: Vec<_> = locked.filter(|(_, one)| one.unlock.is_some()).collect();
+    locked.sort_by(|(_, a), (_, b)| (a.cost, &a.name).cmp(&(b.cost, &b.name)));
+    for (at, one) in locked {
+        // Akali comes in two versions.
+        let traits: Vec<&str> = one.traits.iter().map(|t| engine.names.trait_name(t)).collect();
+        let text = format!("{} zł  {} ({})", one.cost, one.name, traits.join(", "));
+        champions.line(CHAMPIONS + at, &text, settings.asked.contains(&one.id));
+    }
+    menu.inside("Kompozycja", comps);
+    menu.inside("Jak odblokować", champions);
+    menu.separator();
+    menu.line(PLAN, "Plan na planszy", settings.plan);
+    menu.line(ADVICE, "Podpowiedzi", settings.advice);
+    menu.line(RIVALS, "Rywale i szansa", settings.rivals);
+    menu.line(READINGS, "Odczyty (do testów)", settings.readings);
+    Ok(menu)
+}
+
+fn choose(engine: &mut Engine, line: usize) {
+    let comp = line.checked_sub(COMPS).and_then(|at| engine.guide.comps.get(at));
+    let comp = comp.map(|comp| comp.key());
+    let champion = line.checked_sub(CHAMPIONS);
+    let champion = champion.and_then(|at| Some(engine.names.champions.get(at)?.id.clone()));
+    engine.change(|settings| match line {
+        NO_COMP => settings.comp = None,
+        PLAN => settings.plan ^= true,
+        ADVICE => settings.advice ^= true,
+        RIVALS => settings.rivals ^= true,
+        READINGS => settings.readings ^= true,
+        CHAMPIONS.. => {
+            let Some(id) = champion else { return };
+            let known = settings.asked.len();
+            settings.asked.retain(|asked| *asked != id);
+            if settings.asked.len() == known {
+                settings.asked.push(id);
+            }
+        }
+        _ => settings.comp = comp.or(settings.comp.take()),
+    });
+}
+
+fn open_menu(window: HWND) {
+    let Some(Ok(menu)) = with_app(|app| build_menu(&app.engine)) else {
+        return;
+    };
+    let mut point = POINT::default();
+    // SAFETY: the app is not borrowed, because the menu runs its own message
+    // loop. The window has to be in front, or a click elsewhere would not close
+    // the menu; the game gets its place back.
+    let line = unsafe {
+        let _ = GetCursorPos(&mut point);
+        let _ = SetForegroundWindow(window);
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY;
+        let line = TrackPopupMenu(menu.0, flags, point.x, point.y, None, window, None);
+        let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu.0);
+        if let Some(game) = game_window() {
+            let _ = SetForegroundWindow(game);
+        }
+        line.0 as usize
+    };
+    if line > 0 {
+        with_app(|app| choose(&mut app.engine, line));
+        refresh(window);
+    }
 }
 
 unsafe extern "system" fn procedure(
@@ -365,19 +609,21 @@ unsafe extern "system" fn procedure(
             }
         }
         WM_ERASEBKGND => return LRESULT(1),
-        // The whole window can be dragged, apart from the cross.
+        // The whole window can be dragged, apart from the buttons.
         WM_NCHITTEST => {
-            let hit = if on_close(window, lparam, true) {
-                HTCLIENT
-            } else {
-                HTCAPTION
+            let hit = match button(window, lparam, true) {
+                Some(_) => HTCLIENT,
+                None => HTCAPTION,
             };
             return LRESULT(hit as isize);
         }
-        WM_LBUTTONUP if on_close(window, lparam, false) => {
+        WM_LBUTTONUP => match button(window, lparam, false) {
             // SAFETY: the window belongs to this thread.
-            let _ = unsafe { DestroyWindow(window) };
-        }
+            Some(Button::Close) => _ = unsafe { DestroyWindow(window) },
+            Some(Button::Menu) => open_menu(window),
+            None => {}
+        },
+        WM_NCRBUTTONUP | WM_RBUTTONUP => open_menu(window),
         WM_DESTROY => {
             with_app(|app| app.engine.save_report());
             // SAFETY: only ends the message loop.
@@ -387,4 +633,21 @@ unsafe extern "system" fn procedure(
         _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
     LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_text_is_split_between_words() {
+        let mut lines = Lines::new();
+        wrap(&mut lines, "krótki", DIM);
+        let long = "4 rerolle przed karuzelą w etapie 2, a potem jeszcze trochę czekania";
+        wrap(&mut lines, long, DIM);
+        let texts: Vec<&str> = lines.iter().map(|(text, _)| &**text).collect();
+        assert_eq!(texts[0], "krótki");
+        assert_eq!(texts[1..].join(" "), long);
+        assert!(texts.len() == 3 && texts.iter().all(|text| text.chars().count() <= LETTERS));
+    }
 }

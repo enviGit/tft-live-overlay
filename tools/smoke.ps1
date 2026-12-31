@@ -25,6 +25,14 @@ public static class Native {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string type, string title);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
+  }
+  public static void Press(byte key) { keybd_event(key, 0, 0, IntPtr.Zero); keybd_event(key, 0, 2, IntPtr.Zero); }
   public static int Resize(int width, int height) {
     var mode = new Mode(); mode.Size = (short)Marshal.SizeOf(mode);
     EnumDisplaySettingsW(null, -1, ref mode);
@@ -92,6 +100,21 @@ function Close-Program([string]$When) {
 }
 
 Write-Log "Log file open", "RGIOPIdentity: Received an updated game name/tag line: $secretName#TEST", "LogTFT: Entering LobbyState[ETFTLobbyState::Frontend]"
+# A chosen comp, and a fresh but empty list of comps, so that nothing is downloaded.
+$beside = Split-Path $Exe
+$data = Join-Path $beside "tft-live-dane"; New-Item -ItemType Directory -Force $data | Out-Null
+$academy = Join-Path $data "kompozycje.json"
+@{ set = 19; fetched = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); comps = @() } | ConvertTo-Json | Set-Content $academy
+@{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19") } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-ustawienia.json")
+function Test-Drawing([string]$Title) {
+    $window = [Native]::FindWindowW([NullString]::Value, $Title)
+    $window -ne [IntPtr]::Zero -and [Native]::IsWindowVisible($window)
+}
+function Save-Screen([string]$Name) {
+    $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
+    $shot.Save((Join-Path $Out "$Name.png"))
+}
 $env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW = "TFT smoke"
 $process = Start-Process $Exe -PassThru
 try {
@@ -149,13 +172,27 @@ try {
     $shop[3].Text = "Ashe"
     $round.Text = "2-10"; Expect "round 2-10" { param($s) $s.round -eq "2-10" }
 
+    Expect "a chance against seven rivals" { param($s) $s.rivals.Count -eq 7 -and $s.chance[0] -gt 0 -and $s.chance[0] -lt 100 }
+    Expect "how to unlock" { param($s) ($s.unlock -join "|") -match "Vayne: " -and ($s.unlock -join "|") -match "Tibbers: kup np. Annie" }
+    Expect "no plan on the board in combat" { -not (Test-Drawing "TFT Live board") }
+    Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"
+    Expect "the plan on the board" { param($s) $s.phase -eq "planowanie" -and (Test-Drawing "TFT Live board") }
+    $shop[0].Text = "Braum"; $shop[2].Text = "Draven"
+    Expect "what to buy" { param($s) $s.buy -eq "Braum (do planu);Draven (do planu)" -and (Test-Drawing "TFT Live shop") }
+    Wait-Pumping 3000 # for the icons
+    Save-Screen "plan"
+    $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -eq "Braum (do planu)" }
+    $gold.Text = "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
+    $gold.Text = "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (do planu)" }
+    $round.Text = "3-2"; Expect "a level of the plan" { param($s) $s.plan_level[0] -eq 6 -and $s.plan_level[1] -eq 16 }
+
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
     Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
     Measure-Cpu "match, gold every second and shop every 3 s" 12 {
         param($second)
         Write-Log (& $chatter)
         $gold.Text = "$(20 + $second)"
-        if ($second % 3 -eq 0) { $shop[1].Text = @("Vi", "Ezreal", "Annie")[($second / 3) % 3] }
+        if ($second % 3 -eq 0) { $shop[1].Text = @("Vi", "Kai'Sa", "Annie")[($second / 3) % 3] }
     }
     # Worst case: everything that is read keeps moving and never gives any text.
     $random = New-Object Random 1
@@ -167,9 +204,18 @@ try {
     foreach ($label in @($round, $level, $gold) + $shop) { $label.BackColor = $form.BackColor }
     $gold.Text = "48"; Expect "gold 48 after the flicker" { param($s) $s.gold -eq 48 } 12
     Wait-Pumping 5000
-    $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-    [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
-    $shot.Save((Join-Path $Out "match.png"))
+    Save-Screen "match"
+
+    # The menu: "Kompozycja", then "Bez kompozycji" or the first comp.
+    $down = 0x28; $right = 0x27; $enter = 0x0D
+    $button = 330 + 330 - 26 - 13 # as in src/window.rs
+    [Native]::Click($button, 73); Wait-Pumping 700; Save-Screen "menu"
+    foreach ($key in $down, $right, $enter) { [Native]::Press($key); Wait-Pumping 300 }
+    Expect "no comp" { param($s) $null -eq $s.comp }
+    Expect "no plan without a comp" { -not (Test-Drawing "TFT Live board") }
+    [Native]::Click($button, 73); Wait-Pumping 700
+    foreach ($key in $down, $right, $down, $down, $enter) { [Native]::Press($key); Wait-Pumping 300 }
+    Expect "a comp from the menu" { param($s) $s.comp -eq "Qiyana Evelynn Reroll" -and (Test-Drawing "TFT Live board") }
 
     Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
     Expect "the match ended" { param($s) -not $s.playing }
@@ -186,6 +232,12 @@ try {
         Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time }
         Close-Program "during a match, $time"
     }
+    # Once for real: the comps of TFTAcademy.
+    Remove-Item $academy
+    $process = Start-Process $Exe -PassThru
+    Expect "comps from TFTAcademy" { param($s) $s.comps -gt 10 } 20
+    "Comps: $((Get-State).comps)"
+    Close-Program "after the download"
     foreach ($file in Get-ChildItem $Out -File | Where-Object Extension -in ".jsonl", ".txt") {
         if (Select-String -Path $file -Pattern $secretName, $secretId, "Other 1" -SimpleMatch -Quiet) { $failed += "$($file.Name) contains player data" }
     }

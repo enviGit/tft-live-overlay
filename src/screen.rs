@@ -58,9 +58,9 @@ const GOLD_SIDE: u32 = 96;
 const PADDING: u32 = 30;
 /// Cards of the shop: where the first one starts and how wide each of them is,
 /// as fractions of the window's width.
-const CARDS: usize = 5;
-const FIRST_CARD: f32 = 0.2455;
-const CARD_WIDTH: f32 = 0.1047;
+pub const CARDS: usize = 5;
+pub const FIRST_CARD: f32 = 0.2455;
+pub const CARD_WIDTH: f32 = 0.1047;
 /// Difference in brightness that only text on a card has.
 const WITH_TEXT: u8 = 80;
 
@@ -71,6 +71,16 @@ pub struct Round {
 }
 
 impl Round {
+    /// "3-2" and "4+", the first round of stage 4, as levelling plans have them.
+    pub fn of_step(text: &str) -> Option<Self> {
+        if let Some((stage, _)) = text.split_once('+')
+            && let Ok(stage) = stage.trim().parse()
+        {
+            return Some(Self { stage, round: 1 });
+        }
+        Self::find(text)
+    }
+
     /// Finds "3-2" in text read from the screen.
     fn find(text: &str) -> Option<Self> {
         let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
@@ -147,8 +157,14 @@ pub fn game_window() -> Option<HWND> {
     }
 }
 
+/// Something else may be in front of the game. Tests bring their own window.
+pub fn in_front(game: HWND) -> bool {
+    // SAFETY: a plain query.
+    unsafe { GetForegroundWindow() == game || std::env::var_os("TFT_LIVE_WINDOW").is_some() }
+}
+
 /// Where the inside of the window is on the screen.
-fn area(window: HWND) -> Option<RECT> {
+pub fn area(window: HWND) -> Option<RECT> {
     let (mut inside, mut corner) = (RECT::default(), POINT::default());
     // SAFETY: both structs outlive the calls.
     unsafe {
@@ -285,10 +301,7 @@ impl Eyes {
         names: &Names,
         now: Instant,
     ) -> Result<Vec<Seen>, String> {
-        // Something else may be in front of the game. Tests bring their own window.
-        // SAFETY: a plain query.
-        let in_front = unsafe { GetForegroundWindow() } == game;
-        if !in_front && std::env::var_os("TFT_LIVE_WINDOW").is_none() {
+        if !in_front(game) {
             return Ok(Vec::new());
         }
         let area = area(game).ok_or("the game window is gone")?;
@@ -848,6 +861,12 @@ fn find_names(lines: &[Line], names: &Names) -> Vec<(usize, f32)> {
     found
 }
 
+/// The strip between the gold and the shop, where drawings disturb nothing.
+#[cfg(test)]
+pub fn free_above_shop() -> (f32, f32) {
+    (GOLD.y + GOLD.h, SHOP.y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -926,6 +945,14 @@ mod tests {
         assert_eq!(picture(10..12).len(), 50);
         assert!(differ(&picture(10..12), &picture(10..15)));
         assert!(!differ(&picture(10..12), &picture(10..12)));
+    }
+
+    #[test]
+    fn steps_of_a_plan_are_rounds() {
+        let step = |text: &str| Round::of_step(text).map(|round| (round.stage, round.round));
+        assert_eq!(step("4+"), Some((4, 1)));
+        assert_eq!(step("3-5 (40g+)"), Some((3, 5)));
+        assert_eq!(step("later"), None);
     }
 
     #[test]

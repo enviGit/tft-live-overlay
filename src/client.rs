@@ -1,6 +1,7 @@
 //! What the TFT client itself writes to disk while a match runs. Both files are
 //! only read. `TFT.log` also holds sign-in data and chat: nothing but the known
-//! lines below is looked at, and no name or id leaves this module.
+//! lines below is looked at, and no id leaves this module. Names of the other
+//! players do, but only to be shown.
 
 use std::{
     fs::{self, File},
@@ -260,6 +261,22 @@ pub struct Own {
     pub queue: Option<u64>,
 }
 
+/// Another player. No `Debug` on purpose: the name must not end up in a log.
+#[derive(Clone, PartialEq)]
+pub struct Player {
+    pub name: String,
+    /// 0 for those who are out.
+    pub hp: i64,
+    pub units: Vec<Unit>,
+}
+
+/// Everything in the stats file that is of use.
+pub struct Table {
+    pub written: SystemTime,
+    pub own: Own,
+    pub others: Vec<Player>,
+}
+
 /// Follows `TFTEoGStats.json`, which the client writes again every round.
 pub struct Stats {
     path: PathBuf,
@@ -274,8 +291,8 @@ impl Stats {
         }
     }
 
-    /// The player's own state when the file has changed.
-    pub fn follow(&mut self, current: &Match) -> Option<(SystemTime, Own)> {
+    /// The state of all players when the file has changed.
+    pub fn follow(&mut self, current: &Match) -> Option<Table> {
         let info = fs::metadata(&self.path).ok()?;
         let written = info.modified().ok()?;
         if self.read == Some(written) || info.len() > MAX_STATS {
@@ -288,19 +305,24 @@ impl Stats {
         // Half written files do not parse and are tried again.
         let data: Value = serde_json::from_slice(&fs::read(&self.path).ok()?).ok()?;
         self.read = Some(written);
-        Some((written, own(&data, current)?))
+        let (own, others) = players(&data, current)?;
+        Some(Table {
+            written,
+            own,
+            others,
+        })
     }
 }
 
-/// Picks the player's own line. The other players are not looked at any further.
-fn own(data: &Value, current: &Match) -> Option<Own> {
+/// The player's own line, and the others.
+fn players(data: &Value, current: &Match) -> Option<(Own, Vec<Player>)> {
     if let (Some(expected), Some(found)) = (current.game, data["gameId"].as_u64())
         && expected != found
     {
         return None;
     }
     let players = data["statsBlock"]["players"].as_array()?;
-    let is_me = |player: &&Value| {
+    let is_me = |player: &Value| {
         let text = |key: &str| player[key].as_str().unwrap_or_default();
         if let Some(puuid) = &current.puuid
             && text("PUUID") == puuid
@@ -310,15 +332,34 @@ fn own(data: &Value, current: &Match) -> Option<Own> {
         let riot_id = format!("{}#{}", text("riotIdGameName"), text("riotIdTagLine"));
         current.riot_id.as_deref() == Some(&riot_id.to_lowercase())
     };
-    let me = players.iter().find(is_me).or(match players.as_slice() {
-        [only] => Some(only),
-        _ => None,
-    })?;
+    let place = players.iter().position(is_me);
+    let place = place.or((players.len() == 1).then_some(0))?;
+    let me = &players[place];
     let hp = me["health"].as_i64()?;
-    let units: Vec<Unit> = me["boardPieces"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let units = units(me);
+    let others = players.iter().enumerate().filter(|(at, _)| *at != place);
+    let others = others.map(|(_, player)| Player {
+        name: player["riotIdGameName"]
+            .as_str()
+            .unwrap_or("?")
+            .to_owned(),
+        hp: player["health"].as_i64().unwrap_or(0).max(0),
+        units: self::units(player),
+    });
+    // Everyone has -1 before the first round.
+    (hp != -1 || !units.is_empty()).then(|| {
+        let own = Own {
+            hp: hp.max(0),
+            units,
+            queue: data["queueId"].as_u64(),
+        };
+        (own, others.collect())
+    })
+}
+
+fn units(player: &Value) -> Vec<Unit> {
+    let pieces = player["boardPieces"].as_array().into_iter().flatten();
+    pieces
         .filter_map(|piece| {
             Some(Unit {
                 id: piece["championName"].as_str()?.to_owned(),
@@ -331,13 +372,7 @@ fn own(data: &Value, current: &Match) -> Option<Own> {
                     .collect(),
             })
         })
-        .collect();
-    // Everyone has -1 before the first round.
-    (hp != -1 || !units.is_empty()).then_some(Own {
-        hp: hp.max(0),
-        units,
-        queue: data["queueId"].as_u64(),
-    })
+        .collect()
 }
 
 #[cfg(test)]
@@ -405,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_own_line_is_used() {
+    fn the_own_line_and_the_others_are_told_apart() {
         let players = json!([
             { "PUUID": "other", "health": 40, "boardPieces": [{ "championName": "DA_Vi19", "starLevel": 3, "itemNames": [] }] },
             { "PUUID": "me-me", "health": 82, "boardPieces": [{ "championName": "DA_19_Ahri", "starLevel": 2, "itemNames": ["DA_AdaptiveHelm"] }] },
@@ -415,17 +450,20 @@ mod tests {
             game: Some(77),
             ..Match::default()
         };
-        let found = own(&stats(players.clone()), &current).unwrap();
+        let (found, others) = super::players(&stats(players.clone()), &current).unwrap();
         assert_eq!((found.hp, found.queue), (82, Some(1220)));
         assert_eq!(found.units.len(), 1);
         assert_eq!(found.units[0].id, "DA_19_Ahri");
+        assert_eq!(others.len(), 1);
+        assert_eq!((others[0].hp, others[0].units[0].stars), (40, 3));
+        assert_eq!(others[0].name, "?");
         // Unknown player: nothing is better than someone else's board.
         current.puuid = None;
-        assert_eq!(own(&stats(players.clone()), &current), None);
+        assert!(super::players(&stats(players.clone()), &current).is_none());
         // A file of another match.
         current.puuid = Some("me-me".into());
         current.game = Some(78);
-        assert_eq!(own(&stats(players), &current), None);
+        assert!(super::players(&stats(players), &current).is_none());
     }
 
     #[test]
@@ -435,13 +473,12 @@ mod tests {
             log(&["[x]RGIOPIdentity: Received an updated game name/tag line: Some One#EUNE\r"]);
         let other = json!({ "riotIdGameName": "Else", "riotIdTagLine": "EUW", "health": 9 });
         let both = stats(json!([other.clone(), me]));
-        assert_eq!(own(&both, &current).unwrap().hp, 3);
-        assert_eq!(
-            own(&stats(json!([other])), &Match::default()).unwrap().hp,
-            9
-        );
+        let (me, others) = players(&both, &current).unwrap();
+        assert_eq!((me.hp, others.len(), &*others[0].name), (3, 1, "Else"));
+        let alone = players(&stats(json!([other])), &Match::default()).unwrap();
+        assert_eq!((alone.0.hp, alone.1.len()), (9, 0));
         let waiting = json!([{ "health": -1, "boardPieces": [] }]);
-        assert_eq!(own(&stats(waiting), &Match::default()), None);
+        assert!(players(&stats(waiting), &Match::default()).is_none());
     }
 
     #[test]
