@@ -191,7 +191,7 @@ fn id_of(code: &str, set: u64) -> String {
 
 /// An id without what the two write differently: "DA_Ahri19" on the page is
 /// "DA_19_Ahri" in the game.
-fn bare(id: &str, set: u64) -> String {
+pub fn bare(id: &str, set: u64) -> String {
     let id = id.replace("DA_", "").replace(&set.to_string(), "");
     let letters = id.chars().filter(char::is_ascii_alphabetic);
     letters.map(|letter| letter.to_ascii_lowercase()).collect()
@@ -254,7 +254,7 @@ fn inner(html: &str, end: &str) -> String {
 }
 
 /// Text without tags, with plain quotes and single spaces.
-fn plain(html: &str) -> String {
+pub fn plain(html: &str) -> String {
     let mut text = String::new();
     let mut rest = html;
     while let Some(at) = rest.find(['<', '&']) {

@@ -1,7 +1,10 @@
 //! Gold and comps: when to roll and how likely it works, which comps fit what
 //! the player has, and the hands of Twisted Fate. Plain rules, like `advice`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use crate::{
     advice::{Hand, LATE, copies_for, is_near_three},
@@ -9,6 +12,7 @@ use crate::{
     client::{Player, Unit},
     encounters::{Encounter, Favour},
     guide::{Comp, Guide, Late, SITUATIONAL},
+    rivals,
     items::{Held, Placed, Use},
     names::{Kind, Names, embedded, local_texts, texts},
     odds::{Chance, Pool, Purse, any, chance, price},
@@ -59,6 +63,25 @@ pub struct Facts<'a> {
     pub late: &'a [Late],
     /// Augments that were on offer in this match.
     pub offered: &'a BTreeSet<usize>,
+    /// Whether it is time to look for three stars of expensive champions.
+    pub hunts: bool,
+    /// Two teams of two.
+    pub is_duo: bool,
+}
+
+/// An expensive champion that is close to three stars.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chase {
+    pub champion: usize,
+    /// Copies that have to come from the shop.
+    pub need: u32,
+    /// Copies on the boards of others, and how many there are at all.
+    pub others: u32,
+    pub of: u32,
+    /// The others have left enough of them.
+    pub is_open: bool,
+    /// To find all of them with all the gold.
+    pub chance: f32,
 }
 
 /// A champion to roll for.
@@ -74,6 +97,13 @@ pub struct Aim {
     pub price: Option<u32>,
     /// The duplicator that makes the last copy.
     pub then: Option<String>,
+}
+
+impl Chase {
+    /// Whether rolling is about the same stars.
+    pub fn is(&self, aim: &Aim) -> bool {
+        (self.champion, 3) == (aim.champion, aim.stars)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -159,7 +189,7 @@ impl Facts<'_> {
 
     /// How many copies of a champion are left, or None when the shop never sells
     /// it.
-    fn pool(&self, comp: &Comp, champion: usize, level: u8) -> Option<Pool> {
+    fn pool(&self, comp: Option<&Comp>, champion: usize, level: u8) -> Option<Pool> {
         let champions = &self.names.champions;
         let cost = champions[champion].cost;
         let odds = self.guide.odds(level, cost)?;
@@ -169,7 +199,8 @@ impl Facts<'_> {
             one.cost.min(5) == cost
                 && (one.unlock.is_none()
                     || self.hand.is_unlocked(*at)
-                    || comp.board.iter().any(|spot| spot.champion == *at))
+                    || self.hand.has(*at)
+                    || comp.is_some_and(|comp| comp.has(*at)))
         };
         let kinds = (0..champions.len()).filter(on_sale).count() as u32;
         let copies = self.guide.copies(cost);
@@ -201,7 +232,7 @@ impl Facts<'_> {
         });
         let near = (0..champions.len()).filter(|at| {
             let cost = champions[*at].cost;
-            cost <= 5 && is_near_three(cost, self.hand.copies(*at))
+            self.hunts && cost <= 5 && is_near_three(cost, self.hand.copies(*at))
         });
         let near = near.map(|at| {
             let order = (2, comp.carry == Some(at), 0, champions[at].cost, at);
@@ -231,7 +262,7 @@ impl Facts<'_> {
         level: u8,
         purse: Purse,
     ) -> Option<(Aim, Pool)> {
-        let pool = self.pool(comp, champion, level)?;
+        let pool = self.pool(Some(comp), champion, level)?;
         let cost = self.names.champions[champion].cost;
         let mut need = copies_for(stars).checked_sub(self.hand.copies(champion))?;
         // Three stars are out of reach when others hold the copies.
@@ -263,6 +294,41 @@ impl Facts<'_> {
             then,
         };
         (chance.next > 0.0).then_some((aim, pool))
+    }
+
+    /// The expensive champion that is closest to three stars, once the match is
+    /// old enough for it.
+    pub fn chase(&self, comp: Option<&Comp>) -> Option<Chase> {
+        let cost = |at: usize| self.names.champions[at].cost;
+        let copies = |at: usize| self.hand.copies(at);
+        let near = (0..self.names.champions.len())
+            .filter(|at| cost(*at) <= 5 && is_near_three(cost(*at), copies(*at)));
+        let champion = near
+            .filter(|_| self.hunts)
+            .max_by_key(|at| (copies(*at), cost(*at), Reverse(*at)))?;
+        let cost = cost(champion);
+        let spare = self.duplicators(cost).map_or(0, |(_, count)| count);
+        let need = copies_for(3) - copies(champion);
+        // Enough duplicators, and the advice on items says what to do.
+        let need = need.checked_sub(spare).filter(|need| *need > 0)?;
+        let others = rivals::copies(self.others, champion, self.names);
+        let of = self.guide.copies(cost);
+        let purse = Purse {
+            gold: self.gold.unwrap_or(0),
+            keep: 0,
+            free: self.free,
+        };
+        let pool = self
+            .level
+            .and_then(|level| self.pool(comp, champion, level));
+        Some(Chase {
+            champion,
+            need,
+            others,
+            of,
+            is_open: others + copies(champion) + need <= of,
+            chance: pool.map_or(0.0, |pool| chance(pool, cost.into(), need, purse).all),
+        })
     }
 
     /// XP to the next level. None on the last one.
@@ -450,7 +516,8 @@ impl Facts<'_> {
         // The guide's board for the early game is worth most while it is early.
         let is_early = self.level.is_none_or(|level| level <= EARLY);
         let early_worth = if is_early { 0.7 } else { 0.3 };
-        let tier = match &*comp.tier {
+        let duo = self.guide.duo(at).filter(|_| self.is_duo);
+        let tier = match duo.map_or(&*comp.tier, |duo| duo.tier) {
             "S" => 0.6,
             "A" => 0.4,
             "B" => 0.2,
@@ -664,6 +731,7 @@ pub mod testing {
         pub free: u32,
         pub late: Vec<Late>,
         pub offered: BTreeSet<usize>,
+        pub hunts: bool,
     }
 
     impl Game {
@@ -686,6 +754,7 @@ pub mod testing {
                 free: 0,
                 late: Vec::new(),
                 offered: BTreeSet::new(),
+                hunts: true,
             }
         }
 
@@ -708,6 +777,8 @@ pub mod testing {
                 free: self.free,
                 late: &self.late,
                 offered: &self.offered,
+                hunts: self.hunts,
+                is_duo: false,
             }
         }
 

@@ -21,10 +21,11 @@ use crate::{
     augments::{Augments, Cards},
     bench::Bench,
     board::{Move, Swap},
-    client::{self, Log, Own, Phase, Player, Stats},
-    coach::{self, Fate, Fit, Money},
+    client::{self, Log, Own, Phase, Player, RiotId, Stats},
+    coach::{self, Chase, Fate, Fit, Money},
+    duo,
     encounters::Encounters,
-    guide::{Comp, Guide, Late, Spot, Thing},
+    guide::{Comp, Guide, Late, OWN, Spot, Thing},
     items::{self, Held, Items, Source},
     lang::{self, fill, tr},
     marks::{Drawing, Marks, Offered, Placed, State, Tag},
@@ -32,13 +33,14 @@ use crate::{
     pages::is_id,
     paint::add_icons,
     planner,
-    rivals::{self, Partner, Rival, Taken},
+    rivals::{self, Partner, Rival, Taken, Threat},
     screen::{self, CHEAPER, Card, Extras, Eyes, Round, Seen, Shop},
     settings::Settings,
     spare::Spare,
     stands,
+    stats::{Damage, Profile, Region},
     update::{self, Update},
-    web::{BUNNY_LIST, ICON, Look, News, Web},
+    web::{BUNNY_LIST, DUO_LIST, ICON, LISTS, Look, News, Web},
 };
 
 /// Between two looks while a match runs, and while there is nothing to see.
@@ -106,6 +108,10 @@ pub struct View {
     pub chance: Option<(u8, u8, u8)>,
     pub rivals: Vec<Rival>,
     pub taken: Vec<Taken>,
+    /// Who else may get three stars on an expensive champion.
+    pub threats: Vec<Threat>,
+    /// The own expensive champion that is close to three stars.
+    pub chase: Option<Chase>,
     /// Slot of the best augment on offer.
     pub best: Option<usize>,
     /// What the items of an anvil are good for, and the place of the best one.
@@ -129,6 +135,17 @@ pub struct View {
     pub plan_b: Option<Fit>,
     /// Name and reward of the hand that Twisted Fate would get.
     pub hand: Option<(String, String)>,
+}
+
+/// Another player of this match and the public profile. Nothing of it is kept.
+#[derive(Clone, PartialEq)]
+pub struct Guest {
+    pub id: RiotId,
+    /// None while the site is asked. Inside, None when it knows nothing.
+    pub profile: Option<Option<Profile>>,
+    /// The name of the comp that most of the last boards look like, and how
+    /// many of them do.
+    pub comp: Option<(String, usize)>,
 }
 
 /// The offer is gone for so long at most when the program notices it.
@@ -339,6 +356,12 @@ pub struct Engine {
     bought: bool,
     others: Vec<Player>,
     partner: Partner,
+    /// Who else plays, once somebody has asked for it.
+    pub lobby: Vec<Guest>,
+    /// The match and the region that this was asked for.
+    asked: Option<(u32, &'static str)>,
+    /// Where the player plays, by the settings of the Riot Client.
+    pub home: Option<&'static Region>,
     web: Web,
     /// Why the screen cannot be read.
     pub problem: Option<String>,
@@ -353,7 +376,7 @@ pub struct Engine {
     pub update: Option<Update>,
     checked_version: Instant,
     /// When each of the lists and the version were looked up.
-    looks_at_lists: [Look; 4],
+    looks_at_lists: [Look; LISTS.len()],
     pub version: Look,
     /// The newest patch of the game.
     pub patch: Option<String>,
@@ -376,6 +399,7 @@ impl Engine {
             guide.set_comps(source, comps);
         }
         guide.set_item_tiers(web.items(guide.set, false));
+        guide.set_teams(web.teams(guide.set, false));
         let mut augments = Augments::embedded();
         augments.set_scores(&web.augments(guide.set, false));
         let fate = Fate::embedded(&names);
@@ -410,6 +434,9 @@ impl Engine {
             bought: false,
             others: Vec::new(),
             partner: Partner::default(),
+            lobby: Vec::new(),
+            asked: None,
+            home: client::region().and_then(|name| Region::find(&name)),
             web,
             problem,
             log: folder.as_deref().map(Log::new),
@@ -420,7 +447,7 @@ impl Engine {
             match_start: now,
             update: None,
             checked_version: now,
-            looks_at_lists: [Look::Never; 4],
+            looks_at_lists: [Look::Never; LISTS.len()],
             version: Look::Never,
             patch: None,
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
@@ -447,19 +474,19 @@ impl Engine {
         engine
     }
 
-    /// How old the comps and grades are. When only the page of BunnyMuffins
-    /// does not answer, the others still count.
+    /// How old the comps and grades are. When only a page that is made for
+    /// readers does not answer, the others still count.
     pub fn lists(&self) -> Look {
-        let all = &self.looks_at_lists;
-        Look::of(if self.is_page_silent() {
-            &all[..BUNNY_LIST]
-        } else {
-            all
-        })
+        let all = self.looks_at_lists.iter().enumerate();
+        let all = all.filter(|(at, look)| *at < BUNNY_LIST || **look != Look::Failed);
+        Look::of(&all.map(|(_, look)| *look).collect::<Vec<_>>())
     }
 
-    pub fn is_page_silent(&self) -> bool {
-        self.looks_at_lists[BUNNY_LIST] == Look::Failed
+    /// Those of these pages that did not answer.
+    pub fn silent(&self) -> Vec<&'static str> {
+        let pages = [(BUNNY_LIST, OWN), (DUO_LIST, duo::SITE)].into_iter();
+        let silent = pages.filter(|(at, _)| self.looks_at_lists[*at] == Look::Failed);
+        silent.map(|(_, name)| name).collect()
     }
 
     /// Downloads comps and grades again. What is new arrives as news.
@@ -474,6 +501,7 @@ impl Engine {
         self.web.comps(set, forced);
         self.web.augments(set, forced);
         self.web.items(set, forced);
+        self.web.teams(set, forced);
         self.web.patch();
     }
 
@@ -556,6 +584,9 @@ impl Engine {
         wanted.sort();
         wanted.dedup();
         self.web.icons(&self.guide.version, wanted);
+        let champions = comp.champions().into_iter();
+        let champions = champions.map(|at| self.names.champions[at].id.clone());
+        self.web.worn(self.guide.set, champions.collect());
     }
 
     /// Takes over what the player changed in the menu.
@@ -572,6 +603,10 @@ impl Engine {
         if self.settings.comp != before.comp {
             self.find_comp();
         }
+        if !self.settings.lobby {
+            (self.lobby, self.asked) = (Vec::new(), None);
+        }
+        self.meet();
         self.think();
     }
 
@@ -585,14 +620,14 @@ impl Engine {
         }
         let tiers = self.web.items(self.guide.set, false);
         self.guide.set_item_tiers(tiers);
+        let teams = self.web.teams(self.guide.set, false);
+        self.guide.set_teams(teams);
         self.encounters = Encounters::embedded();
         self.augments = Augments::embedded();
         let scores = self.web.augments(self.guide.set, false);
         self.augments.set_scores(&scores);
         self.fate = Fate::embedded(&self.names);
-        let key = self.settings.comp.as_deref();
-        self.chosen = key.and_then(|key| self.guide.find(key));
-        self.find_late();
+        self.find_comp();
     }
 
     /// Whether something came from the network or the disk.
@@ -603,6 +638,13 @@ impl Engine {
             match news {
                 News::Augments(scores) => self.augments.set_scores(&scores),
                 News::Items(tiers) => self.guide.set_item_tiers(tiers),
+                News::Teams(teams) => self.guide.set_teams(teams),
+                News::Worn(all) => {
+                    for (champion, kit) in all {
+                        self.guide.set_worn(champion, kit);
+                    }
+                }
+                News::Guest(id, profile) => self.welcome(&id, profile),
                 News::Update(update) => self.update = Some(update),
                 News::List(which, look) => self.looks_at_lists[which] = look,
                 News::Version(look) => self.version = look,
@@ -631,6 +673,62 @@ impl Engine {
         any
     }
 
+    /// Where the player plays: as chosen, or else as the Riot Client has it.
+    pub fn region(&self) -> Option<&'static Region> {
+        Region::find(self.settings.region).or(self.home)
+    }
+
+    /// Asks once in every match who the others are. In Tocker's Trials there is
+    /// nobody else.
+    fn meet(&mut self) {
+        let is_known = self.live.queue.is_some_and(|queue| queue != TOCKERS);
+        let wanted = self.settings.lobby && self.live.playing && is_known;
+        let Some(region) = self.region().filter(|_| wanted) else {
+            return;
+        };
+        let names = self.stats.as_ref().map_or(&[][..], |stats| &stats.names);
+        let asked = Some((self.match_number, region.slug));
+        if names.is_empty() || self.asked == asked {
+            return;
+        }
+        self.asked = asked;
+        let guests = names.iter().map(|id| Guest {
+            id: id.clone(),
+            profile: None,
+            comp: None,
+        });
+        self.lobby = guests.collect();
+        self.web.guests(region.slug, names.to_vec());
+    }
+
+    /// Takes in what a site knows about one of the others.
+    fn welcome(&mut self, id: &RiotId, profile: Option<Profile>) {
+        let boards = profile.iter().flat_map(|profile| &profile.boards);
+        let comps = boards.filter_map(|(board, _)| self.guide.closest(board));
+        let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+        for comp in comps.map(|at| self.guide.lead(at)) {
+            *counts.entry(comp).or_default() += 1;
+        }
+        let most = counts.into_iter().max_by_key(|(_, count)| *count);
+        let most = most.filter(|(_, count)| *count > 1);
+        let comp = most.map(|(at, count)| (self.guide.comps[at].name.clone(), count));
+        // The match may be over by now.
+        if let Some(guest) = self.lobby.iter_mut().find(|guest| guest.id == *id) {
+            (guest.profile, guest.comp) = (Some(profile), comp);
+        }
+    }
+
+    /// Two teams of two: a win of the partner counts as well.
+    pub fn is_duo(&self) -> bool {
+        self.live.playing && self.live.queue == Some(DOUBLE_UP)
+    }
+
+    /// Whether to look for three stars of champions for 4 and 5 gold. Against
+    /// others only once most of them have the level for it.
+    fn hunts(&self) -> bool {
+        self.live.queue == Some(TOCKERS) || rivals::is_late(&self.others, self.live.round)
+    }
+
     /// What is known, for the advice on items, gold and comps.
     pub fn facts(&self) -> coach::Facts<'_> {
         let live = &self.live;
@@ -653,15 +751,22 @@ impl Engine {
             encounter: live.encounter.and_then(|at| all.get(at)),
             late: self.late(),
             offered: &live.offered,
+            hunts: self.hunts(),
+            is_duo: self.is_duo(),
         }
     }
 
-    /// Takes over what is special in this match. The player may know better.
-    /// Whether this kind of match begins with an encounter.
-    pub fn has_encounters(&self) -> bool {
+    /// Whether other players are in this kind of match.
+    pub fn has_rivals(&self) -> bool {
         self.live.queue != Some(TOCKERS)
     }
 
+    /// Whether this kind of match begins with an encounter.
+    pub fn has_encounters(&self) -> bool {
+        self.has_rivals()
+    }
+
+    /// Takes over what is special in this match. The player may know better.
     pub fn set_encounter(&mut self, encounter: Option<usize>) {
         self.live.encounter = encounter;
         self.think();
@@ -696,6 +801,7 @@ impl Engine {
                 level: live.level,
                 gold: live.gold,
                 round: live.round,
+                hunts: self.hunts(),
             };
             let asked = self.settings.asked.iter();
             let asked: Vec<usize> = asked.filter_map(|id| self.names.by_id(id)).collect();
@@ -724,6 +830,7 @@ impl Engine {
             view.money = comp
                 .filter(|_| view.level.is_none())
                 .and_then(|comp| facts.money(comp));
+            view.chase = facts.chase(comp);
             // The board is known from the last fight, so there is none before it.
             view.swaps = facts.swaps(comp);
             let price = |at: usize| self.names.price(at);
@@ -766,8 +873,12 @@ impl Engine {
             view.best_item = anvils::best(&view.choices).filter(|_| advice);
         }
         if live.playing && self.settings.rivals && !units.is_empty() {
-            view.rivals = rivals::compare(units, &self.others, comp, &self.names);
+            view.rivals = rivals::compare(units, &self.others, comp, &self.guide, &self.names);
             view.chance = rivals::overall(&view.rivals);
+            if self.hunts() {
+                let own = |at: usize| self.hand.copies(at);
+                view.threats = rivals::threats(&self.others, own, &self.guide, &self.names);
+            }
             if let Some(comp) = comp {
                 view.taken = rivals::taken(&self.others, comp, &self.guide, &self.names);
             }
@@ -1060,6 +1171,8 @@ impl Engine {
             self.others.clear();
             self.history.clear();
             self.partner = Partner::default();
+            self.lobby.clear();
+            stats.names.clear();
             if let Some(eyes) = &mut self.eyes {
                 eyes.forget();
             }
@@ -1088,6 +1201,7 @@ impl Engine {
             self.live.own = Some(table.own);
             self.others = table.others;
         }
+        self.meet();
         let fighting = self.live.phase == Some(Phase::Combat);
         if fighting {
             self.live.offer = None;
@@ -1322,6 +1436,26 @@ impl Engine {
                 "comps": self.guide.comps.len(),
                 "bunny": self.guide.comps.iter().filter(|one| one.family.is_some()).count(),
                 "bunny_look": format!("{:?}", self.looks_at_lists[BUNNY_LIST]),
+                "duo_look": format!("{:?}", self.looks_at_lists[DUO_LIST]),
+                "duo": (0..self.guide.comps.len()).filter_map(|at| {
+                    Some((self.guide.comps[at].key(), self.guide.duo(at)?.tier))
+                }).collect::<BTreeMap<_, _>>(),
+                "worn": self.guide.worn_count(),
+                "chase": self.view.chase.as_ref().map(|one| {
+                    let name = &self.names.champions[one.champion].name;
+                    json!([name, one.need, one.others, one.of, one.is_open, one.chance])
+                }),
+                "threats": self.view.threats.iter().map(|one| {
+                    (&self.names.champions[one.champion].name, one.copies, one.stops)
+                }).collect::<Vec<_>>(),
+                "home": self.region().map(|region| region.slug),
+                // Only how many, never who.
+                "lobby": self.lobby.iter().map(|guest| {
+                    let profile = guest.profile.as_ref();
+                    json!([profile.is_some(), profile.and_then(Option::as_ref).map(|one| {
+                        (one.boards.len(), one.one_trick().map(|at| &self.names.champions[at].name))
+                    })])
+                }).collect::<Vec<_>>(),
                 "groups": (0..self.guide.comps.len()).filter(|at| {
                     self.guide.lead(*at) == *at
                 }).count(),
@@ -1406,7 +1540,8 @@ impl Engine {
                 "out": self.marks.out,
                 // No names here, only numbers.
                 "chance": self.view.chance,
-                "rivals": self.view.rivals.iter().map(|one| (one.hp, one.chance, one.shared))
+                "rivals": self.view.rivals.iter()
+                    .map(|one| (one.hp, one.chance, one.shared, one.damage.map(Damage::name)))
                     .collect::<Vec<_>>(),
                 "held": self.placed().iter().filter(|unit| unit.state >= State::Held).count(),
                 "painted": self.marks.painted,

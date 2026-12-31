@@ -10,7 +10,20 @@ use crate::{
     client::{PLACES, Player, Unit},
     guide::{Comp, Guide},
     names::Names,
+    screen::Round,
+    stats::Damage,
 };
+
+/// Copies on a board that look like somebody wants three stars: a champion of
+/// two stars and another one beside it. The bench of others is not known.
+const HUNTS: u32 = 4;
+/// More warnings at once would only hide each other.
+const THREATS: usize = 3;
+/// With so many champions a player is on level 7 or 8, where expensive ones
+/// show up often.
+const LATE_BOARD: usize = 7;
+/// From this stage on it does not matter how the boards look.
+const LATE_STAGE: u8 = 5;
 
 /// One line of the list. The name stays on the screen and is never written down.
 #[derive(Clone, PartialEq)]
@@ -21,6 +34,20 @@ pub struct Rival {
     pub chance: u8,
     /// Champions of the chosen comp on this board.
     pub shared: usize,
+    /// The guide that this board looks most like, as a place in the list.
+    pub comp: Option<usize>,
+    pub damage: Option<Damage>,
+}
+
+/// Somebody who may get three stars on an expensive champion, or has them.
+#[derive(Clone, PartialEq)]
+pub struct Threat {
+    pub name: String,
+    pub champion: usize,
+    /// Copies on the board.
+    pub copies: u32,
+    /// So many copies in other hands make it impossible.
+    pub stops: u32,
 }
 
 /// A champion of the chosen comp that others hold as well.
@@ -83,7 +110,13 @@ fn chance(own: f64, other: f64) -> u8 {
 }
 
 /// Everyone still in the game, the most dangerous one first.
-pub fn compare(own: &[Unit], players: &[Player], comp: Option<&Comp>, names: &Names) -> Vec<Rival> {
+pub fn compare(
+    own: &[Unit],
+    players: &[Player],
+    comp: Option<&Comp>,
+    guide: &Guide,
+    names: &Names,
+) -> Vec<Rival> {
     let mine = strength(own, names);
     let wanted: BTreeSet<&str> = comp
         .into_iter()
@@ -95,11 +128,18 @@ pub fn compare(own: &[Unit], players: &[Player], comp: Option<&Comp>, names: &Na
         .filter(|player| player.hp > 0 && !player.units.is_empty())
         .map(|player| {
             let units: BTreeSet<&str> = player.units.iter().map(|unit| &*unit.id).collect();
+            let board: Vec<usize> = units.iter().filter_map(|id| names.by_id(id)).collect();
+            let strikers = player.units.iter().filter_map(|unit| {
+                // Whoever wears the items does the damage.
+                Some((names.by_id(&unit.id)?, 1 + 3 * unit.worn() as u32))
+            });
             Rival {
                 name: player.name.clone(),
                 hp: player.hp,
                 chance: chance(mine, strength(&player.units, names)),
                 shared: units.intersection(&wanted).count(),
+                comp: guide.closest(&board),
+                damage: Damage::of(strikers, names),
             }
         })
         .collect();
@@ -115,6 +155,65 @@ pub fn overall(rivals: &[Rival]) -> Option<(u8, u8, u8)> {
     Some((mean as u8, chances().min()?, chances().max()?))
 }
 
+/// Whether three stars of a champion for 4 or 5 gold are worth a thought: most
+/// of those who are still in the game have the level for it.
+pub fn is_late(players: &[Player], round: Option<Round>) -> bool {
+    let alive = players.iter().filter(|player| player.hp > 0);
+    let boards: Vec<usize> = alive.map(|player| player.units.len()).collect();
+    let big = boards.iter().filter(|size| **size >= LATE_BOARD).count();
+    round.is_some_and(|round| round.stage >= LATE_STAGE)
+        || !boards.is_empty() && 4 * big >= 3 * boards.len()
+}
+
+/// Copies of a champion on the boards of those who are still in the game.
+pub fn copies(players: &[Player], champion: usize, names: &Names) -> u32 {
+    let id = &names.champions[champion].id;
+    let alive = players.iter().filter(|player| player.hp > 0);
+    let units = alive.flat_map(|player| &player.units);
+    let same = units.filter(|unit| unit.id == *id);
+    same.map(|unit| copies_for(unit.stars)).sum()
+}
+
+/// Who is close to three stars on an expensive champion, and is not stopped by
+/// the copies that others hold. `own` tells those of the player.
+pub fn threats(
+    players: &[Player],
+    own: impl Fn(usize) -> u32,
+    guide: &Guide,
+    names: &Names,
+) -> Vec<Threat> {
+    let whole = copies_for(3);
+    let mut found = Vec::new();
+    for player in players.iter().filter(|player| player.hp > 0) {
+        let mut seen: Vec<usize> = player
+            .units
+            .iter()
+            .filter_map(|unit| names.by_id(&unit.id))
+            .filter(|at| (4..=5).contains(&names.champions[*at].cost))
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        for champion in seen {
+            let copies = copies(std::slice::from_ref(player), champion, names);
+            let all = self::copies(players, champion, names) + own(champion);
+            let of = guide.copies(names.champions[champion].cost);
+            // Copies that nobody is seen with. Some may be on a bench.
+            let free = of.saturating_sub(all);
+            if copies >= whole || copies >= HUNTS && copies + free >= whole {
+                found.push(Threat {
+                    name: player.name.clone(),
+                    champion,
+                    copies,
+                    stops: (copies + free + 1).saturating_sub(whole),
+                });
+            }
+        }
+    }
+    found.sort_by_key(|threat| std::cmp::Reverse(threat.copies));
+    found.truncate(THREATS);
+    found
+}
+
 /// Champions of the comp that others hold, the most wanted first.
 pub fn taken(players: &[Player], comp: &Comp, guide: &Guide, names: &Names) -> Vec<Taken> {
     let mut found: Vec<Taken> = comp
@@ -122,15 +221,10 @@ pub fn taken(players: &[Player], comp: &Comp, guide: &Guide, names: &Names) -> V
         .iter()
         .map(|spot| {
             let champion = &names.champions[spot.champion];
-            // Those of a player who is out go back to the pool.
-            let alive = players.iter().filter(|player| player.hp > 0);
-            let units = alive.flat_map(|player| &player.units);
             Taken {
                 champion: spot.champion,
-                copies: units
-                    .filter(|unit| unit.id == champion.id)
-                    .map(|unit| copies_for(unit.stars))
-                    .sum(),
+                // Those of a player who is out go back to the pool.
+                copies: copies(players, spot.champion, names),
                 of: guide.copies(champion.cost),
             }
         })
@@ -236,7 +330,7 @@ mod tests {
             ),
             player("dead", 0, vec![unit(&names, &first, 3, 3)]),
         ];
-        let found = compare(&own, &players, Some(comp), &names);
+        let found = compare(&own, &players, Some(comp), &guide, &names);
         let order: Vec<&str> = found.iter().map(|rival| &*rival.name).collect();
         assert_eq!(order, ["strong", "weak"]);
         assert!(found[0].chance < 50 && found[1].chance > 50);
@@ -249,5 +343,69 @@ mod tests {
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].champion, comp.board[0].champion);
         assert_eq!(taken[0].copies, 3);
+    }
+
+    #[test]
+    fn a_board_tells_its_comp_and_its_damage() {
+        let names = Names::embedded();
+        let guide = Guide::embedded(&names);
+        let comp = &guide.comps[0];
+        let board = comp.champions();
+        let units = board.iter().map(|at| Unit {
+            id: names.champions[*at].id.clone(),
+            stars: 2,
+            items: Vec::new(),
+        });
+        let players = [
+            player("copy", 40, units.collect()),
+            player("magic", 40, vec![unit(&names, "Ahri", 2, 3)]),
+        ];
+        let own = [unit(&names, "Ahri", 2, 3)];
+        let found = compare(&own, &players, None, &guide, &names);
+        let of = |name: &str| found.iter().find(|one| one.name == name).unwrap();
+        assert_eq!(of("copy").comp, Some(0));
+        assert_eq!(of("magic").comp, None);
+        assert_eq!(of("magic").damage, Some(Damage::Magic));
+    }
+
+    #[test]
+    fn three_stars_are_a_threat_while_the_copies_are_there() {
+        let names = Names::embedded();
+        let guide = Guide::embedded(&names);
+        let expensive = names.champions.iter().find(|one| one.cost == 4).unwrap();
+        let expensive = expensive.name.clone();
+        let at = names.by_id(&unit(&names, &expensive, 1, 0).id).unwrap();
+        let two = || unit(&names, &expensive, 2, 0);
+        let mut players = vec![
+            player("hunter", 30, vec![two(), unit(&names, &expensive, 1, 0)]),
+            player("other", 30, vec![unit(&names, "Elise", 3, 0)]),
+        ];
+        let seen = |players: &[Player], own: u32| {
+            let found = threats(players, |_| own, &guide, &names);
+            let found = found.iter().map(|one| (one.champion, one.copies, one.stops));
+            found.collect::<Vec<_>>()
+        };
+        // There are ten of them, and nine are needed.
+        assert_eq!(seen(&players, 0), [(at, 4, 2)]);
+        assert_eq!(seen(&players, 1), [(at, 4, 1)]);
+        assert_eq!(seen(&players, 2), []);
+        // A single one of two stars is nothing special.
+        players[0].units.pop();
+        assert_eq!(seen(&players, 0), []);
+        // It is too late to stop this one.
+        players[0].units = vec![unit(&names, &expensive, 3, 0)];
+        assert_eq!(seen(&players, 1)[0].1, 9);
+        players[0].hp = 0;
+        assert_eq!(seen(&players, 0), []);
+    }
+
+    #[test]
+    fn it_is_late_once_most_boards_are_big() {
+        let names = Names::embedded();
+        let big = |count: usize| player("A", 9, vec![unit(&names, "Elise", 1, 0); count]);
+        let round = |stage| Some(Round { stage, round: 2 });
+        assert!(!is_late(&[big(7), big(6), big(5)], round(4)));
+        assert!(is_late(&[big(7), big(8), big(7), big(6)], round(4)));
+        assert!(is_late(&[big(3)], round(5)) && !is_late(&[], None));
     }
 }

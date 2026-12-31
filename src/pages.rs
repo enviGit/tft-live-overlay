@@ -1,18 +1,20 @@
 //! What the screens of the panel show.
 
 use crate::{
-    advice::{LATE, Why},
+    advice::{LATE, Why, copies_for},
     board::{self, Gain, Move, Swap},
-    coach::{self, Aim, EARLY, Money, Reason},
+    coach::{self, Aim, Chase, EARLY, Money, Reason},
+    duo::{self, Duo},
     encounters::Favour,
     guide::{self, ACADEMY, Comp, Kit, Sheet},
     items::{self, Build, Cause, Pick, Source, Use},
     lang::{LANGUAGES, fill, place, tr},
-    live::{Engine, mode, phase_name},
+    live::{Engine, Guest, mode, phase_name},
     names::{Effect, Kind},
     paint::{Align, Font},
     screen::Round,
     settings::{KEYS, Switch},
+    stats::{Profile, REGIONS},
     ui::{
         Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Pill,
         RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color,
@@ -36,6 +38,8 @@ const MORE_PICTURES: usize = 2;
 const WORTH_TELLING: u32 = 5;
 /// Until then the encounter is news.
 const NEWS: Round = Round { stage: 2, round: 1 };
+/// What somebody in the lobby likes to play most.
+const CARRIES: usize = 3;
 
 pub struct Pages<'a> {
     pub engine: &'a Engine,
@@ -99,6 +103,30 @@ fn tempo(comp: &Comp) -> &'static str {
     }
 }
 
+fn place_in_duo(duo: &Duo) -> String {
+    let place = format!("{:.2}", duo.place);
+    fill("Average place {place} of 4", &[("place", &place)])
+}
+
+fn wins_in_duo(duo: &Duo) -> String {
+    let (wins, picks) = (format!("{:.0}", duo.wins), format!("{:.1}", duo.picks));
+    fill(
+        "First in {wins}% of the matches, on {picks}% of the boards",
+        &[("wins", &wins), ("picks", &picks)],
+    )
+}
+
+/// How many copies the others leave. Their benches cannot be seen.
+fn others_hold(chase: &Chase) -> String {
+    let numbers: [(&str, &dyn std::fmt::Display); 2] =
+        [("count", &chase.others), ("of", &chase.of)];
+    match chase.others {
+        0 => tr("Nobody else has one on the board").into(),
+        _ if chase.is_open => fill("Others have {count} of {of} on the board", &numbers),
+        _ => fill("Out of reach: others hold {count} of {of}", &numbers),
+    }
+}
+
 /// Somebody has the effect already, so a second item with it would be wasted.
 fn is_done(effect: Effect) -> &'static str {
     match effect {
@@ -147,6 +175,8 @@ impl Pages<'_> {
             Screen::Sheets => self.sheets(head, body),
             Screen::Languages => self.languages(head, body),
             Screen::Keys => self.keys(head, body),
+            Screen::Lobby => self.lobby(head, body),
+            Screen::Regions => self.regions(head, body),
             Screen::Encounters => self.encounters(head, body),
             Screen::Augments => self.augments(head, body),
         }
@@ -241,6 +271,7 @@ impl Pages<'_> {
             if engine.settings.advice {
                 self.now(body);
             }
+            self.threats(body);
             self.plan(body);
             self.start(body);
             if live.level.is_some_and(|level| level >= LATE) {
@@ -253,6 +284,7 @@ impl Pages<'_> {
             }
             self.locked(body);
             self.chance(body);
+            self.table(body);
         } else {
             let sub = if live.open {
                 tr("TFT is open, no match")
@@ -460,6 +492,7 @@ impl Pages<'_> {
             Some(money) => self.money(money, &mut rows),
             None => {}
         }
+        rows.extend(self.chase());
         rows.extend(view.items.builds.iter().map(|one| self.to_build(one)));
         rows.extend(view.items.gives.iter().filter_map(|one| self.to_give(one)));
         rows.extend(view.misplaced.as_ref().map(|one| self.to_move(one)));
@@ -580,6 +613,10 @@ impl Pages<'_> {
                 &[("need", &need)],
             ),
         };
+        if let Some(chase) = self.engine.view.chase.as_ref().filter(|one| one.is(aim)) {
+            sub += "\n";
+            sub += &others_hold(chase);
+        }
         if let Some(id) = &aim.then {
             let item = self.engine.names.item(id);
             sub += "\n";
@@ -590,6 +627,64 @@ impl Pages<'_> {
             .sub(sub)
             .lead(self.champion(aim.champion))
             .trail(Trail::Value(percent(aim.chance.next), chance_color(next)))
+    }
+
+    /// Three stars of an expensive champion that the plan does not roll for.
+    fn chase(&self) -> Option<Row> {
+        let view = &self.engine.view;
+        let chase = view.chase.as_ref()?;
+        if let Some(Money::Roll { aims, .. }) = &view.money
+            && view.hand.is_none()
+            && aims.iter().any(|aim| chase.is(aim))
+        {
+            return None;
+        }
+        let need = match chase.need {
+            1 => tr("1 copy missing").to_owned(),
+            need => fill("{need} copies missing", &[("need", &need)]),
+        };
+        let mut sub = format!("{need}\n{}", others_hold(chase));
+        let row = Row::new(format!("{} {}", self.name(chase.champion), stars(3)))
+            .lead(self.champion(chase.champion));
+        if !chase.is_open {
+            return Some(row.sub(sub));
+        }
+        sub += &format!("\n{}", tr("Chance with all of your gold"));
+        let color = chance_color((chase.chance * 100.0).round() as u8);
+        Some(
+            row.sub(sub)
+                .trail(Trail::Value(percent(chase.chance), color)),
+        )
+    }
+
+    /// Others who are close to three stars on an expensive champion.
+    fn threats(&self, body: &mut Part) {
+        let threats = self.engine.view.threats.iter();
+        let rows = threats.map(|one| {
+            let whole = copies_for(3);
+            let (sub, color) = if one.copies >= whole {
+                (tr("Has three stars already").to_owned(), RED)
+            } else {
+                let sub = fill(
+                    "{count} of {whole} copies are on the board. Hold {stops} yourself to stop it",
+                    &[
+                        ("count", &one.copies),
+                        ("whole", &whole),
+                        ("stops", &one.stops),
+                    ],
+                );
+                (sub, ORANGE)
+            };
+            Row::new(format!("{}: {}", one.name, self.name(one.champion)))
+                .sub(sub)
+                .lead(self.champion(one.champion))
+                .trail(Trail::Value(stars(3), color))
+        });
+        let rows: Vec<Row> = rows.collect();
+        if !rows.is_empty() {
+            body.heading(tr("Watch out"));
+            body.card(&rows);
+        }
     }
 
     /// Gold that is not for rolling.
@@ -710,6 +805,13 @@ impl Pages<'_> {
         match cause {
             Cause::Guide => tr("from the guide").into(),
             Cause::Suits => tr("a good item here").into(),
+            Cause::Proven(worn) => {
+                let better = format!("{:.2}", worn.better);
+                fill(
+                    "{better} places better in {count} matches",
+                    &[("better", &better), ("count", &worn.matches)],
+                )
+            }
             Cause::Room => tr("has room for items").into(),
             Cause::Full => tr("best here, but no room").into(),
             Cause::Step(id, step) => {
@@ -871,7 +973,18 @@ impl Pages<'_> {
         }
     }
 
+    /// How good a comp is in the match that runs, or in general.
+    fn tier<'b>(&'b self, at: usize, comp: &'b Comp) -> &'b str {
+        let duo = self.engine.guide.duo(at);
+        let duo = duo.filter(|_| self.engine.is_duo());
+        duo.map_or(&comp.tier, |duo| duo.tier)
+    }
+
     fn comp_row(&self, at: usize, comp: &Comp) -> Row {
+        self.graded(at, comp, self.tier(at, comp))
+    }
+
+    fn graded(&self, at: usize, comp: &Comp, tier: &str) -> Row {
         let mut row = Row::new(&*comp.name)
             .sub(tempo(comp))
             .action(Action::Comp(Some(at)));
@@ -886,8 +999,8 @@ impl Pages<'_> {
         if self.engine.chosen() == Some(at) {
             row = row.trail(Trail::Check);
         }
-        if !comp.tier.is_empty() {
-            row = row.trail(Trail::Tier(comp.tier.clone()));
+        if !tier.is_empty() {
+            row = row.trail(Trail::Tier(tier.to_owned()));
         }
         row.trail(Trail::Pin(self.is_pinned(comp), at))
     }
@@ -980,8 +1093,12 @@ impl Pages<'_> {
                     0 => String::new(),
                     count => fill(" \u{b7} shared champions: {count}", &[("count", &count)]),
                 };
+                let damage = one.damage.map(|damage| format!(" \u{b7} {}", damage.name()));
+                let comp = one.comp.and_then(|at| engine.guide.comps.get(at));
+                let comp = comp.map(|comp| format!("\n{}", comp.name));
+                let (damage, comp) = (damage.unwrap_or_default(), comp.unwrap_or_default());
                 let row = Row::new(&*one.name)
-                    .sub(format!("HP {}{shared}", one.hp))
+                    .sub(format!("HP {}{damage}{shared}{comp}", one.hp))
                     .trail(Trail::Value(
                         format!("{}%", one.chance),
                         chance_color(one.chance),
@@ -1000,6 +1117,162 @@ impl Pages<'_> {
             }
         }
         body.close_card(card);
+    }
+
+    // ----------------------------------------------------------------- lobby
+
+    /// Who else plays, in one line.
+    fn table(&self, body: &mut Part) {
+        let engine = self.engine;
+        if !engine.settings.lobby || !engine.has_rivals() {
+            return;
+        }
+        if engine.region().is_none() {
+            body.card(&[Row::new(tr("Lobby"))
+                .sub(tr("Choose your region"))
+                .lead(Lead::Sign(sign::PEOPLE, ORANGE))
+                .opens(Screen::Regions)]);
+            return;
+        }
+        if engine.lobby.is_empty() {
+            return;
+        }
+        let known = || {
+            let all = engine.lobby.iter();
+            all.filter_map(|guest| guest.profile.as_ref()?.as_ref())
+        };
+        let tricks = known().filter(|one| one.one_trick().is_some()).count();
+        let carry = engine.comp().and_then(|comp| comp.carry);
+        let same = known().filter(|one| carry.is_some_and(|carry| one.likes(carry)));
+        let same = same.count();
+        let mut parts = Vec::new();
+        if engine.lobby.iter().any(|guest| guest.profile.is_none()) {
+            parts.push(tr("Checking").to_owned());
+        }
+        if same > 0 {
+            parts.push(fill("want your carry: {count}", &[("count", &same)]));
+        }
+        if tricks > 0 {
+            parts.push(fill("one-tricks: {count}", &[("count", &tricks)]));
+        }
+        if parts.is_empty() {
+            parts.push(tr("Nobody stands out").to_owned());
+        }
+        body.card(&[Row::new(tr("Lobby"))
+            .sub(first_up(&parts.join(", ")))
+            .lead(Lead::Sign(
+                sign::PEOPLE,
+                if same > 0 { ORANGE } else { BLUE },
+            ))
+            .opens(Screen::Lobby)]);
+    }
+
+    /// Champions of the chosen comp that somebody often plays.
+    fn wants(&self, profile: &Profile) -> Vec<usize> {
+        let comp = self.engine.comp();
+        let mut all = comp.map(Comp::champions).unwrap_or_default();
+        all.retain(|at| profile.likes(*at));
+        all.sort_by_key(|at| std::cmp::Reverse(self.engine.names.champions[*at].cost));
+        all
+    }
+
+    fn lobby(&self, head: &mut Part, body: &mut Part) {
+        head.bar(tr("Lobby"));
+        let mut all: Vec<&Guest> = self.engine.lobby.iter().collect();
+        // Those who take the most from the own comp first.
+        all.sort_by_key(|guest| {
+            let profile = guest.profile.as_ref().and_then(Option::as_ref);
+            std::cmp::Reverse(profile.map(|profile| self.wants(profile).len()))
+        });
+        if all.is_empty() {
+            let text = tr("Shows up at the start of a match with other players.");
+            body.card(&[Row::new(text).color(SECOND)]);
+        }
+        let rows: Vec<Row> = all.into_iter().map(|guest| self.guest(guest)).collect();
+        body.card(&rows);
+        body.small(
+            tr("From public profiles on tactics.tools. Some of them are a few days old."),
+            THIRD,
+            Align::Center,
+        );
+    }
+
+    fn guest(&self, guest: &Guest) -> Row {
+        let row = Row::new(&*guest.id.name).lead(Lead::Sign(sign::PEOPLE, GREY));
+        let profile = match &guest.profile {
+            None => return row.sub(tr("Checking")),
+            Some(None) => return row.sub(tr("No public profile")),
+            Some(Some(profile)) => profile,
+        };
+        let mut lines = Vec::new();
+        let rank = profile.rank.as_ref();
+        lines.extend(rank.map(|(name, points)| format!("{name}, {points} LP")));
+        if let Some((games, place)) = profile.games {
+            let place = format!("{place:.1}");
+            lines.push(fill(
+                "Average place {place} in {games} matches",
+                &[("place", &place), ("games", &games)],
+            ));
+        }
+        if profile.boards.is_empty() {
+            lines.push(tr("No matches of this set yet").into());
+            return row.sub(lines.join("\n"));
+        }
+        let carries = profile.carries();
+        if let Some(at) = profile.one_trick() {
+            lines.push(fill("One-trick: {name}", &[("name", &self.name(at))]));
+        } else if !carries.is_empty() {
+            let names = carries.iter().take(CARRIES);
+            let names = names.map(|(at, count)| format!("{} {count}x", self.name(*at)));
+            let names = names.collect::<Vec<_>>().join(", ");
+            lines.push(fill("Carries: {names}", &[("names", &names)]));
+        }
+        if let Some((comp, count)) = &guest.comp {
+            let of = profile.boards.len();
+            lines.push(fill(
+                "{comp} in {count} of {of} matches",
+                &[("comp", comp), ("count", count), ("of", &of)],
+            ));
+        }
+        let wants = self.wants(profile);
+        if !wants.is_empty() {
+            let names: Vec<&str> = wants.iter().map(|at| self.name(*at)).collect();
+            let names = names.join(", ");
+            lines.push(fill("Often plays your {names}", &[("names", &names)]));
+        }
+        let row = match carries.first() {
+            Some((at, _)) => Row::new(&*guest.id.name).lead(self.champion(*at)),
+            None => row,
+        };
+        let row = row.sub(lines.join("\n"));
+        match profile.damage(&self.engine.names) {
+            Some(damage) => row.trail(Trail::Text(damage.name().into())),
+            None => row,
+        }
+    }
+
+    fn regions(&self, head: &mut Part, body: &mut Part) {
+        head.bar(tr("Region"));
+        let chosen = self.engine.settings.region;
+        let row = |row: Row, at: Option<usize>| {
+            let row = row.action(Action::Region(at));
+            if at.map_or("", |at| REGIONS[at].slug) == chosen {
+                row.trail(Trail::Check)
+            } else {
+                row
+            }
+        };
+        let home = match self.engine.home {
+            Some(region) => region.name.to_owned(),
+            None => tr("Not found on this computer").into(),
+        };
+        body.card(&[row(
+            Row::new(tr("As in the Riot Client")).sub(home),
+            None,
+        )]);
+        let rows = REGIONS.iter().enumerate();
+        let rows = rows.map(|(at, region)| row(Row::new(region.name), Some(at)));
+        body.card(&rows.collect::<Vec<_>>());
     }
 
     // -------------------------------------------------------------- settings
@@ -1042,15 +1315,26 @@ impl Pages<'_> {
         body.card(&[
             self.switch(tr("Tips"), Switch::Advice),
             self.switch(tr("Rivals and chance"), Switch::Rivals),
+            self.switch(tr("Who is in the lobby"), Switch::Lobby),
         ]);
         body.note(
             tr("What to buy, build and roll for, and who is ahead. Riot's rules do not allow this to other programs, so it is off until you switch it on."),
             THIRD,
         );
+        body.note(
+            tr("For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent."),
+            THIRD,
+        );
         let key = char::from(engine.settings.sell_key).to_string();
-        body.card(&[Row::new(tr("Key that sells"))
-            .trail(Trail::Text(key))
-            .opens(Screen::Keys)]);
+        let region = engine.region().map_or(tr("Choose"), |region| region.name);
+        body.card(&[
+            Row::new(tr("Key that sells"))
+                .trail(Trail::Text(key))
+                .opens(Screen::Keys),
+            Row::new(tr("Region"))
+                .trail(Trail::Text(region.to_owned()))
+                .opens(Screen::Regions),
+        ]);
         body.heading(tr("Appearance"));
         let language = &LANGUAGES[place(engine.settings.language)];
         let sizes = [tr("Small"), tr("Medium"), tr("Large")];
@@ -1096,10 +1380,10 @@ impl Pages<'_> {
                 .action(action),
         };
         let mut age = first_up(&looked(engine.lists()));
-        if engine.is_page_silent() {
+        for source in engine.silent() {
             let silent = fill(
                 "No answer from {source}, its last comps stay",
-                &[("source", &guide::OWN)],
+                &[("source", &source)],
             );
             age += &format!("\n{silent}");
         }
@@ -1147,6 +1431,7 @@ impl Pages<'_> {
         body.tabs(&[
             (tr("Fitting"), tab == Tab::Fits, Action::Tab(Tab::Fits)),
             (tr("All"), tab == Tab::All, Action::Tab(Tab::All)),
+            ("Double Up", tab == Tab::Duo, Action::Tab(Tab::Duo)),
         ]);
         if tab == Tab::Fits && engine.live.playing && engine.has_encounters() {
             let known = engine.live.encounter;
@@ -1167,6 +1452,7 @@ impl Pages<'_> {
             body.heading(match tab {
                 Tab::Fits => tr("Fitting"),
                 Tab::All => tr("All"),
+                Tab::Duo => "Double Up",
             });
         }
         let rows: Vec<Row> = match tab {
@@ -1175,7 +1461,7 @@ impl Pages<'_> {
                 let comps = &engine.guide.comps;
                 let mut all: Vec<usize> = (0..comps.len()).collect();
                 all.retain(|at| self.is_listed(*at));
-                all.sort_by_key(|at| guide::place(&comps[*at]));
+                all.sort_by_key(|at| guide::place_of(self.tier(*at, &comps[*at])));
                 let row = |at: usize| {
                     let comp = &comps[at];
                     let sources = engine.guide.sources(at).join(", ");
@@ -1183,6 +1469,15 @@ impl Pages<'_> {
                     self.comp_row(at, comp).sub(sub)
                 };
                 all.into_iter().map(row).collect()
+            }
+            Tab::Duo => {
+                let known = self.duos().into_iter();
+                let row = |(at, duo): (usize, &Duo)| {
+                    let comp = &engine.guide.comps[at];
+                    let sub = format!("{}\n{}", place_in_duo(duo), wins_in_duo(duo));
+                    self.graded(at, comp, duo.tier).sub(sub)
+                };
+                known.map(row).collect()
             }
         };
         let text = match tab {
@@ -1198,14 +1493,42 @@ impl Pages<'_> {
                 let is_there = all.any(|comp| comp.source == ACADEMY);
                 (!is_there).then(|| tr("The list is still on its way."))
             }
+            Tab::Duo => rows
+                .is_empty()
+                .then(|| tr("The list is still on its way.")),
         };
         if let Some(text) = text {
             body.card(&[Row::new(text).color(SECOND)]);
         }
         body.card(&rows);
+        if tab == Tab::Duo {
+            let source = format!("{}: {}", tr("Source"), duo::SITE);
+            body.small(&source, THIRD, Align::Center);
+        }
         if engine.comp().is_some() {
             body.card(&[Row::new(tr("Play without a comp")).action(Action::Comp(None))]);
         }
+    }
+
+    /// Comps with numbers from Double Up, the best first and one of each kind.
+    fn duos(&self) -> Vec<(usize, &Duo)> {
+        let guide = &self.engine.guide;
+        let all = 0..guide.comps.len();
+        let mut all: Vec<_> = all.filter_map(|at| Some((at, guide.duo(at)?))).collect();
+        all.sort_by(|(a, one), (b, other)| {
+            let tiers = guide::place_of(one.tier).cmp(&guide::place_of(other.tier));
+            let places = one.place.total_cmp(&other.place);
+            let general = guide::place(&guide.comps[*a]).cmp(&guide::place(&guide.comps[*b]));
+            tiers.then(places).then(general)
+        });
+        let mut leads = Vec::new();
+        all.retain(|(at, _)| {
+            let lead = guide.lead(*at);
+            let is_new = !leads.contains(&lead);
+            leads.push(lead);
+            is_new
+        });
+        all
     }
 
     /// Variants of a comp share one place in a list, whoever wrote them. It
@@ -1399,6 +1722,13 @@ impl Pages<'_> {
         if !traits.is_empty() {
             body.heading(tr("Traits"));
             body.marks(&traits);
+        }
+        let duo = engine.chosen().and_then(|at| engine.guide.duo(at));
+        if let Some(duo) = duo {
+            body.heading("Double Up");
+            body.card(&[Row::new(place_in_duo(duo))
+                .sub(wins_in_duo(duo))
+                .lead(Lead::Tier(duo.tier.into()))]);
         }
         self.variants(body);
         let parts = [
@@ -1736,8 +2066,10 @@ fn split_share(line: &str) -> (Option<u32>, &str) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
-    use crate::lang::choose;
+    use crate::{client::RiotId, duo::Team, lang::choose, rivals::Threat};
 
     #[test]
     fn a_chance_is_never_told_as_nothing() {
@@ -1809,8 +2141,52 @@ mod tests {
         engine.live.items = Some(held.collect());
         engine.live.offered = (0..9).collect();
         engine.live.augments = vec![2, 5];
+        let chosen = engine.comp().unwrap().champions();
+        let who = |at: &usize| [engine.names.champions[*at].id.clone()];
+        let team = json!({
+            "who": chosen.iter().map(who).collect::<Vec<_>>(),
+            "place": 2.1, "wins": 33.3, "picks": 4.5,
+        });
+        let team = Team::parse(&team, &engine.names).unwrap();
+        engine.guide.set_teams(vec![team]);
+        assert!(engine.guide.duo(engine.chosen().unwrap()).is_some());
+        engine.settings.lobby = true;
+        let profile = Profile {
+            rank: Some(("Grandmaster".into(), 1200)),
+            games: Some((321, 3.9)),
+            boards: vec![(chosen.clone(), chosen.first().copied()); 9],
+        };
+        let guest = |name: &str, profile| Guest {
+            id: RiotId {
+                name: name.into(),
+                tag: "TEST".into(),
+            },
+            profile,
+            comp: Some(("Some Comp".into(), 7)),
+        };
+        engine.lobby = vec![
+            guest("One", Some(Some(profile))),
+            guest("Two", Some(Some(Profile::default()))),
+            guest("Three", Some(None)),
+            guest("Four", None),
+        ];
         engine.set_encounter(Some(0));
         assert!(!engine.view.items.builds.is_empty());
+        let threat = |copies| Threat {
+            name: "A player with a long name".into(),
+            champion: chosen[0],
+            copies,
+            stops: 2,
+        };
+        engine.view.threats = vec![threat(9), threat(4)];
+        engine.view.chase = Some(Chase {
+            champion: chosen[0],
+            need: 2,
+            others: 1,
+            of: 10,
+            is_open: true,
+            chance: 0.34,
+        });
         let knob = |_, on| f32::from(u8::from(on));
         let screens = [
             Screen::Main,
@@ -1822,6 +2198,8 @@ mod tests {
             Screen::Augments,
             Screen::Languages,
             Screen::Keys,
+            Screen::Lobby,
+            Screen::Regions,
         ];
         let sheets = (0..=engine.guide.sheets.len()).map(|at| (Screen::Sheets, at));
         let screens: Vec<_> = screens
@@ -1845,6 +2223,11 @@ mod tests {
             }
         }
         choose(LANGUAGES[0].code);
+        // Comps for Double Up have a list of their own.
+        let mut duo = pages(&engine, Screen::Comps, 0, &knob);
+        duo.tab = Some(Tab::Duo);
+        assert_eq!(duo.duos().len(), 1);
+        assert!(duo.build().body.height > 100.0);
         // The first board of the guide, until the match is not young any more.
         let height = |engine: &Engine| pages(engine, Screen::Main, 0, &knob).build().body.height;
         engine.live.level = Some(4);

@@ -13,6 +13,7 @@ use crate::{
     coach::Facts,
     guide::Comp,
     names::{Effect, Kind, Names, Needs},
+    stats::Worn,
 };
 
 /// Items on the bench by id.
@@ -68,6 +69,8 @@ pub enum Cause {
     Guide,
     /// The champion uses it well.
     Suits,
+    /// Matches with this champion end better with it.
+    Proven(Worn),
     /// Better on this champion than on the bench.
     Room,
     /// Made for this champion, who wears three items already.
@@ -1090,6 +1093,9 @@ impl<'a> Facts<'a> {
         if self.suits(champion, id) {
             return usize::MAX;
         }
+        if self.worn(champion, id).is_some_and(Worn::is_harmful) {
+            return 0;
+        }
         let one = &self.names.champions[champion];
         let recipes = &self.names.recipes;
         // Armor is wasted on a carry, however much room there is.
@@ -1104,9 +1110,31 @@ impl<'a> Facts<'a> {
         good.flatten().filter(|part| recipe.contains(part)).count()
     }
 
+    /// Matches know more than the lists of the guides.
     pub fn suits(&self, champion: usize, id: &str) -> bool {
+        let worn = self.worn(champion, id);
         let champion = &self.names.champions[champion];
-        champion.good.iter().any(|good| good == id) && !self.has_trait_of(champion, id)
+        let is_good = match worn {
+            Some(worn) if worn.is_harmful() => false,
+            Some(worn) if worn.is_useful() => true,
+            _ => champion.good.iter().any(|good| good == id),
+        };
+        is_good && !self.has_trait_of(champion, id)
+    }
+
+    /// How matches went with a special item on this champion.
+    fn worn(&self, champion: usize, id: &str) -> Option<Worn> {
+        self.guide.worn(&self.names.champions[champion].id, id)
+    }
+
+    /// The champion of the comp that gains the most from a special item. None
+    /// when nobody has gained anything so far.
+    fn proven(&self, comp: &Comp, id: &str) -> Option<(usize, Worn)> {
+        let champions = comp.champions().into_iter();
+        let known = champions.filter_map(|at| Some((at, self.worn(at, id)?)));
+        known
+            .filter(|(_, worn)| worn.is_useful())
+            .max_by(|(_, one), (_, other)| one.sure().total_cmp(&other.sure()))
     }
 
     /// Nobody can wear an emblem of a trait that they have.
@@ -1197,6 +1225,15 @@ impl<'a> Facts<'a> {
         if comp.core.as_deref() == Some(id) {
             return found(suited, Cause::Guide, 2.5);
         }
+        let proven = |(champion, worn): (usize, Worn)| {
+            let worth = of(champion) + 2.0 * worn.sure();
+            found(Some(champion), Cause::Proven(worn), worth.min(2.5))
+        };
+        if names.kind(id) == Some(Kind::Artifact)
+            && let Some(best) = self.proven(comp, id)
+        {
+            return proven(best);
+        }
         if let Some(given) = names.trait_of(id) {
             let count = self.with_trait(comp, id);
             if count > 0
@@ -1218,8 +1255,10 @@ impl<'a> Facts<'a> {
                 found(Some(other), Cause::Suits, of(other))
             }
             (Some(one), _) => found(Some(one), Cause::Guide, of(one)),
-            (None, Some(one)) => found(Some(one), Cause::Suits, of(one)),
-            (None, None) => None,
+            (None, suited) => match self.proven(comp, id) {
+                Some(best) => proven(best),
+                None => found(Some(suited?), Cause::Suits, of(suited?)),
+            },
         }
     }
 
@@ -1526,6 +1565,38 @@ mod tests {
         assert_eq!(fit(zac, "DA_Artifact_LichBane"), Some(0));
         assert_eq!(fit(zac, "DA_Bloodthirster"), Some(1));
         assert_eq!(fit(zac, "DA_ThiefsGloves"), None);
+    }
+
+    /// Matches tell more than lists: who gains from an artifact, and who does
+    /// not, whatever the guides say.
+    #[test]
+    fn an_artifact_goes_to_whom_it_helped_in_matches() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll2");
+        let artifact = "DA_Artifact_Dawncore";
+        let two: Vec<usize> = comp.champions().into_iter().take(2).collect();
+        let kit = |better: f32| {
+            let worn = Worn {
+                matches: 9000,
+                better,
+            };
+            [(artifact.to_owned(), worn)].into()
+        };
+        let id = |game: &Game, at: usize| game.names.champions[at].id.clone();
+        game.names.champions[two[0]].good.push(artifact.into());
+        let first = id(&game, two[0]);
+        game.guide.set_worn(first, kit(-0.3));
+        assert!(!game.facts().suits(two[0], artifact));
+        assert_eq!(game.facts().fit_of(two[0], artifact), 0);
+        let second = id(&game, two[1]);
+        game.guide.set_worn(second, kit(0.4));
+        let found = game.facts().use_of(&comp, artifact).unwrap();
+        assert_eq!(found.champion, Some(two[1]));
+        assert!(matches!(found.cause, Cause::Proven(worn) if worn.matches == 9000));
+        assert!(found.worth > 1.0);
+        game.hold(&[artifact]);
+        let gives = game.facts().items(Some(&comp)).gives;
+        assert_eq!(gives[0].champion, Some(two[1]));
     }
 
     /// Dawncore is made for Jax. When he is full, it is not for Seraphine.

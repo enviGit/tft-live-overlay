@@ -58,6 +58,7 @@ use crate::{
     paint::{self, Layer, Surface},
     panel::{Content, Frame, Panel, Sheet},
     screen::{game_window, keep_out},
+    stats::REGIONS,
     ui::{Action, Screen},
 };
 
@@ -272,6 +273,11 @@ impl App {
             }
             Action::SellKey(key) => {
                 engine.change(|settings| settings.sell_key = key);
+                panel.back(&engine.settings, now);
+            }
+            Action::Region(at) => {
+                let slug = at.map_or("", |at| REGIONS[at].slug);
+                engine.change(|settings| settings.region = slug);
                 panel.back(&engine.settings, now);
             }
             Action::Tab(tab) => panel.choose_tab(tab),

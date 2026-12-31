@@ -1,15 +1,20 @@
 //! Comps from BunnyMuffins and TFTAcademy, which also grades augments and items,
-//! icons from Riot's Data Dragon. Everything runs on a background thread, once: what was
-//! downloaded stays on disk. New versions of the program come from GitHub.
-//! Nothing about the player or the game is sent.
+//! numbers from DoubleUpBuddy and tactics.tools, icons from Riot's Data Dragon.
+//! Everything runs on background threads, once: what was downloaded stays on
+//! disk. New versions of the program come from GitHub. Nothing about the player
+//! or the game is sent, except for `Web::guests`: it looks up the other players
+//! by their names, and only when the player has switched that on.
 
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Mutex,
+        mpsc::{Receiver, Sender, channel},
+    },
     thread,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{Value, json};
@@ -30,9 +35,12 @@ use windows::{
 
 use crate::{
     augments, bunny,
+    client::RiotId,
+    duo::{self, Team},
     guide::{ACADEMY, Comp, OWN, academy, parse_comps, save_comps},
     names::Names,
     settings::beside,
+    stats::{self, Kit, Profile},
     update::{self, Answer, Release, Update},
 };
 
@@ -42,10 +50,15 @@ const ITEMS: &str = "https://tftacademy.com/api/tierlist/items";
 /// Files of an older shape are downloaded again.
 const SHAPE: u64 = 6;
 const BUNNY: &str = "https://bunnymuffins.lol/meta/";
+const DUO: &str = "https://doubleupbuddy.com/builds/";
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
 const VERSIONS: &str = "https://ddragon.leagueoflegends.com/api/versions.json";
 /// Comps change with a patch, not during an evening.
 const MAX_AGE_SECS: u64 = 12 * 60 * 60;
+/// Numbers of single champions change slowly.
+const WORN_AGE_SECS: u64 = 3 * 24 * 60 * 60;
+/// Between two pages of the same site.
+const PAUSE: Duration = Duration::from_millis(400);
 /// The least time between two looks that the player asks for.
 const AGAIN_SECS: u64 = 5;
 /// Side of an icon in pixels, as it is kept.
@@ -65,6 +78,12 @@ pub enum News {
     /// Scores by id.
     Augments(Scores),
     Items(Tiers),
+    /// How comps do in Double Up.
+    Teams(Vec<Team>),
+    /// How champions do with special items, by the champion's id.
+    Worn(Vec<(String, Kit)>),
+    /// Another player of the match. None when the site does not know them.
+    Guest(RiotId, Option<Profile>),
     Icons(Icons),
     Update(Update),
     /// How it goes with one of the lists, by its place in `LISTS`.
@@ -75,10 +94,20 @@ pub enum News {
     Patch(String),
 }
 
-/// Files of the lists from TFTAcademy, and of the comps from BunnyMuffins.
-const LISTS: [&str; 4] = ["comps.json", "augments.json", "items.json", "bunny.json"];
-/// The place of the last one.
+/// Files of the lists from TFTAcademy, of the comps from BunnyMuffins, and of
+/// the numbers from DoubleUpBuddy.
+pub const LISTS: [&str; 5] = [
+    "comps.json",
+    "augments.json",
+    "items.json",
+    "bunny.json",
+    "duo.json",
+];
+/// The places of the last two. The program is still of use without them.
 pub const BUNNY_LIST: usize = 3;
+pub const DUO_LIST: usize = 4;
+/// Numbers of the champions that were asked for.
+const WORN: &str = "worn.json";
 
 /// When something was asked for on the web.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -187,6 +216,94 @@ impl Web {
         let kept = kept.as_object().into_iter().flatten();
         kept.filter_map(|(id, tier)| Some((id.clone(), tier.as_str()?.to_owned())))
             .collect()
+    }
+
+    /// The same for how comps do in Double Up.
+    pub fn teams(&self, set: u64, forced: bool) -> Vec<Team> {
+        let kept = self.list(DUO_LIST, set, DUO, forced, move |answer| {
+            let names = Names::embedded();
+            let teams = duo::teams(&String::from_utf8_lossy(answer), set, &names);
+            let data = teams.iter().map(|team| team.save(&names)).collect();
+            (!teams.is_empty()).then_some((data, News::Teams(teams)))
+        });
+        let kept = kept.as_array().into_iter().flatten();
+        let names = Names::embedded();
+        kept.filter_map(|team| Team::parse(team, &names)).collect()
+    }
+
+    /// How these champions do with special items, given by their ids. What is
+    /// not kept yet or too old is looked up, one page after the other.
+    pub fn worn(&self, set: u64, champions: Vec<String>) {
+        /// Two comps in a row must not write the file at the same time.
+        static ONE_BY_ONE: Mutex<()> = Mutex::new(());
+        let Some(path) = folder().map(|folder| folder.join(WORN)) else {
+            return;
+        };
+        let sender = self.sender.clone();
+        spawn(move || {
+            let _turn = ONE_BY_ONE.lock();
+            let text = fs::read(&path).ok();
+            let kept = text.and_then(|text| json_of(&text));
+            let fits = |kept: &Value| {
+                kept["set"].as_u64() == Some(set) && kept["shape"].as_u64() == Some(SHAPE)
+            };
+            let kept = kept.filter(fits);
+            let mut all = kept.map_or_else(|| json!({}), |mut kept| kept["champions"].take());
+            let is_old = |id: &&String| {
+                let fetched = all[id.as_str()]["fetched"].as_u64().unwrap_or(0);
+                now().saturating_sub(fetched) > WORN_AGE_SECS
+            };
+            let wanted: Vec<String> = champions.iter().filter(is_old).cloned().collect();
+            let known = champions.into_iter().filter_map(|id| {
+                let kit = stats::parse(&all[id.as_str()]["items"]);
+                (!kit.is_empty()).then_some((id, kit))
+            });
+            let _ = sender.send(News::Worn(known.collect()));
+            let mut new = Vec::new();
+            for (at, id) in wanted.into_iter().enumerate() {
+                if at > 0 {
+                    thread::sleep(PAUSE);
+                }
+                let page = download(&stats::champion_page(&id));
+                let page = page.map(|page| String::from_utf8_lossy(&page).into_owned());
+                if let Some(kit) = page.and_then(|page| stats::worn(&page, &id)) {
+                    all[id.as_str()] = json!({ "fetched": now(), "items": stats::save(&kit) });
+                    new.push((id, kit));
+                }
+            }
+            if !new.is_empty() {
+                let data = json!({ "shape": SHAPE, "set": set, "champions": all });
+                let _ = fs::write(path, data.to_string());
+                let _ = sender.send(News::Worn(new));
+            }
+        });
+    }
+
+    /// Looks up players by their names, one after the other. Nothing of it is
+    /// written to the disk.
+    pub fn guests(&self, region: &'static str, guests: Vec<RiotId>) {
+        let sender = self.sender.clone();
+        spawn(move || {
+            let names = Names::embedded();
+            // Tests must not ask anybody for names that they made up.
+            let folder = std::env::var_os("TFT_LIVE_PROFILES").map(PathBuf::from);
+            for (at, who) in guests.into_iter().enumerate() {
+                let page = match &folder {
+                    Some(folder) => fs::read(folder.join(format!("{}.html", who.name))).ok(),
+                    None => {
+                        if at > 0 {
+                            thread::sleep(PAUSE);
+                        }
+                        download(&stats::player_page(region, &who))
+                    }
+                };
+                let page = page.map(|page| String::from_utf8_lossy(&page).into_owned());
+                let profile = page.and_then(|page| Profile::read(&page, &names));
+                if sender.send(News::Guest(who, profile)).is_err() {
+                    return;
+                }
+            }
+        });
     }
 
     /// What was kept of a list. When it is too old, a new one is on its way:

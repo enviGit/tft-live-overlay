@@ -329,6 +329,8 @@ pub struct Facts<'a> {
     pub level: Option<u8>,
     pub gold: Option<u32>,
     pub round: Option<Round>,
+    /// Whether it is time to look for three stars of expensive champions.
+    pub hunts: bool,
 }
 
 /// Why a champion is worth buying, the best reason first.
@@ -426,7 +428,7 @@ impl Facts<'_> {
                 None => Why::Copy,
             });
         }
-        if is_near_three(self.names.champions[champion].cost, held) {
+        if self.hunts && is_near_three(self.names.champions[champion].cost, held) {
             return Some(makes.map_or(Why::Copy, Why::Stars));
         }
         let early = self.round.is_some_and(|round| round.stage <= 2);
@@ -733,6 +735,7 @@ mod tests {
         level: Option<u8>,
         gold: Option<u32>,
         round: Option<Round>,
+        hunts: bool,
     }
 
     impl Game {
@@ -747,6 +750,7 @@ mod tests {
                 level: Some(7),
                 gold: Some(50),
                 round: Some(Round { stage: 3, round: 2 }),
+                hunts: true,
             }
         }
 
@@ -787,6 +791,7 @@ mod tests {
                 level: self.level,
                 gold: self.gold,
                 round: self.round,
+                hunts: self.hunts,
             }
         }
 
@@ -917,6 +922,10 @@ mod tests {
         assert!(game.buys().is_empty());
         game.hold(&name, 7);
         assert_eq!(game.buys(), [(0, Why::Copy)]);
+        // Nobody finds three of them while the others are on level 6.
+        game.hunts = false;
+        assert!(game.buys().is_empty());
+        game.hunts = true;
         game.hold(&name, 8);
         assert_eq!(game.buys(), [(0, Why::Stars(3))]);
     }

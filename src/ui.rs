@@ -46,12 +46,14 @@ pub mod sign {
     pub const GEAR: char = '\u{e713}';
     pub const LEVEL: char = '\u{e74a}';
     pub const NEXT: char = '\u{e76c}';
+    pub const PEOPLE: char = '\u{e716}';
     pub const ROLL: char = '\u{e72c}';
     pub const SAVE: char = '\u{e8c7}';
     pub const STAR: char = '\u{e734}';
     pub const STARRED: char = '\u{e735}';
     pub const UNLOCK: char = '\u{e785}';
     pub const UP: char = '\u{e70e}';
+    pub const WARNING: char = '\u{e7ba}';
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,6 +73,10 @@ pub enum Screen {
     Languages,
     /// The key that sells.
     Keys,
+    /// Who the other players of the match are.
+    Lobby,
+    /// Where the player plays.
+    Regions,
 }
 
 /// Lists of comps to choose from.
@@ -78,6 +84,8 @@ pub enum Screen {
 pub enum Tab {
     Fits,
     All,
+    /// What works in Double Up.
+    Duo,
 }
 
 /// What a click does.
@@ -94,6 +102,8 @@ pub enum Action {
     Language(usize),
     /// The key that sells in the game.
     SellKey(u8),
+    /// A place in `stats::REGIONS`, or None for what the Riot Client says.
+    Region(Option<usize>),
     Tab(Tab),
     /// One of the sheets to look something up.
     Sheet(usize),

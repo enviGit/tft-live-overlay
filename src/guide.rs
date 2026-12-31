@@ -7,9 +7,11 @@ use std::{cmp::Reverse, collections::BTreeMap};
 use serde_json::{Value, json};
 
 use crate::{
+    duo::{self, Duo, Team},
     lang::local,
     names::{Names, embedded, local_texts, texts},
     screen::Round,
+    stats::{self, Worn},
 };
 
 pub const ROWS: usize = 4;
@@ -168,6 +170,8 @@ pub const ACADEMY: &str = "TFTAcademy";
 pub const SITUATIONAL: &str = "X";
 /// So many champions in common make two comps alike.
 const CLOSE: usize = 6;
+/// So many champions of a comp make a board look like it.
+const LIKE: usize = 4;
 
 /// What two variants of a comp do differently.
 #[derive(Debug, Default, PartialEq)]
@@ -193,7 +197,7 @@ impl Comp {
         all
     }
 
-    fn has(&self, champion: usize) -> bool {
+    pub fn has(&self, champion: usize) -> bool {
         self.board.iter().any(|spot| spot.champion == champion)
     }
 
@@ -344,6 +348,11 @@ pub struct Guide {
     leads: Vec<usize>,
     /// How good each finished item is in general, by id.
     item_tiers: BTreeMap<String, String>,
+    /// How comps do in Double Up, and what that means for each of `comps`.
+    teams: Vec<Team>,
+    duo: Vec<Option<Duo>>,
+    /// How champions do with special items, by the champion's id.
+    worn: BTreeMap<String, stats::Kit>,
     /// Copies of each champion that all players share, by cost.
     copies: Vec<u32>,
     /// How often a card has each price, by the player's level.
@@ -378,8 +387,11 @@ impl Guide {
             set: data["set"].as_u64().unwrap_or_default(),
             version: data["version"].as_str().unwrap_or_default().to_owned(),
             leads: find_leads(&comps),
+            duo: vec![None; comps.len()],
             comps,
             item_tiers: BTreeMap::new(),
+            teams: Vec::new(),
+            worn: BTreeMap::new(),
             copies: copies
                 .filter_map(|count| Some(count.as_u64()? as u32))
                 .collect(),
@@ -446,6 +458,51 @@ impl Guide {
         self.comps.extend(comps);
         self.leads = find_leads(&self.comps);
         self.borrow_starts();
+        self.grade_teams();
+    }
+
+    /// Replaces the numbers from Double Up, unless there are no new ones.
+    pub fn set_teams(&mut self, teams: Vec<Team>) {
+        if !teams.is_empty() {
+            self.teams = teams;
+            self.grade_teams();
+        }
+    }
+
+    fn grade_teams(&mut self) {
+        let comps = self.comps.iter();
+        self.duo = comps.map(|comp| duo::grade(&self.teams, comp)).collect();
+    }
+
+    /// How a comp does in Double Up, if somebody has counted it.
+    pub fn duo(&self, at: usize) -> Option<&Duo> {
+        self.duo.get(at)?.as_ref()
+    }
+
+    pub fn set_worn(&mut self, champion: String, kit: stats::Kit) {
+        self.worn.insert(champion, kit);
+    }
+
+    /// How a champion does with a special item, given by their ids.
+    pub fn worn(&self, champion: &str, item: &str) -> Option<Worn> {
+        self.worn.get(champion)?.get(item).copied()
+    }
+
+    /// How many champions have such numbers.
+    pub fn worn_count(&self) -> usize {
+        self.worn.len()
+    }
+
+    /// The comp that a board looks most like, if it looks like any.
+    pub fn closest(&self, board: &[usize]) -> Option<usize> {
+        let same = |at: usize| {
+            let all = self.comps[at].champions();
+            let same = all.iter().filter(|at| board.contains(at)).count();
+            (same, Reverse(all.len()), Reverse(place(&self.comps[at])))
+        };
+        let all = (0..self.comps.len()).map(|at| (same(at), Reverse(at)));
+        let ((same, ..), Reverse(at)) = all.max()?;
+        (same >= LIKE && 2 * same >= board.len()).then_some(at)
     }
 
     /// BunnyMuffins does not say who holds out until the comp is ready, or what
@@ -576,7 +633,11 @@ fn find_leads(comps: &[Comp]) -> Vec<usize> {
 
 /// S first, situational comps (X) last.
 pub fn place(comp: &Comp) -> usize {
-    let tier = comp.tier.chars().next();
+    place_of(&comp.tier)
+}
+
+pub fn place_of(tier: &str) -> usize {
+    let tier = tier.chars().next();
     tier.and_then(|tier| "SABCD".find(tier)).unwrap_or(9)
 }
 

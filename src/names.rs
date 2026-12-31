@@ -259,6 +259,12 @@ impl Names {
         role.map_or(0, |role| role[0])
     }
 
+    /// How much a champion strikes with attack and with magic, 0 to 2 each.
+    pub fn damage(&self, champion: usize) -> [u8; 2] {
+        let role = self.roles.get(&self.champions[champion].id);
+        role.map_or([0; 2], |role| [role[1], role[2]])
+    }
+
     /// How many steps of a trait this many champions switch on.
     pub fn steps(&self, id: &str, champions: usize) -> usize {
         let steps = self.traits.get(id).into_iter().flat_map(|t| &t.steps);

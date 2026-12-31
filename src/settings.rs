@@ -11,6 +11,7 @@ use windows::{
 use crate::{
     lang::{LANGUAGES, place},
     names::texts,
+    stats::Region,
 };
 
 /// Next to the program.
@@ -25,6 +26,7 @@ pub enum Switch {
     Advice,
     Augments,
     Rivals,
+    Lobby,
     Transparency,
     Animations,
     Transitions,
@@ -52,6 +54,12 @@ pub struct Settings {
     pub advice: bool,
     /// The other players and the chance to win.
     pub rivals: bool,
+    /// The public profiles of the other players. This one sends their names to
+    /// another site.
+    pub lobby: bool,
+    /// Where the player plays, as `stats::Region` writes it. Empty for what the
+    /// Riot Client says.
+    pub region: &'static str,
     /// Grades of the augments on offer.
     pub augments: bool,
     /// New versions are installed without asking.
@@ -90,6 +98,8 @@ impl Default for Settings {
             plan: true,
             advice: false,
             rivals: false,
+            lobby: false,
+            region: "",
             augments: true,
             updates: true,
             shots: false,
@@ -140,6 +150,7 @@ impl Settings {
             Switch::Advice => &mut self.advice,
             Switch::Augments => &mut self.augments,
             Switch::Rivals => &mut self.rivals,
+            Switch::Lobby => &mut self.lobby,
             Switch::Transparency => &mut self.transparency,
             Switch::Animations => &mut self.animations,
             Switch::Transitions => &mut self.transitions,
@@ -165,6 +176,11 @@ impl Settings {
             plan: switch("plan", default.plan),
             advice: switch("advice", default.advice),
             rivals: switch("rivals", default.rivals),
+            lobby: switch("lobby", default.lobby),
+            region: data["region"]
+                .as_str()
+                .and_then(Region::find)
+                .map_or(default.region, |region| region.slug),
             augments: switch("augments", default.augments),
             updates: switch("updates", default.updates),
             shots: switch("shots", default.shots),
@@ -194,6 +210,8 @@ impl Settings {
             "plan": self.plan,
             "advice": self.advice,
             "rivals": self.rivals,
+            "lobby": self.lobby,
+            "region": self.region,
             "augments": self.augments,
             "updates": self.updates,
             "shots": self.shots,
@@ -227,6 +245,7 @@ mod tests {
             pinned: vec!["TFTAcademy/Test".into()],
             asked: vec!["DA_Pyke19".into()],
             rivals: true,
+            region: "eune",
             shots: true,
             transitions: false,
             language: "pl",
@@ -239,7 +258,9 @@ mod tests {
         let default = Settings::default();
         assert_eq!(Settings::parse(&chosen.data(), &default), chosen);
         assert_eq!(Settings::parse(&json!({ "plan": 3 }), &default), default);
-        assert!(!default.advice && !default.rivals);
+        assert!(!default.advice && !default.rivals && !default.lobby);
+        let odd = Settings::parse(&json!({ "region": "moon" }), &default);
+        assert_eq!(odd.region, "");
         // Whoever has them on from an earlier version keeps them.
         let earlier = json!({ "advice": true, "rivals": true });
         let earlier = Settings::parse(&earlier, &default);

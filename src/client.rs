@@ -1,7 +1,8 @@
 //! What the TFT client itself writes to disk while a match runs. Both files are
 //! only read. `TFT.log` also holds sign-in data and chat: nothing but the known
-//! lines below is looked at, and no id leaves this module. Names of the other
-//! players do, but only to be shown.
+//! lines below is looked at. Names of the other players leave this module, but
+//! only to be shown. Their Riot IDs do as well, for the public profiles that
+//! `stats` reads, and only once the player has switched that on.
 
 use std::{
     fs::{self, File},
@@ -19,6 +20,8 @@ const CHUNK: usize = 4 << 20;
 const HEADER: usize = 64;
 /// The stats file has about 11 KB.
 const MAX_STATS: u64 = 4 << 20;
+/// The settings of the Riot Client have less than one.
+const MAX_SETTINGS: u64 = 256 << 10;
 
 /// `%LOCALAPPDATA%\TFT\Saved\Logs`, or a folder given for tests.
 pub fn folder() -> Option<PathBuf> {
@@ -282,6 +285,32 @@ pub struct Own {
     pub queue: Option<u64>,
 }
 
+/// What tells a player from all others in a region. No `Debug` on purpose.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RiotId {
+    pub name: String,
+    pub tag: String,
+}
+
+/// The region that the Riot Client was set to, from its own settings.
+pub fn region() -> Option<String> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    let folder = Path::new(&local).join("Riot Games/Riot Client/Config");
+    let path = folder.join("RiotClientSettings.yaml");
+    if fs::metadata(&path).ok()?.len() > MAX_SETTINGS {
+        return None;
+    }
+    region_of(&fs::read_to_string(path).ok()?)
+}
+
+/// The one line that counts: `region: "EUW"`.
+fn region_of(settings: &str) -> Option<String> {
+    let mut lines = settings.lines().map(str::trim);
+    let region = lines.find_map(|line| line.strip_prefix("region:"))?;
+    let region = region.trim().trim_matches(['"', '\'']);
+    (!region.is_empty()).then(|| region.to_owned())
+}
+
 /// Another player. No `Debug` on purpose: the name must not end up in a log.
 #[derive(Clone, PartialEq)]
 pub struct Player {
@@ -301,6 +330,8 @@ pub struct Table {
 pub struct Stats {
     path: PathBuf,
     read: Option<SystemTime>,
+    /// Everybody else in this match, as soon as the client knows them.
+    pub names: Vec<RiotId>,
 }
 
 impl Stats {
@@ -308,6 +339,7 @@ impl Stats {
         Self {
             path: folder.join("TFTEoGStats.json"),
             read: None,
+            names: Vec::new(),
         }
     }
 
@@ -325,13 +357,17 @@ impl Stats {
         // Half written files do not parse and are tried again.
         let data: Value = serde_json::from_slice(&fs::read(&self.path).ok()?).ok()?;
         self.read = Some(written);
+        if self.names.is_empty() {
+            self.names = names(&data, current);
+        }
         let (own, others) = players(&data, current)?;
         Some(Table { own, others })
     }
 }
 
-/// The player's own line, and the others.
-fn players(data: &Value, current: &Match) -> Option<(Own, Vec<Player>)> {
+/// The lines of all players and the place of the own one. None when the file
+/// belongs to another match.
+fn table<'a>(data: &'a Value, current: &Match) -> Option<(&'a [Value], usize)> {
     if let (Some(expected), Some(found)) = (current.game, data["gameId"].as_u64())
         && expected != found
     {
@@ -350,6 +386,29 @@ fn players(data: &Value, current: &Match) -> Option<(Own, Vec<Player>)> {
     };
     let place = players.iter().position(is_me);
     let place = place.or((players.len() == 1).then_some(0))?;
+    Some((players, place))
+}
+
+/// The Riot IDs of the others.
+fn names(data: &Value, current: &Match) -> Vec<RiotId> {
+    let Some((players, own)) = table(data, current) else {
+        return Vec::new();
+    };
+    let others = players.iter().enumerate().filter(|(at, _)| *at != own);
+    let id = |(_, player): (usize, &Value)| {
+        let text = |key: &str| {
+            let text = player[key].as_str().filter(|text| !text.is_empty());
+            text.map(str::to_owned)
+        };
+        let (name, tag) = (text("riotIdGameName")?, text("riotIdTagLine")?);
+        Some(RiotId { name, tag })
+    };
+    others.filter_map(id).collect()
+}
+
+/// The player's own line, and the others.
+fn players(data: &Value, current: &Match) -> Option<(Own, Vec<Player>)> {
+    let (players, place) = table(data, current)?;
     let me = &players[place];
     let hp = me["health"].as_i64()?;
     let units = units(me);
@@ -514,6 +573,21 @@ mod tests {
         assert_eq!((alone.0.hp, alone.1.len()), (9, 0));
         let waiting = json!([{ "health": -1, "boardPieces": [] }]);
         assert!(players(&stats(waiting), &Match::default()).is_none());
+        // The others are known before anybody has lives.
+        let before = json!([
+            { "riotIdGameName": "Some One", "riotIdTagLine": "EUNE", "health": -1 },
+            { "riotIdGameName": "Else", "riotIdTagLine": "EUW", "health": -1 },
+            { "riotIdGameName": "Hidden", "riotIdTagLine": "", "health": -1 },
+        ]);
+        let found = names(&stats(before), &current);
+        assert!(found.len() == 1 && found[0].name == "Else" && found[0].tag == "EUW");
+    }
+
+    #[test]
+    fn the_region_is_a_single_line_of_the_settings() {
+        let settings = "install:\n    globals:\n        locale: \"pl_PL\"\n        region: \"EUNE\"\n";
+        assert_eq!(region_of(settings).as_deref(), Some("EUNE"));
+        assert_eq!(region_of("install:\n    region:\n"), None);
     }
 
     #[test]
