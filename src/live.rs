@@ -20,7 +20,7 @@ use crate::{
     encounters::Encounters,
     guide::{Comp, Guide},
     items::{self, Held, Items, Source},
-    lang::{tr, use_polish},
+    lang::{self, fill, tr},
     marks::{Drawing, Marks, Placed, State, Tag},
     names::{Effect, Names},
     paint::add_icons,
@@ -222,7 +222,7 @@ impl Engine {
         };
         let now = Instant::now();
         let settings = Settings::load();
-        use_polish(settings.polish);
+        lang::choose(settings.language);
         let (names, web) = (Names::embedded(), Web::new());
         let mut guide = Guide::embedded(&names);
         guide.set_academy(web.comps(guide.set));
@@ -352,7 +352,7 @@ impl Engine {
             return;
         }
         self.settings.save();
-        if self.settings.polish != before.polish {
+        if self.settings.language != before.language {
             self.translate();
         }
         if self.settings.comp != before.comp {
@@ -363,7 +363,7 @@ impl Engine {
 
     /// Takes all names and guides in the language of the settings.
     fn translate(&mut self) {
-        use_polish(self.settings.polish);
+        lang::choose(self.settings.language);
         self.names = Names::embedded();
         self.guide = Guide::embedded(&self.names);
         self.guide.set_academy(self.web.comps(self.guide.set));
@@ -582,12 +582,12 @@ impl Engine {
             Why::Stars(stars) => "\u{2605}".repeat(stars.into()),
             Why::Unlock(champion) => {
                 let name = &self.names.champions[champion].name;
-                tr(format!("unlock {name}"), format!("odblokuj {name}"))
+                fill("unlock {name}", &[("name", &name)])
             }
-            Why::New => tr("in plan", "do planu").into(),
-            Why::Start => tr("early game", "na start").into(),
-            Why::Copy => tr("copy", "kopia").into(),
-            Why::Pair => tr("pair", "para").into(),
+            Why::New => tr("in plan").into(),
+            Why::Start => tr("early game").into(),
+            Why::Copy => tr("copy").into(),
+            Why::Pair => tr("pair").into(),
         }
     }
 
@@ -901,8 +901,8 @@ impl Engine {
 
 pub fn phase_name(phase: Phase) -> &'static str {
     match phase {
-        Phase::Planning => tr("Planning", "Planowanie"),
-        Phase::Combat => tr("Combat", "Walka"),
+        Phase::Planning => tr("Planning"),
+        Phase::Combat => tr("Combat"),
     }
 }
 
@@ -913,7 +913,7 @@ pub fn mode(queue: u64) -> String {
         1130 => "Hyper Roll".into(),
         DOUBLE_UP => "Double Up".into(),
         TOCKERS => "Tocker's Trials".into(),
-        other => tr(format!("Queue {other}"), format!("Kolejka {other}")),
+        other => fill("Queue {other}", &[("other", &other)]),
     }
 }
 
@@ -954,12 +954,12 @@ mod tests {
         engine.translate();
         let at = engine.names.recipes.keys().next().unwrap().clone();
         let english = engine.names.item(&at);
-        engine.settings.polish = true;
+        engine.settings.language = "pl";
         engine.translate();
         let polish = engine.names.item(&at);
         assert_ne!(english, polish);
         assert_eq!(phase_name(Phase::Combat), "Walka");
-        engine.settings.polish = false;
+        engine.settings.language = "en";
         engine.translate();
         assert_eq!(engine.names.item(&at), english);
     }

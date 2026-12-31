@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::{
     lang::local,
-    names::{Names, embedded, texts},
+    names::{Names, embedded, local_texts, texts},
     screen::Round,
 };
 
@@ -172,7 +172,7 @@ impl Comp {
             carousel: texts(&data["carousel"]),
             augments: texts(&data["augments"]),
             good_augments: texts(&data["good_augments"]),
-            tips: texts(&data["tips"]),
+            tips: local_texts(&data["tips"]),
             name: data["name"].as_str()?.to_owned(),
             tier: data["tier"].as_str().unwrap_or_default().to_owned(),
             source,
@@ -251,7 +251,7 @@ impl Guide {
                 .filter_map(|share| Some(share.as_f64()? as f32))
                 .collect()
         };
-        let sheets = local(&data["sheets"]).as_array().into_iter().flatten();
+        let sheets = data["sheets"].as_array().into_iter().flatten();
         let hints = data["plans"].as_object().into_iter().flatten();
         let comps = parse_comps(&data["comps"], OWN, names);
         Self {
@@ -267,13 +267,13 @@ impl Guide {
             sheets: sheets
                 .filter_map(|sheet| {
                     Some(Sheet {
-                        title: sheet["title"].as_str()?.to_owned(),
-                        lines: texts(&sheet["lines"]),
+                        title: local(sheet["title"].as_str()?),
+                        lines: local_texts(&sheet["lines"]),
                     })
                 })
                 .collect(),
             hints: hints
-                .map(|(key, lines)| (key.clone(), texts(lines)))
+                .map(|(key, lines)| (key.clone(), local_texts(lines)))
                 .collect(),
             tempo: plans
                 .map(|(key, steps)| {

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     client::Unit,
     guide::Comp,
-    lang::tr,
+    lang::{fill, tr},
     names::{Names, Needs},
     screen::{Card, Round, Shop},
 };
@@ -299,14 +299,8 @@ impl Facts<'_> {
             Some(Needs::Gold(needed)) => {
                 if let Some(gold) = self.gold {
                     one.now = match needed.saturating_sub(gold) {
-                        0 => tr(
-                            format!("you have {gold} gold, keep it until combat ends"),
-                            format!("masz {gold} zł, nie wydawaj do końca walki"),
-                        ),
-                        missing => tr(
-                            format!("you have {gold} gold, {missing} missing"),
-                            format!("masz {gold} zł, brakuje {missing}"),
-                        ),
+                        0 => fill("you have {gold} gold, keep it until combat ends", &[("gold", &gold)]),
+                        missing => fill("you have {gold} gold, {missing} missing", &[("gold", &gold), ("missing", &missing)]),
                     };
                 }
             }
@@ -353,10 +347,7 @@ impl Facts<'_> {
                 ready()
             } else {
                 let bench = self.list(&bench);
-                tr(
-                    format!("you have them all, field {bench}"),
-                    format!("masz komplet, wystaw: {bench}"),
-                )
+                fill("you have them all, field {bench}", &[("bench", &bench)])
             };
             return;
         }
@@ -369,10 +360,7 @@ impl Facts<'_> {
         one.ways.clone_from(&other);
         other.truncate(WAYS);
         let (have, other) = (have.len(), self.list(&other));
-        one.now = tr(
-            format!("you have {have}/{count}, buy {other}"),
-            format!("masz {have}/{count}, kup np. {other}"),
-        );
+        one.now = fill("you have {have}/{count}, buy {other}", &[("have", &have), ("count", &count), ("other", &other)]);
     }
 
     /// One champion with enough stars and items.
@@ -405,18 +393,16 @@ impl Facts<'_> {
             if unit.items.len() < items {
                 let count = items - unit.items.len();
                 missing.push(match count {
-                    1 => tr("1 item".into(), "1 itemu".into()),
-                    _ => tr(format!("{count} items"), format!("{count} itemów")),
+                    1 => tr("1 item").into(),
+                    _ => fill("{count} items", &[("count", &count)]),
                 });
             }
             one.now = if missing.is_empty() {
                 ready()
             } else {
                 let name = self.name(at);
-                tr(
-                    format!("{name} needs {}", missing.join(" and ")),
-                    format!("{name}: brakuje {}", missing.join(" i ")),
-                )
+                let missing = missing.join(tr(" and "));
+                fill("{name} needs {missing}", &[("name", &name), ("missing", &missing)])
             };
             return;
         }
@@ -427,7 +413,7 @@ impl Facts<'_> {
             .collect();
         if let Some(first) = have.first() {
             let name = self.name(*first);
-            one.now = tr(format!("field {name}"), format!("wystaw: {name}"));
+            one.now = fill("field {name}", &[("name", &name)]);
             return;
         }
         let mut ways = fits;
@@ -435,15 +421,12 @@ impl Facts<'_> {
         one.ways.clone_from(&ways);
         ways.truncate(WAYS);
         let ways = self.list(&ways);
-        one.now = tr(format!("buy {ways}"), format!("kup np. {ways}"));
+        one.now = fill("buy {ways}", &[("ways", &ways)]);
     }
 }
 
 fn ready() -> String {
-    tr(
-        "done, look for it in the shop",
-        "warunek spełniony, szukaj w sklepie",
-    )
+    tr("done, look for it in the shop")
     .into()
 }
 

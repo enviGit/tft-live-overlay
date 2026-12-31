@@ -8,7 +8,10 @@ use windows::{
     core::BOOL,
 };
 
-use crate::names::texts;
+use crate::{
+    lang::{LANGUAGES, place},
+    names::texts,
+};
 
 /// Next to the program.
 pub fn beside(name: &str) -> Option<PathBuf> {
@@ -57,8 +60,8 @@ pub struct Settings {
     pub animations: bool,
     /// Screens glide from one to the next.
     pub transitions: bool,
-    /// Polish instead of English.
-    pub polish: bool,
+    /// The code of one of `LANGUAGES`.
+    pub language: &'static str,
     /// Place in `SCALES`.
     pub size: usize,
     /// Only a narrow bar with the most important numbers.
@@ -85,7 +88,7 @@ impl Default for Settings {
             transparency: true,
             animations: true,
             transitions: true,
-            polish: false,
+            language: LANGUAGES[0].code,
             size: 1,
             small: false,
             every_rival: false,
@@ -142,7 +145,10 @@ impl Settings {
 
     fn parse(data: &Value, default: &Self) -> Self {
         let switch = |key: &str, default: bool| data[key].as_bool().unwrap_or(default);
-        let place = |axis: usize| i32::try_from(data["place"][axis].as_i64()?).ok();
+        let corner = |axis: usize| i32::try_from(data["place"][axis].as_i64()?).ok();
+        // The first versions knew only Polish besides English.
+        let before = if data["polish"] == true { "pl" } else { "" };
+        let language = data["language"].as_str().unwrap_or(before);
         Self {
             comp: data["comp"].as_str().map(str::to_owned),
             asked: texts(&data["asked"]),
@@ -155,13 +161,13 @@ impl Settings {
             transparency: switch("transparency", default.transparency),
             animations: switch("animations", default.animations),
             transitions: switch("transitions", default.transitions),
-            polish: switch("polish", default.polish),
+            language: LANGUAGES[place(language)].code,
             size: data["size"]
                 .as_u64()
                 .map_or(default.size, |size| size as usize),
             small: switch("small", default.small),
             every_rival: switch("every_rival", default.every_rival),
-            place: place(0).zip(place(1)).map(<[i32; 2]>::from),
+            place: corner(0).zip(corner(1)).map(<[i32; 2]>::from),
         }
     }
 
@@ -178,7 +184,7 @@ impl Settings {
             "transparency": self.transparency,
             "animations": self.animations,
             "transitions": self.transitions,
-            "polish": self.polish,
+            "language": self.language,
             "size": self.size,
             "small": self.small,
             "every_rival": self.every_rival,
@@ -205,7 +211,7 @@ mod tests {
             rivals: true,
             shots: true,
             transitions: false,
-            polish: true,
+            language: "pl",
             size: 2,
             small: true,
             place: Some([-1200, 40]),
@@ -219,6 +225,8 @@ mod tests {
         let earlier = json!({ "advice": true, "rivals": true });
         let earlier = Settings::parse(&earlier, &default);
         assert!(earlier.advice && earlier.rivals);
+        let polish = Settings::parse(&json!({ "polish": true }), &default);
+        assert_eq!((default.language, polish.language), ("en", "pl"));
         let odd = Settings::parse(&json!({ "size": 9 }), &default);
         assert_eq!(odd.scale(), SCALES[2]);
         let mut settings = default;

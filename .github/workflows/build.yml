@@ -29,7 +29,9 @@ jobs:
             ~/.cargo/registry
             target
           key: check-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: python -X utf8 tools/check_texts.py
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets -- -D warnings
       - if: ${{ !cancelled() }}
         run: cargo test --locked -- --nocapture
       # The development machine cannot run rustfmt: apply with `git apply`.

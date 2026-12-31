@@ -50,7 +50,7 @@ use windows::{
 };
 
 use crate::{
-    lang::tr,
+    lang::{LANGUAGES, tr},
     live::{Engine, PLAYING_MS, WAITING_MS},
     paint::{self, Layer, Surface},
     panel::{Content, Frame, Panel, Sheet},
@@ -258,7 +258,10 @@ impl App {
                 panel.turn(which, on, &engine.settings, now);
             }
             Action::Size(size) => engine.change(|settings| settings.size = size),
-            Action::Polish(polish) => engine.change(|settings| settings.polish = polish),
+            Action::Language(at) => {
+                engine.change(|settings| settings.language = LANGUAGES[at].code);
+                panel.back(&engine.settings, now);
+            }
             Action::Tab(tab) => panel.choose_tab(tab),
             Action::Comp(at) => {
                 let comp = at.and_then(|at| engine.guide.comps.get(at));
@@ -710,17 +713,17 @@ fn open_menu(window: HWND) {
     let texts = with_app(|app| {
         app.in_menu = true;
         let hide = if app.engine.hidden {
-            tr("Show", "Pokaż")
+            tr("Show")
         } else {
-            tr("Hide", "Ukryj")
+            tr("Hide")
         };
         let hide = if app.panel.has_key {
             format!("{hide}\tF8")
         } else {
             hide.to_owned()
         };
-        let settings = tr("Settings", "Ustawienia").to_owned();
-        [hide, settings, tr("Quit", "Zakończ").to_owned()]
+        let settings = tr("Settings").to_owned();
+        [hide, settings, tr("Quit").to_owned()]
     });
     let Some(texts) = texts else { return };
     let [x, y] = mouse();

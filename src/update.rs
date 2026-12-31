@@ -17,7 +17,7 @@ use windows::{
 };
 
 use crate::{
-    lang::tr,
+    lang::{fill, tr},
     web::{bytes_of, client, get, now},
 };
 
@@ -178,20 +178,20 @@ pub fn words(update: &Update) -> (String, &'static str) {
     let version = &update.release().version;
     match update {
         Update::Found(_) => (
-            tr(format!("Version {version} is out"), format!("Jest wersja {version}")),
-            tr("Click to install it", "Kliknij, aby zainstalować"),
+            fill("Version {version} is out", &[("version", &version)]),
+            tr("Click to install it"),
         ),
         Update::Loading(_) => (
-            tr(format!("Version {version}"), format!("Wersja {version}")),
-            tr("On its way", "Pobiera się"),
+            fill("Version {version}", &[("version", &version)]),
+            tr("On its way"),
         ),
         Update::Ready(_) => (
-            tr(format!("Version {version} is ready"), format!("Wersja {version} gotowa")),
-            tr("Click to restart, or just use it next time", "Kliknij, aby uruchomić ponownie, albo włączy się następnym razem"),
+            fill("Version {version} is ready", &[("version", &version)]),
+            tr("Click to restart, or just use it next time"),
         ),
         Update::Failed(_) => (
-            tr(format!("Version {version} is out"), format!("Jest wersja {version}")),
-            tr("It could not be installed. Click to download it", "Nie udało się jej zainstalować. Kliknij, aby pobrać"),
+            fill("Version {version} is out", &[("version", &version)]),
+            tr("It could not be installed. Click to download it"),
         ),
     }
 }

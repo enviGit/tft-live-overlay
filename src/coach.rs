@@ -10,8 +10,7 @@ use crate::{
     encounters::{Encounter, Favour},
     guide::{Comp, Guide},
     items::{Held, Placed, Use},
-    lang::local,
-    names::{Kind, Names, embedded, texts},
+    names::{Kind, Names, embedded, local_texts, texts},
     odds::{Question, chance},
     screen::{Card, Shop},
 };
@@ -328,7 +327,7 @@ impl Fate {
     pub fn embedded(names: &Names) -> Self {
         let data = &embedded()["fate"];
         let cards = data["cards"].as_object().into_iter().flatten();
-        let hands = local(&data["hands"]).as_object().into_iter().flatten();
+        let hands = data["hands"].as_object().into_iter().flatten();
         let places = |ids| {
             let ids = texts(ids).into_iter();
             ids.filter_map(|id| names.by_id(&id)).collect()
@@ -338,7 +337,7 @@ impl Fate {
             cards: cards.map(|(key, ids)| (key.clone(), places(ids))).collect(),
             hands: hands
                 .filter_map(|(key, hand)| {
-                    let hand: [String; 2] = texts(hand).try_into().ok()?;
+                    let hand: [String; 2] = local_texts(hand).try_into().ok()?;
                     Some((key.clone(), hand.into()))
                 })
                 .collect(),

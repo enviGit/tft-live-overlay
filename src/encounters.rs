@@ -56,7 +56,7 @@ impl Encounters {
         let data = embedded();
         let list = data["encounters"].as_array().into_iter().flatten();
         let list = list.filter_map(|entry| {
-            let text = |key: &str| Some(local(&entry[key]).as_str()?.to_owned());
+            let text = |key: &str| Some(local(entry[key].as_str()?));
             let words = entry["read"].as_array()?.iter();
             Some(Encounter {
                 id: entry["id"].as_str()?.to_owned(),
@@ -181,7 +181,7 @@ mod tests {
         for one in Encounters::embedded().list() {
             assert_eq!(find(&one.about).as_ref(), Some(&one.name), "{}", one.about);
         }
-        crate::lang::use_polish(true);
+        crate::lang::choose("pl");
         // The game's own Polish, from encounters of earlier sets.
         for (text, name) in [
             ("Annie zmienia wszystkie ulepszenia w tej grze na złote.", "Złota Gala"),
@@ -196,6 +196,6 @@ mod tests {
         ] {
             assert_eq!(find(text).as_deref(), Some(name), "{text}");
         }
-        crate::lang::use_polish(false);
+        crate::lang::choose("en");
     }
 }

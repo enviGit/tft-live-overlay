@@ -465,9 +465,13 @@ try {
     }
     Push "Open(Settings)"; Save-Panel "settings"
     Expect "the settings" { param($s) $s.panel.screen -eq "Settings" }
-    Push "Polish(true)"; Expect "Polish words" { param($s) $s.buy -match "do planu|kopia" -or $s.unlock -join "|" -match "kup np" }
-    Save-Panel "settings-polish"; Push "Back"; Save-Panel "match-polish"
-    Push "Open(Settings)"; Push "Polish(false)"
+    foreach ($at in 1..6) {
+        $before = (Get-State).unlock -join "|"
+        Push "Open(Languages)"; if ($at -eq 1) { Save-Panel "languages" }
+        Push "Language($at)"; Expect "language $at" { param($s) $s.panel.screen -eq "Settings" -and $s.unlock -join "|" -ne $before }
+        Save-Panel "settings-$at"; Push "Back"; Save-Panel "match-$at"; Push "Open(Settings)"
+    }
+    Push "Open(Languages)"; Push "Language(0)"
     Push "Open(Sheets)"; Save-Panel "sheets"
     Push "Open(Sheet(0))"; Save-Panel "sheet"; Push "Back"
     Push "Open(History)"; Save-Panel "history"
@@ -542,10 +546,11 @@ try {
         $old = Join-Path $env:TEMP "tft-live-old"; New-Item -ItemType Directory -Force $old | Out-Null
         $oldExe = Join-Path $old "my overlay.exe"; Copy-Item $Exe $oldExe
         Copy-Item (Join-Path $beside "tft-live-data") $old -Recurse -Force
+        @{ shots = $true } | ConvertTo-Json | Set-Content (Join-Path $old "tft-live-settings.json")
         $hash = (Get-FileHash $oldExe).Hash; $env:TFT_LIVE_VERSION = "0.0.1"
         $process = Start-Process $oldExe -PassThru
         Expect "a new version in place" { param($s) $s.update -like "Ready*" -and (Get-FileHash $oldExe).Hash -ne $hash } 40
-        Show-InPictures $true; Save-Panel "update"
+        Save-Panel "update"
         Push "Update"
         if (-not $process.WaitForExit(5000)) { $failed += "did not close for the update" }
         Start-Sleep 2

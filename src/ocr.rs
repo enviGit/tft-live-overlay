@@ -35,10 +35,7 @@ impl Ocr {
                 OcrEngine::TryCreateFromLanguage(&english)
             })
             .map_err(|_| {
-                tr(
-                    "Windows has no text recognition (Settings > Time & language > Language)",
-                    "brak pakietu OCR w Windows (Ustawienia > Czas i język > Język)",
-                )
+                tr("Windows has no text recognition (Settings > Time & language > Language)")
             })?;
         let max_side = OcrEngine::MaxImageDimension().map_err(|e| e.message())?;
         Ok(Self { engine, max_side })

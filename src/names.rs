@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::lang::{is_polish, local, tr};
+use crate::lang::{all_names, local, name};
 
 /// Made by `tools/make_data.py`.
 const EMBEDDED: &str = include_str!("../data/game.json");
@@ -136,28 +136,20 @@ impl Names {
         let champions = list("champions")
             .iter()
             .filter_map(|entry| {
-                let name = entry["name"].as_str()?;
-                let polish = entry["pl"].as_str();
+                let (id, english) = (entry["id"].as_str()?, entry["name"].as_str()?);
                 Some(Champion {
-                    id: entry["id"].as_str()?.to_owned(),
-                    name: polish.filter(|_| is_polish()).unwrap_or(name).to_owned(),
+                    id: id.to_owned(),
+                    name: name(id, english),
                     cost: entry["cost"].as_u64()? as u8,
                     traits: texts(&entry["traits"]),
                     unlock: entry.get("unlock").map(|unlock| Unlock {
-                        text: local(&unlock["text"])
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
+                        text: local(unlock["text"].as_str().unwrap_or_default()),
                         level: unlock["level"].as_u64().map(|level| level as u8),
                         needs: Needs::parse(&unlock["needs"]),
                     }),
                     planner: entry["planner"].as_u64().map(|number| number as u16),
                     good: texts(&entry["good"]),
-                    spellings: [Some(name), polish]
-                        .into_iter()
-                        .flatten()
-                        .map(normalize)
-                        .collect(),
+                    spellings: spellings(id, english, normalize),
                 })
             })
             .collect();
@@ -171,7 +163,7 @@ impl Names {
         let traits = traits.map(|(id, data)| {
             let steps = data["steps"].as_array().into_iter().flatten();
             let one = Trait {
-                name: tr(id.as_str(), data["pl"].as_str().unwrap_or(id)).to_owned(),
+                name: name(id, id),
                 steps: steps
                     .filter_map(|step| Some(step.as_u64()? as usize))
                     .collect(),
@@ -191,7 +183,7 @@ impl Names {
                 .collect(),
             traits: traits.collect(),
             items: items
-                .filter_map(|(id, name)| Some((id.clone(), local(name).as_str()?.to_owned())))
+                .filter_map(|(id, english)| Some((id.clone(), name(id, english.as_str()?))))
                 .collect(),
             recipes: recipes.filter_map(recipe).collect(),
             xp: list("xp")
@@ -204,12 +196,6 @@ impl Names {
     /// The game's own id, such as "DA_19_Ahri".
     pub fn by_id(&self, id: &str) -> Option<usize> {
         self.champions.iter().position(|champion| champion.id == id)
-    }
-
-    /// Unknown ids stay readable.
-    pub fn champion(&self, id: &str) -> String {
-        let known = self.by_id(id).map(|at| self.champions[at].name.clone());
-        known.unwrap_or_else(|| tidy(id))
     }
 
     pub fn trait_name<'a>(&'a self, id: &'a str) -> &'a str {
@@ -325,11 +311,26 @@ pub fn embedded() -> Value {
     serde_json::from_str(EMBEDDED).unwrap_or_default()
 }
 
-/// A list of texts, in the language of the program.
+/// A list of ids.
 pub fn texts(data: &Value) -> Vec<String> {
     let list = data.as_array().into_iter().flatten();
-    list.filter_map(|text| Some(local(text).as_str()?.to_owned()))
+    list.filter_map(|text| Some(text.as_str()?.to_owned()))
         .collect()
+}
+
+/// A list of sentences, in the language of the program.
+pub fn local_texts(data: &Value) -> Vec<String> {
+    let list = data.as_array().into_iter().flatten();
+    list.filter_map(|text| Some(local(text.as_str()?)))
+        .collect()
+}
+
+/// The names of something in all languages, made simple to compare.
+pub fn spellings(id: &str, english: &str, simple: fn(&str) -> String) -> Vec<String> {
+    let mut all: Vec<String> = all_names(id, english).map(simple).collect();
+    all.sort();
+    all.dedup();
+    all
 }
 
 fn normalize(text: &str) -> String {
@@ -373,7 +374,7 @@ mod tests {
         assert!(names.champions.iter().all(|c| (1..=7).contains(&c.cost)));
         assert_eq!(names.trait_name("Beach Pop"), "Beach Pop");
         assert_eq!(names.item("DA_RedBuff"), "Red Buff");
-        crate::lang::use_polish(true);
+        crate::lang::choose("pl");
         let polish = Names::embedded();
         assert_eq!(polish.trait_name("Beach Pop"), "Plażowy Pop");
         assert_eq!(polish.item("DA_RedBuff"), "Czerwone Wzmocnienie");
@@ -441,10 +442,10 @@ mod tests {
     #[test]
     fn ids_become_names() {
         let names = Names::embedded();
-        assert_eq!(names.champion("DA_19_Ahri"), "Ahri");
-        assert_eq!(names.champion("DA_RenataGlasc99"), "Renata Glasc");
+        assert_eq!(names.item("DA_RedBuff"), "Red Buff");
+        assert_eq!(names.item("DA_RenataGlasc99"), "Renata Glasc");
         assert_eq!(names.item("DA_Artifact_NewThing"), "New Thing");
-        assert_eq!(names.champion(""), "");
+        assert_eq!(names.item(""), "");
     }
 
     #[test]

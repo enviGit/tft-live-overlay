@@ -1,6 +1,14 @@
-"""Builds data/game.json from the data file of tft-lite-overlay.
+"""Builds data/game.json from the data file of tft-lite-overlay, and puts names
+and composed texts into the files of data/lang.
 
-    python tools/make_data.py ../tft-lite-overlay/data/set19.json
+    python tools/make_data.py ../tft-lite-overlay/data/set19.json [folder]
+
+The folder has the files of CommunityDragon with the names in each language,
+such as de_de.json from https://raw.communitydragon.org/latest/cdragon/tft/.
+Without it the names of all languages but Polish stay as they are.
+
+Polish stands next to English here. The other languages have the same words
+under "words" in their files. tools/check_texts.py tells what is missing.
 
 What the board has to show for an unlock is written down here by hand, from the
 unlock texts. Conditions that no file or screen part tells are left as text.
@@ -255,24 +263,37 @@ def both(english, polish):
     return english if polish in (None, english) else {"en": english, "pl": polish}
 
 
-def loot(drop: dict, names: dict[str, str], language: int) -> str:
+def translate(value, words: dict[str, str]):
+    """Each text in the value by the words of a language."""
+    if isinstance(value, str):
+        head = "# " if value.startswith("# ") else ""
+        return head + words.get(value.removeprefix(head), value.removeprefix(head))
+    return type(value)(translate(inner, words) for inner in value)
+
+
+def pick(pair, language):
+    """One of an English and a Polish version, or the English one translated."""
+    return pair[language] if isinstance(language, int) else translate(pair[0], language)
+
+
+def loot(drop: dict, names: dict[str, str], language) -> str:
     count = drop["count"]
     times = f"{count}x " if count > 1 else ""
     if drop.get("id"):
         return times + names[drop["id"]]
     kind = drop["kind"]
     if kind == "gold":
-        return (f"{count} gold", f"{count} zł")[language]
+        return pick(("{amount} gold", "{amount} zł"), language).replace("{amount}", str(count))
     if kind == "xp":
         return f"{count} XP"
     if kind == "champion" and drop.get("cost"):
         cost = drop["cost"]
-        return times + (f"random {cost}-cost", f"losowa postać za {cost}")[language]
+        return times + pick((f"random {cost}-cost", f"losowa postać za {cost}"), language)
     # Some rewards are named instead of having an id.
-    return times + KINDS[kind][language] if kind in KINDS else times + kind
+    return times + (pick(KINDS[kind], language) if kind in KINDS else kind)
 
 
-def rewards(step: dict, names: dict[str, str], language: int) -> list[str]:
+def rewards(step: dict, names: dict[str, str], language) -> list[str]:
     lines = []
     for option in step["options"]:
         text = " + ".join(loot(drop, names, language) for drop in option["loot"])
@@ -281,15 +302,15 @@ def rewards(step: dict, names: dict[str, str], language: int) -> list[str]:
     return lines
 
 
-def sheets(source: dict, names: dict[str, str], language: int) -> list[dict]:
+def sheets(source: dict, names: dict[str, str], language) -> list[dict]:
     found = []
     for key in SHEETS:
         payout = next(p for p in source["payouts"] + source["rewards"] if p["key"] == key)
-        title, counter, note = SHEETS[key][language]
+        title, counter, note = pick(SHEETS[key], language)
         lines = [note] if note else []
         for step in payout["steps"]:
             if hand := step.get("hand"):
-                name, needed = HANDS[hand][language]
+                name, needed = pick(HANDS[hand], language)
                 lines.append(f"# {name}")
                 if needed:
                     lines.append(needed)
@@ -298,20 +319,122 @@ def sheets(source: dict, names: dict[str, str], language: int) -> list[dict]:
             lines += rewards(step, names, language)
         found.append({"title": title, "lines": lines})
     shop = source["shop"]
-    pool = [
+    pool = pick([
         ["All players share one pool. A 2-star takes 3 copies, a 3-star takes nine.", "# Copies of each champion"],
         ["Wspólna pula dla wszystkich graczy. Na 2* potrzeba 3 kopii, na 3* dziewięciu.", "# Kopie każdej postaci"],
-    ][language]
-    pool += [f"{('Cost', 'Koszt')[language]} {cost}: {copies}" for cost, copies in enumerate(shop["copies"], 1)]
-    pool.append(("# Shop odds, cost 1 / 2 / 3 / 4 / 5", "# Szanse w sklepie, koszt 1 / 2 / 3 / 4 / 5")[language])
+    ], language)
+    pool += [f"{pick(('Cost', 'Koszt'), language)} {cost}: {copies}" for cost, copies in enumerate(shop["copies"], 1)]
+    pool.append(pick(("# Shop odds, cost 1 / 2 / 3 / 4 / 5", "# Szanse w sklepie, koszt 1 / 2 / 3 / 4 / 5"), language))
     for level, odds in enumerate(shop["odds"], 1):
-        pool.append(f"{('Level', 'Poziom')[language]} {level}: " + " / ".join(f"{part * 100:.0f}" for part in odds))
-    pool.append((
+        pool.append(f"{pick(('Level', 'Poziom'), language)} {level}: " + " / ".join(f"{part * 100:.0f}" for part in odds))
+    pool.append(pick((
         "Only the scroll for 4 Gu Feng champions leads to level 11.",
         "Na poziom 11 prowadzi tylko zwój za 4 postacie Gu Feng.",
-    )[language])
-    found.append({"title": ("Champion pool and odds", "Pula postaci i szanse")[language], "lines": pool})
-    found.append({"title": ("Secrets and tricks", "Sekrety i triki")[language], "lines": SECRETS[language]})
+    ), language))
+    found.append({"title": pick(("Champion pool and odds", "Pula postaci i szanse"), language), "lines": pool})
+    found.append({"title": pick(("Secrets and tricks", "Sekrety i triki"), language), "lines": pick(SECRETS, language)})
+    return found
+
+
+def split(out: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """Leaves only English in the data. Returns the Polish names and texts."""
+    names, texts = {}, {}
+
+    def add(to: dict[str, str], key: str, polish: str) -> None:
+        assert to.setdefault(key, polish) == polish, f"two translations of {key}"
+
+    def english(value):
+        if isinstance(value, dict) and set(value) == {"en", "pl"}:
+            add(texts, value["en"], value["pl"])
+            return value["en"]
+        if isinstance(value, dict):
+            return {key: english(inner) for key, inner in value.items()}
+        return [english(inner) for inner in value] if isinstance(value, list) else value
+
+    for entry in out["champions"] + out["augments"]:
+        if polish := entry.pop("pl", None):
+            names[entry["id"]] = polish
+    for name, entry in out["traits"].items():
+        if (polish := entry.pop("pl")) != name:
+            names[name] = polish
+    for ident, name in out["items"].items():
+        if isinstance(name, dict):
+            names[ident], out["items"][ident] = name["pl"], name["en"]
+    hands = out["fate"]["hands"]
+    for key, lines in hands["en"].items():
+        for one, other in zip(lines, hands["pl"][key], strict=True):
+            add(texts, one, other)
+    out["fate"]["hands"] = hands["en"]
+    for one, other in zip(out["sheets"]["en"], out["sheets"]["pl"], strict=True):
+        pairs = zip([one["title"], *one["lines"]], [other["title"], *other["lines"]], strict=True)
+        for pair in pairs:
+            add(texts, *pair)
+    out["sheets"] = out["sheets"]["en"]
+    changed = english(out)
+    out.clear()
+    out.update(changed)
+    return names, texts
+
+
+def save(file: Path, language: dict) -> None:
+    text = json.dumps(language, ensure_ascii=False, indent=1)
+    file.write_text(text + "\n", encoding="utf-8", newline="\n")
+
+
+def others(source: dict, out: dict, hands: list[dict], folder: Path) -> None:
+    """Names and composed texts of all languages but English and Polish."""
+    ours = {one["id"]: one["name"] for one in out["champions"] + out["augments"]} | out["items"]
+    traits = {t["id"]: t["name"] for t in source["traits"]}
+    downloads = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    for file in sorted(folder.glob("*.json")):
+        if file.stem == "pl":
+            continue
+        language = json.loads(file.read_text(encoding="utf-8"))
+        if downloads:
+            [there] = downloads.glob(f"{file.stem}_*.json")
+            english = json.loads((downloads / "en_us.json").read_text(encoding="utf-8"))
+            english = {one["apiName"]: one["name"] for one in english["items"] if one.get("name")}
+            found = official(there, english, ours | traits)
+            language["names"] = {
+                traits.get(ident, ident): name for ident, name in found.items() if name != (ours | traits)[ident]
+            }
+        names = ours | language["names"]
+        words = language["words"] | {"{amount} gold": language["texts"].get("{amount} gold", "{amount} gold")}
+        composed = {}
+        for step in hands:
+            composed |= zip(out["fate"]["hands"][step["hand"]], hand(step, names, words), strict=True)
+        for one, other in zip(out["sheets"], sheets(source, names, words), strict=True):
+            composed |= zip([one["title"], *one["lines"]], [other["title"], *other["lines"]], strict=True)
+        language["texts"] |= composed
+        save(file, language)
+
+
+def hand(step: dict, names: dict[str, str], language) -> list[str]:
+    """What a hand of Twisted Fate is called and what it gives."""
+    return [pick(HANDS[step["hand"]], language)[0], ", ".join(rewards(step, names, language))]
+
+
+def official(file: Path, english: dict[str, str], ours: dict[str, str]) -> dict[str, str]:
+    """The names of a language by id, from a file of CommunityDragon."""
+    data = json.loads(file.read_text(encoding="utf-8"))
+    names = {one["apiName"]: one["name"] for one in data["items"] if one.get("name")}
+    for part in data["setData"]:
+        for champion in part["champions"]:
+            names[champion["apiName"]] = champion["name"]
+            # Traits have no ids in our data.
+        for trait in part["traits"]:
+            names[trait["apiName"]] = trait["name"]
+    found = {}
+    for ident, name in ours.items():
+        if not (theirs := names.get(ident)):
+            continue
+        # Versions of an augment can share one name there: "+", "II".
+        base = english.get(ident, name)
+        if name != base:
+            if not name.startswith(base):
+                continue
+            theirs += name[len(base):]
+        found[ident] = theirs
     return found
 
 
@@ -452,8 +575,7 @@ def main() -> None:
             },
             "hands": {
                 name: {
-                    s["hand"]: [HANDS[s["hand"]][at][0], ", ".join(rewards(s, names[at], at))]
-                    for s in hands
+                    s["hand"]: hand(s, names[at], at) for s in hands
                 }
                 for at, name in enumerate(LANGUAGES)
             },
@@ -472,7 +594,14 @@ def main() -> None:
         "xp": shop["xp"],
         "copies": shop["copies"],
     }
-    target = Path(__file__).parent.parent / "data" / "game.json"
+    names, texts = split(out)
+    folder = Path(__file__).parent.parent / "data"
+    file = folder / "lang" / "pl.json"
+    polish = json.loads(file.read_text(encoding="utf-8"))
+    # The texts of the program itself are in there as well.
+    save(file, {"names": names, "texts": polish["texts"] | texts})
+    others(source, out, hands, folder / "lang")
+    target = folder / "game.json"
     text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     # One champion, item list or comp per line keeps the diffs readable.
     for start in ('{"id":"DA_', '{"name"', '{"title"', '{"carry"'):

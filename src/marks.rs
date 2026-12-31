@@ -519,7 +519,7 @@ fn grade(tag: &Tag, [x, y]: [f32; 2], height: f32) -> Vec<Op> {
     let size = height * 0.56;
     let color = ui::tier_color(&tag.text);
     let chip = height * 1.5;
-    let best = tr("Best pick", "Najlepszy");
+    let best = tr("Best pick");
     let more = if tag.strong {
         let small = Font::Bold((size * 0.78).round() as u16);
         ui::measure(best, small, None)[0] + height * 0.8

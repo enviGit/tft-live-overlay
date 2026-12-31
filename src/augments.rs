@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use crate::{
     guide::Comp,
-    lang::is_polish,
-    names::{embedded, texts},
+    lang,
+    names::{embedded, spellings, texts},
     ocr::Line,
 };
 
@@ -51,18 +51,13 @@ impl Augments {
         let data = embedded();
         let list = data["augments"].as_array().into_iter().flatten();
         let list = list.filter_map(|entry| {
-            let name = entry["name"].as_str()?;
-            let polish = entry["pl"].as_str();
+            let (id, english) = (entry["id"].as_str()?, entry["name"].as_str()?);
             Some(Augment {
-                id: entry["id"].as_str()?.to_owned(),
-                name: polish.filter(|_| is_polish()).unwrap_or(name).to_owned(),
+                id: id.to_owned(),
+                name: lang::name(id, english),
                 aliases: texts(&entry["aliases"]),
                 rarity: entry["rarity"].as_str().map(str::to_owned),
-                spellings: [Some(name), polish]
-                    .into_iter()
-                    .flatten()
-                    .map(normalize)
-                    .collect(),
+                spellings: spellings(id, english, normalize),
             })
         });
         Self {

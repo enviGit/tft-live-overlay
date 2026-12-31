@@ -66,6 +66,7 @@ pub enum Screen {
     History,
     /// What is special in this match.
     Encounters,
+    Languages,
 }
 
 /// Lists of comps to choose from.
@@ -86,8 +87,8 @@ pub enum Action {
     EveryRival,
     Toggle(Switch),
     Size(usize),
-    /// The language of the program: Polish or English.
-    Polish(bool),
+    /// A place in `LANGUAGES`.
+    Language(usize),
     Tab(Tab),
     Comp(Option<usize>),
     /// Asks for help with a locked champion, or not any more.

@@ -785,11 +785,15 @@ fn inside(part: Part, whole: Part) -> Part {
     }
 }
 
+/// How the sentence with the price starts in the languages of the program. The
+/// Polish game has two words for it, German an "ö" that OCR may lose.
+const SALE: [&str; 5] = ["sell", "sprzed", "vend", "erlös", "erlos"];
+
 /// The price in "Sell for 8g" or "Sprzedaj za 8 szt. zlota".
 fn sale(lines: &[Line]) -> Option<u32> {
     lines.iter().find_map(|line| {
         let text = text(line).to_lowercase();
-        if !text.contains("sell") && !text.contains("sprzed") {
+        if !SALE.iter().any(|word| text.contains(word)) {
             return None;
         }
         let digits = text.trim_start_matches(|c: char| !c.is_ascii_digit());
@@ -1202,6 +1206,8 @@ mod tests {
             words.split(' ').map(word).collect()
         };
         assert_eq!(sale(&[line("Sell for 8g")]), Some(8));
+        assert_eq!(sale(&[line("Vendre pour 3 PO")]), Some(3));
+        assert_eq!(sale(&[line("Erlös: 12 Gold")]), Some(12));
         assert_eq!(sale(&[line("x"), line("Sprzedaj za 17")]), Some(17));
         assert_eq!(sale(&[line("Heartsteel 8")]), None);
         assert_eq!(sale(&[line("Sell for")]), None);
