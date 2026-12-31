@@ -78,6 +78,15 @@ function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {
     $script:costs += $line
 }
 $costs = @()
+# The way a player closes it: that also writes the report.
+function Close-Program([string]$When) {
+    [void][Native]::PostMessageW([Native]::FindWindowW("TftLiveOverlay", $null), 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    if ($process.WaitForExit(5000)) { "OK    closed {0}: after {1:N1} s" -f $When, $watch.Elapsed.TotalSeconds; return }
+    "FAIL  not closed ${When}: $($process.Threads | ForEach-Object { "$($_.ThreadState) $($_.WaitReason)" })"
+    $script:failed += "did not close $When"
+    Stop-Process $process; $process.WaitForExit()
+}
 
 Write-Log "Log file open", "RGIOPIdentity: Received an updated game name/tag line: $secretName#TEST", "LogTFT: Entering LobbyState[ETFTLobbyState::Frontend]"
 $env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW = "TFT smoke"
@@ -107,7 +116,8 @@ try {
     $gold = Add-Text "12" 0.490 0.818
     $shop = 0..4 | ForEach-Object { Add-Text @("Jax", "Ezreal", "Jhin", "Ashe", "Jhin")[$_] (0.255 + 0.105 * $_) 0.96 }
 
-    Write-Log "RMS for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS' payload '{`"id`":77,`"queueId`":1220,`"playerCredentials`":{`"gameId`":77,`"puuid`":`"$secretId`"}}'", "LogTFT: Entering LobbyState[ETFTLobbyState::InGame]"
+    $started = "RMS for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS' payload '{`"id`":77,`"queueId`":1220,`"playerCredentials`":{`"gameId`":77,`"puuid`":`"$secretId`"}}'", "LogTFT: Entering LobbyState[ETFTLobbyState::InGame]"
+    Write-Log $started
     Expect "the match started" { param($s) $s.playing -and $s.queue -eq 1220 }
     Expect "round 1-2" { param($s) $s.round -eq "1-2" }
     Expect "level 4" { param($s) $s.level -eq 4 }
@@ -163,10 +173,16 @@ try {
     $process.Refresh()
     "Memory: {0:N0} MB private, {1:N0} MB working set" -f ($process.PrivateMemorySize64 / 1MB), ($process.WorkingSet64 / 1MB)
     if ($process.HasExited) { $failed += "the program closed by itself" }
-    # Closed the way a player closes it: that also writes the report.
-    [void][Native]::PostMessageW([Native]::FindWindowW("TftLiveOverlay", $null), 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
-    if (-not $process.WaitForExit(5000)) { $failed += "the program did not close" }
+    Close-Program "after the match"
     Copy-Item (Join-Path (Split-Path $Exe) "tft-live-raport.txt") $Out
+    # In the middle of a match, right after reading the screen.
+    Write-Log $started
+    foreach ($time in 1..5) {
+        $process = Start-Process $Exe -PassThru
+        $gold.Text = "$(60 + $time)"
+        Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time }
+        Close-Program "during a match, $time"
+    }
     foreach ($file in Get-ChildItem $Out -File | Where-Object Extension -in ".jsonl", ".txt") {
         if (Select-String -Path $file -Pattern $secretName, $secretId, "Other 1" -SimpleMatch -Quiet) { $failed += "$($file.Name) contains player data" }
     }

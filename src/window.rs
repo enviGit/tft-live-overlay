@@ -157,6 +157,9 @@ pub fn run() -> Result<()> {
             DispatchMessageW(&message);
         }
     }
+    // Now, not when the process ends: by then Windows has stopped the threads
+    // of the text recognition and letting go of it would wait forever.
+    drop(APP.take());
     Ok(())
 }
 
