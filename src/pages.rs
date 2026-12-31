@@ -5,7 +5,7 @@ use crate::{
     board::{self, Gain, Move, Swap},
     coach::{self, Aim, Money, Reason},
     encounters::Favour,
-    guide::{ACADEMY, Comp, Kit, OWN, Sheet},
+    guide::{self, ACADEMY, Comp, Kit, Sheet},
     items::{self, Build, Cause, Pick, Source, Use},
     lang::{LANGUAGES, fill, place, tr},
     live::{Engine, mode, phase_name},
@@ -707,6 +707,14 @@ impl Pages<'_> {
     fn fitting(&self, fit: &coach::Fit) -> Row {
         let comp = &self.engine.guide.comps[fit.comp];
         let mut sub = have_of(fit);
+        if !fit.early.is_empty() {
+            let who: Vec<&str> = fit.early.iter().map(|at| self.name(*at)).collect();
+            sub += &format!("\n{}: {}", tr("Early game"), who.join(", "));
+        }
+        let needs = comp.needs.as_deref();
+        if let Some(name) = needs.and_then(|id| self.engine.augments.name_of(id)) {
+            sub += &format!("\n{}", fill("Only with {augment}", &[("augment", &name)]));
+        }
         for reason in fit.why.iter().take(REASONS) {
             sub += &format!("\n{}", self.reason(reason));
         }
@@ -951,11 +959,10 @@ impl Pages<'_> {
         let fits = &engine.view.fits;
         let tab = self
             .tab
-            .unwrap_or(if fits.is_empty() { Tab::Own } else { Tab::Fits });
+            .unwrap_or(if fits.is_empty() { Tab::All } else { Tab::Fits });
         body.tabs(&[
             (tr("Fitting"), tab == Tab::Fits, Action::Tab(Tab::Fits)),
-            (OWN, tab == Tab::Own, Action::Tab(Tab::Own)),
-            (ACADEMY, tab == Tab::Academy, Action::Tab(Tab::Academy)),
+            (tr("All"), tab == Tab::All, Action::Tab(Tab::All)),
         ]);
         if tab == Tab::Fits && engine.live.playing && engine.has_encounters() {
             let known = engine.live.encounter;
@@ -973,26 +980,41 @@ impl Pages<'_> {
         if !pinned.is_empty() {
             body.heading(tr("Pinned"));
             body.card(&pinned);
-            body.heading(tr("All"));
+            body.heading(match tab {
+                Tab::Fits => tr("Fitting"),
+                Tab::All => tr("All"),
+            });
         }
-        let of = |source: &str| -> Vec<Row> {
-            let all = engine.guide.comps.iter().enumerate();
-            let all = all.filter(|(at, comp)| comp.source == source && self.is_listed(*at));
-            all.map(|(at, comp)| self.comp_row(at, comp)).collect()
-        };
-        let rows = match tab {
+        let rows: Vec<Row> = match tab {
             Tab::Fits => fits.iter().map(|fit| self.fitting(fit)).collect(),
-            Tab::Own => of(OWN),
-            Tab::Academy => of(ACADEMY),
+            Tab::All => {
+                let comps = &engine.guide.comps;
+                let mut all: Vec<usize> = (0..comps.len()).collect();
+                all.retain(|at| self.is_listed(*at));
+                all.sort_by_key(|at| guide::place(&comps[*at]));
+                let row = |at: usize| {
+                    let comp = &comps[at];
+                    let sub = format!("{} \u{b7} {}", tempo(comp), comp.source);
+                    self.comp_row(at, comp).sub(sub)
+                };
+                all.into_iter().map(row).collect()
+            }
         };
-        if rows.is_empty() {
-            let text = match tab {
-                Tab::Fits if !engine.settings.advice => {
-                    tr("Switch on Tips in the settings to see what fits your champions.")
-                }
-                Tab::Fits => tr("Comps that fit your champions show up here during a match."),
-                _ => tr("The list is still on its way."),
-            };
+        let text = match tab {
+            Tab::Fits if !rows.is_empty() => None,
+            Tab::Fits if !engine.settings.advice => Some(tr(
+                "Switch on Tips in the settings to see what fits your champions.",
+            )),
+            Tab::Fits => Some(tr(
+                "Comps that fit your champions show up here during a match.",
+            )),
+            Tab::All => {
+                let mut all = engine.guide.comps.iter();
+                let is_there = all.any(|comp| comp.source == ACADEMY);
+                (!is_there).then(|| tr("The list is still on its way."))
+            }
+        };
+        if let Some(text) = text {
             body.card(&[Row::new(text).color(SECOND)]);
         }
         body.card(&rows);

@@ -45,6 +45,7 @@ Riot does not document either file and may change or drop them in any patch. Tha
 - **Many traits at once**, as Smeech needs, are searched among the champions you hold, those in the shop and cheap ones. A board like that may lose the fight.
 - **Places for items.** Nobody gets a fourth item. What went from the bench to a champion since the last fight is a guess until the next fight begins.
 - **Hands of Twisted Fate.** The rewards come from the League of Legends Wiki, those of four of a kind from [TFTips](https://tftips.app/en/set19/tables/twisted-fate-hands), because players have seen other ones than the wiki lists. Take them as likely.
+- **Fitting comps** need two champions that you have, on the final board or on the guide's board for the early game. The missing copies of a pair in the shop count like one. With less than that, up to three comps with a single champion fill the list. A comp made for an augment (tier X) comes only after that augment was on offer.
 - **Late game** comes from TFTAcademy. A guide that is silent about it borrows from the comp with the most champions in common, and the panel names it.
 - **Advice** follows plain rules from the guide of the comp, not statistics.
 

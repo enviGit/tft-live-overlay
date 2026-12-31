@@ -73,8 +73,7 @@ pub enum Screen {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tab {
     Fits,
-    Own,
-    Academy,
+    All,
 }
 
 /// What a click does.

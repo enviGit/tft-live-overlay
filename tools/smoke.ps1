@@ -641,7 +641,7 @@ try {
     Expect "no tips and no rivals at first" { param($s) $s.playing -and $s.shop.Count -eq 5 -and $s.buy -eq "" -and $s.fits.Count -eq 0 -and $s.rivals.Count -eq 0 -and $null -eq $s.chance }
     Show-InPictures $true; Save-Panel "first-start"
     Push "Open(Settings)"; Save-Panel "first-settings"; Save-Scrolled "first-settings-2"; Push "Back"
-    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "academy"; Push "Tab(Own)"; Save-Panel "own"; Push "Back"; Push "Back"
+    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "all"; Push "Tab(Fits)"; Save-Panel "fits-off"; Push "Back"; Push "Back"
     Close-Program "after the download"
     if (Test-Path (Join-Path $beside "tft-live-report.txt")) { $failed += "a report was written" }
 

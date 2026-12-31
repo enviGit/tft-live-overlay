@@ -70,7 +70,7 @@ impl Augments {
         self.list.get(at).map_or("?", |augment| &augment.name)
     }
 
-    fn by_id(&self, id: &str) -> Option<usize> {
+    pub fn by_id(&self, id: &str) -> Option<usize> {
         let same = |augment: &Augment| augment.id == id || augment.aliases.iter().any(|a| a == id);
         self.list.iter().position(same)
     }

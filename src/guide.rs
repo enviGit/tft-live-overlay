@@ -99,6 +99,8 @@ pub struct Comp {
     pub carry: Option<usize>,
     /// The item that the comp cannot do without, mostly an emblem.
     pub core: Option<String>,
+    /// The augment that a situational comp is made for.
+    pub needs: Option<String>,
     /// Who holds out until the comp is ready.
     pub early: Vec<Kit>,
     /// What to add and to swap once it is.
@@ -115,6 +117,8 @@ pub struct Comp {
 
 pub const OWN: &str = "BunnyMuffins";
 pub const ACADEMY: &str = "TFTAcademy";
+/// The tier of comps that only work with a certain augment or item.
+pub const SITUATIONAL: &str = "X";
 /// So many champions in common make two comps alike.
 const CLOSE: usize = 6;
 
@@ -208,6 +212,7 @@ impl Comp {
             late: late.filter_map(|one| Late::parse(one, names)).collect(),
             carry: data["carry"].as_str().and_then(|id| names.by_id(id)),
             core: data["core"].as_str().map(str::to_owned),
+            needs: data["needs"].as_str().map(str::to_owned),
             early: kits("early"),
             other: kits("other"),
             carousel: texts(&data["carousel"]),
@@ -236,6 +241,7 @@ impl Comp {
         json!({
             "carry": self.carry.map(|at| &names.champions[at].id),
             "core": self.core,
+            "needs": self.needs,
             "early": kits(&self.early),
             "late": self.late.iter().map(|one| one.save(names)).collect::<Vec<_>>(),
             "other": kits(&self.other),
@@ -455,7 +461,7 @@ fn find_leads(comps: &[Comp]) -> Vec<usize> {
 }
 
 /// S first, situational comps (X) last.
-fn place(comp: &Comp) -> usize {
+pub fn place(comp: &Comp) -> usize {
     let tier = comp.tier.chars().next();
     tier.and_then(|tier| "SABCD".find(tier)).unwrap_or(9)
 }
@@ -524,6 +530,10 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
             (!board.is_empty()).then_some(Comp {
                 carry: carry.and_then(|id| names.by_id(id)),
                 core: guide["mainItem"]["apiName"].as_str().map(str::to_owned),
+                needs: guide["mainAugment"]["apiName"]
+                    .as_str()
+                    .filter(|_| guide["tier"] == SITUATIONAL)
+                    .map(str::to_owned),
                 early: kits("earlyComp"),
                 late: academy_late(guide, names),
                 other: kits("altBuilds"),

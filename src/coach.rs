@@ -1,14 +1,14 @@
 //! Gold and comps: when to roll and how likely it works, which comps fit what
 //! the player has, and the hands of Twisted Fate. Plain rules, like `advice`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     advice::{Hand, LATE, copies_for, is_near_three},
     augments::Augments,
     client::{Player, Unit},
     encounters::{Encounter, Favour},
-    guide::{Comp, Guide, Late},
+    guide::{Comp, Guide, Late, SITUATIONAL},
     items::{Held, Placed, Use},
     names::{Kind, Names, embedded, local_texts, texts},
     odds::{Chance, Pool, Purse, any, chance, price},
@@ -25,6 +25,10 @@ const AIMS: usize = 3;
 const BETTER: f32 = 0.02;
 /// More at once would only hide the rest.
 const FITS: usize = 5;
+/// The list is not filled further than this by comps with a single champion.
+const WEAK_FITS: usize = 3;
+/// The last level of the early game.
+const EARLY: u8 = 5;
 /// So many of the best augments of a guide are gold and prismatic anyway.
 const USUAL_GOLD: usize = 4;
 const USUAL_PRISMATIC: usize = 2;
@@ -51,6 +55,8 @@ pub struct Facts<'a> {
     pub encounter: Option<&'a Encounter>,
     /// Who makes the chosen comp better late in the match.
     pub late: &'a [Late],
+    /// Augments that were on offer in this match.
+    pub offered: &'a BTreeSet<usize>,
 }
 
 /// A champion to roll for.
@@ -106,9 +112,13 @@ pub struct Fit {
     /// Champions of it that the player has.
     pub have: usize,
     pub of: usize,
+    /// Those that it only has in its early game.
+    pub early: Vec<usize>,
     /// What else speaks for it, the strongest reason first.
     pub why: Vec<Reason>,
     score: f32,
+    /// Enough speaks for it, not a single champion.
+    is_strong: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -401,7 +411,22 @@ impl Facts<'_> {
         let on_sale = |at: &&usize| !has(at) && self.shop.contains(&Card::Champion(**at));
         let have = champions.iter().filter(has).count();
         let early = comp.early.iter().map(|kit| kit.champion);
-        let early = early.filter(|at| self.hand.has(*at) && !champions.contains(at));
+        let mut early: Vec<usize> = early.filter(|at| !champions.contains(at)).collect();
+        early.sort_unstable();
+        early.dedup();
+        let sold = champions.iter().chain(&early).filter(on_sale).count();
+        early.retain(|at| self.hand.has(*at));
+        // The shop has what is missing for two stars.
+        let pairs = champions.iter().chain(&early).filter(|at| {
+            let cards = self.shop.iter();
+            let cards = cards.filter(|card| **card == Card::Champion(**at)).count() as u32;
+            let copies = self.hand.copies(**at);
+            (1..3).contains(&copies) && copies + cards >= 3
+        });
+        let pairs = pairs.count();
+        // The guide's board for the early game is worth most while it is early.
+        let is_early = self.level.is_none_or(|level| level <= EARLY);
+        let early_worth = if is_early { 0.7 } else { 0.3 };
         let tier = match &*comp.tier {
             "S" => 0.6,
             "A" => 0.4,
@@ -424,26 +449,48 @@ impl Facts<'_> {
             comp: at,
             have,
             of: champions.len(),
+            is_strong: 2 * (have + early.len() + pairs) + sold >= 4 && have + early.len() > 0
+                || !why.is_empty(),
             score: have as f32
-                + 0.3 * champions.iter().filter(on_sale).count() as f32
-                + 0.4 * early.count() as f32
+                + 0.3 * sold as f32
+                + 0.5 * pairs as f32
+                + early_worth * early.len() as f32
                 + 0.5 * self.covered(comp) as f32
                 + extra.sum::<f32>()
                 + if carry { 0.5 } else { 0.0 }
                 + tier,
+            early,
             why,
         }
     }
 
+    /// Whether a situational comp has the augment or the item that it is made
+    /// for. The program sees which augments were on offer, not which was taken.
+    fn is_open(&self, comp: &Comp) -> bool {
+        let needs = comp.needs.iter();
+        let mut needs = needs.filter_map(|id| self.augments.by_id(id));
+        comp.tier != SITUATIONAL
+            || needs.any(|at| self.offered.contains(&at))
+            || comp
+                .core
+                .as_deref()
+                .is_some_and(|core| self.specials().contains(&core))
+    }
+
     /// Comps that go well with what is there, the best first and only one for
-    /// each carry. One good reason counts as much as two champions.
+    /// each carry. One good reason counts as much as two champions. A few that
+    /// have a single champion fill the list up.
     pub fn fits(&self) -> Vec<Fit> {
         let comps = self.guide.comps.iter().enumerate();
         let mut found: Vec<Fit> = comps
+            .filter(|(_, comp)| self.is_open(comp))
             .map(|(at, comp)| self.fit(at, comp))
-            .filter(|fit| fit.have >= 2 || !fit.why.is_empty())
+            .filter(|fit| fit.is_strong || fit.have + fit.early.len() > 0)
             .collect();
-        found.sort_by(|a, b| b.score.total_cmp(&a.score));
+        found.sort_by(|a, b| {
+            let strong = b.is_strong.cmp(&a.is_strong);
+            strong.then(b.score.total_cmp(&a.score))
+        });
         let mut carries = Vec::new();
         found.retain(|fit| {
             let carry = self.guide.comps[fit.comp].carry;
@@ -451,7 +498,11 @@ impl Facts<'_> {
             carries.push(carry);
             new
         });
-        found.truncate(FITS);
+        let mut place = 0;
+        found.retain(|fit| {
+            place += 1;
+            place <= if fit.is_strong { FITS } else { WEAK_FITS }
+        });
         found
     }
 
@@ -578,6 +629,7 @@ pub mod testing {
         pub gold: u32,
         pub free: u32,
         pub late: Vec<Late>,
+        pub offered: BTreeSet<usize>,
     }
 
     impl Game {
@@ -599,6 +651,7 @@ pub mod testing {
                 gold: 70,
                 free: 0,
                 late: Vec::new(),
+                offered: BTreeSet::new(),
             }
         }
 
@@ -620,6 +673,7 @@ pub mod testing {
                 gold: Some(self.gold),
                 free: self.free,
                 late: &self.late,
+                offered: &self.offered,
             }
         }
 
@@ -660,7 +714,7 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::{testing::Game, *};
-    use crate::{encounters::Encounters, items::Cause};
+    use crate::{encounters::Encounters, guide::Kit, items::Cause};
 
     /// A comp that is built around an emblem.
     fn comp_with(emblem: &str, game: &Game) -> Comp {
@@ -951,6 +1005,56 @@ mod tests {
         assert_eq!(game.facts().goals(&comp)[0], (carry, 3));
         game.field(carry, 3, &[]);
         assert_ne!(game.facts().goals(&comp)[0].0, carry);
+    }
+
+    /// From a real match: Yunara and Elise stood on the board and no comp was
+    /// suggested, because both belong to the early game of the guides. Later the
+    /// comp for an augment came, before there was one to choose.
+    #[test]
+    fn comps_for_the_first_champions() {
+        let mut game = Game::new();
+        let at = |game: &Game, name: &str| {
+            let mut all = game.names.champions.iter();
+            all.position(|one| one.name == name).unwrap()
+        };
+        let (yunara, elise) = (at(&game, "Yunara"), at(&game, "Elise"));
+        let gnar = at(&game, "Gnar");
+        let kit = |champion| Kit {
+            champion,
+            items: Vec::new(),
+        };
+        let mut early = game.guide.comps[0].clone();
+        early.early = vec![kit(yunara), kit(elise)];
+        let mut other = game.comp("reroll2");
+        other.carry = Some(gnar);
+        other.early = vec![kit(gnar)];
+        let augment = "DA_Elise19_HeroAugment";
+        let mut hero = early.clone();
+        hero.tier = SITUATIONAL.into();
+        hero.carry = Some(elise);
+        hero.needs = Some(augment.into());
+        game.guide.comps = vec![other, hero, early];
+        game.level = 3;
+        let fits = |game: &Game| -> Vec<(usize, usize)> {
+            let fits = game.facts().fits();
+            fits.iter().map(|one| (one.comp, one.early.len())).collect()
+        };
+        assert!(fits(&game).is_empty());
+        // Even one champion is better than an empty list.
+        game.field(elise, 1, &[]);
+        assert_eq!(fits(&game), [(2, 1)]);
+        game.field(yunara, 1, &[]);
+        assert_eq!(fits(&game), [(2, 2)]);
+        // Two more in the shop finish two stars.
+        game.hand.copy(gnar);
+        assert_eq!(fits(&game), [(2, 2), (0, 1)]);
+        assert!(!game.facts().fits()[1].is_strong);
+        game.shop[0] = Card::Champion(gnar);
+        game.shop[3] = Card::Champion(gnar);
+        assert!(game.facts().fits()[1].is_strong);
+        let offered = game.augments.by_id(augment).unwrap();
+        game.offered.insert(offered);
+        assert!(fits(&game).contains(&(1, 2)));
     }
 
     #[test]

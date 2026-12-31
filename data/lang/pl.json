@@ -1157,6 +1157,7 @@
   "Buy and field {name}": "Kup i wystaw: {name}",
   "better board": "lepsza plansza",
   "brings you to {gold} gold": "da Ci {gold} golda",
-  "best here, but no room": "tu pasuje najlepiej, ale nie ma miejsca"
+  "best here, but no room": "tu pasuje najlepiej, ale nie ma miejsca",
+  "Only with {augment}": "Tylko z {augment}"
  }
 }

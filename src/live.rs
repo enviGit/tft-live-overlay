@@ -2,7 +2,7 @@
 //! modules what follows from it.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::OpenOptions,
     io::Write,
     path::PathBuf,
@@ -77,6 +77,8 @@ pub struct Live {
     pub shop: Shop,
     /// The augments to choose from right now.
     pub offer: Option<Cards>,
+    /// All that were on offer in this match.
+    pub offered: BTreeSet<usize>,
     /// Items on the bench, once they were read.
     pub items: Option<Held>,
     pub own: Option<Own>,
@@ -476,6 +478,7 @@ impl Engine {
             needed: &self.needed,
             encounter: live.encounter.and_then(|at| all.get(at)),
             late: self.late(),
+            offered: &live.offered,
         }
     }
 
@@ -910,7 +913,10 @@ impl Engine {
             }
             Seen::Clear(clear) => self.live.clear = Some(clear),
             Seen::Shift(shift) => self.live.shift = shift,
-            Seen::Offer(offer) => self.live.offer = offer,
+            Seen::Offer(offer) => {
+                self.live.offered.extend(offer.iter().flatten().flatten());
+                self.live.offer = offer;
+            }
             Seen::Items(items) => {
                 let known = self.live.items.clone();
                 let new_board = self.board_since.is_some_and(|at| now - at < BOARD_IS_NEW);

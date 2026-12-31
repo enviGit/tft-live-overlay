@@ -1209,6 +1209,7 @@
   "Buy and field {name}": "Compra e schiera {name}",
   "better board": "scacchiera migliore",
   "brings you to {gold} gold": "ti porta a {gold} oro",
-  "best here, but no room": "meglio qui, ma non c'è posto"
+  "best here, but no room": "meglio qui, ma non c'è posto",
+  "Only with {augment}": "Solo con {augment}"
  }
 }
