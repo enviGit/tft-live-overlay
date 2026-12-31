@@ -689,7 +689,7 @@ try {
     Set-Round "2-3"; Expect "round 2-3" { param($s) $s.round -eq "2-3" }
     foreach ($at in 5..0) {
         if ((Get-State).comp -like "*Flex") { break }
-        Push "Open(Comps)"; Push "Tab(All)"; Push "Comp(Some($at))"
+        Push "Open(Settings)"; Push "Open(Comps)"; Push "Tab(All)"; Push "Comp(Some($at))"
     }
     Expect "a comp with an early board" { param($s) $s.comp -like "*Flex" -and $s.panel.screen -eq "Main" }
     Save-Panel "early"; Set-Round "4-2"; Expect "round 4-2 again" { param($s) $s.round -eq "4-2" }
@@ -697,8 +697,8 @@ try {
     # A Rock emblem that nobody planned: Pyke is not needed for the trait any more.
     foreach ($at in 0..12) {
         if ((Get-State).comp -eq "Trickshot Vayne") { break }
-        Push "Open(Comps)"; Push "Tab(All)"
-        if (@((Get-State).panel.zones | Where-Object { $_[0] -eq "Comp(Some($at))" }).Count) { Push "Comp(Some($at))" } else { Push "Back" }
+        Push "Open(Settings)"; Push "Open(Comps)"; Push "Tab(All)"
+        if (@((Get-State).panel.zones | Where-Object { $_[0] -eq "Comp(Some($at))" }).Count) { Push "Comp(Some($at))" } else { Push "Back"; Push "Back" }
     }
     Expect "Trickshot Vayne" { param($s) $s.comp -eq "Trickshot Vayne" -and -not $s.spare }
     $boxes[0].Image = Get-Icon "DA_DemonVision19_Emblem"; $boxes[0].Visible = $true
