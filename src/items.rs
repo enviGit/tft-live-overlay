@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     advice::copies_for,
+    client::Unit,
     coach::Facts,
     guide::Comp,
     names::{Effect, Kind, Names},

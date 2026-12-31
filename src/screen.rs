@@ -674,7 +674,7 @@ impl Eyes {
             // Also with the panel in front of a card: it makes way as soon as
             // the other two are known.
             Some(augments) if self.clear != Some(true) || self.names_of_offer.is_some() => {
-                self.see_offer(&area, augments, &mut seen)?;
+                self.see_offer(&area, own, augments, &mut seen)?;
             }
             _ => {
                 self.watches.offer = Watch::default();
@@ -897,14 +897,18 @@ impl Eyes {
         Ok(shop)
     }
 
+    /// The panel at `own` is wiped out of the picture, or its texts would be
+    /// taken for names.
     fn see_offer(
         &mut self,
         area: &RECT,
+        own: Option<&RECT>,
         augments: &Augments,
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
         let part = self.names_of_offer.unwrap_or(OFFER_NAMES);
         let small = capture(&place(area, part), 1.0, u32::MAX)?;
+        let small = small.without(&place(area, part), own);
         let look = small.names_only(part).look(12);
         let misses = self.watches.offer.misses;
         // The same text will not turn into names by reading it again.
@@ -922,6 +926,7 @@ impl Eyes {
         let part = if whole { OFFER } else { part };
         let side = OFFER_SIDE.min(self.ocr.max_side);
         let image = capture(&place(area, part), 2.0, side)?;
+        let image = image.without(&place(area, part), own);
         let found = augments.find(&self.read(&image)?);
         let count = found.cards.iter().flatten().count();
         self.watches.offer.done(count == found.cards.len());
@@ -1092,6 +1097,31 @@ impl Image {
         sums.iter()
             .map(|(sum, count)| (sum / count.max(&1)) as u8)
             .collect()
+    }
+
+    /// Black where a window lies. `from` is the place of the picture.
+    fn without(mut self, from: &RECT, window: Option<&RECT>) -> Self {
+        let Some(window) = window.filter(|window| overlap(from, window)) else {
+            return self;
+        };
+        let (width, height) = (self.width as usize, self.height as usize);
+        // Pixels of the picture between two places on the screen.
+        let span = |[from, to]: [i32; 2], [start, end]: [i32; 2], count: usize| {
+            let scale = count as f32 / (end - start) as f32;
+            let first = ((from - start) as f32 * scale).floor().max(0.0) as usize;
+            let last = ((to - start) as f32 * scale).ceil().max(0.0) as usize;
+            first.min(count)..last.min(count)
+        };
+        let columns = span([window.left, window.right], [from.left, from.right], width);
+        let rows = span([window.top, window.bottom], [from.top, from.bottom], height);
+        for row in rows {
+            let row = row * width;
+            let hidden = &mut self.pixels[(row + columns.start) * 4..(row + columns.end) * 4];
+            for pixel in hidden.as_chunks_mut::<4>().0 {
+                *pixel = [0, 0, 0, 255];
+            }
+        }
+        self
     }
 
     /// White where the cards of an offer have light text, black elsewhere. The
@@ -1351,6 +1381,47 @@ mod tests {
         watch.misses = 5;
         assert!(!watch.is_due(vec![0; 4], at(60_400)));
         assert!(watch.is_due(vec![0; 4], at(60_800)));
+    }
+
+    /// The panel lies on the third card, and the cards glow.
+    #[test]
+    fn only_the_names_of_an_offer_count() {
+        let from = RECT {
+            left: 100,
+            top: 50,
+            right: 1329,
+            bottom: 142,
+        };
+        let light = |value: u8| Image {
+            width: 1229,
+            height: 92,
+            pixels: [value, value, value, 255].repeat(1229 * 92),
+        };
+        let panel = RECT {
+            left: 1000,
+            top: 0,
+            right: 1320,
+            bottom: 90,
+        };
+        let image = light(200).without(&from, Some(&panel));
+        let at = |image: &Image, x: usize, y: usize| image.pixels[(y * 1229 + x) * 4];
+        assert_eq!((at(&image, 899, 0), at(&image, 900, 0)), (200, 0));
+        assert_eq!((at(&image, 1219, 39), at(&image, 1220, 39)), (0, 200));
+        assert_eq!((at(&image, 1000, 39), at(&image, 1000, 40)), (0, 200));
+        let far = RECT {
+            left: 1400,
+            right: 1700,
+            ..panel
+        };
+        assert_eq!(at(&light(200).without(&from, Some(&far)), 1228, 0), 200);
+        // Light between the cards and dim light on them do not matter.
+        let names = light(200).names_only(OFFER_NAMES);
+        let middle = |card: usize| {
+            ((OFFER_CARDS[card] - OFFER_NAMES.x) / OFFER_NAMES.w * 1229.0) as usize
+        };
+        assert!((0..3).all(|card| at(&names, middle(card), 40) == 255));
+        assert_eq!(at(&names, usize::midpoint(middle(0), middle(1)), 40), 0);
+        assert_eq!(at(&light(100).names_only(OFFER_NAMES), middle(1), 40), 0);
     }
 
     #[test]
