@@ -438,7 +438,12 @@ fn tile(screen: &Screen, unit: &Placed, icons: &Icons) -> Canvas {
         }
         for (slot, item) in unit.items.iter().enumerate() {
             if let Some(icon) = icons.get(item) {
-                canvas.icon([first + step * (slot + 1) as f32, y], size, icon, 3.0 * scale);
+                canvas.icon(
+                    [first + step * (slot + 1) as f32, y],
+                    size,
+                    icon,
+                    3.0 * scale,
+                );
             }
         }
         return canvas;
@@ -490,7 +495,13 @@ fn tag_row(screen: &Screen, tags: &[Tag]) -> Canvas {
         let middle = FIRST_CARD + (tag.slot as f32 + 0.5) * CARD_WIDTH;
         let color = if tag.strong { GOLD } else { WHITE };
         let height = TAG_HEIGHT * screen.height;
-        canvas.label(screen.at(middle, TAGS_AT), height, &tag.text, color, tag.strong);
+        canvas.label(
+            screen.at(middle, TAGS_AT),
+            height,
+            &tag.text,
+            color,
+            tag.strong,
+        );
     }
     canvas
 }

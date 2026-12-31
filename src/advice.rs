@@ -281,18 +281,13 @@ impl Facts<'_> {
         }
         // On sale first, then the cheap ones. Locked champions are no help.
         let on_sale = |at: usize| self.shop.contains(&Card::Champion(at));
-        let locked = |at: usize| {
-            self.names.champions[at].unlock.is_some() && !self.hand.is_unlocked(at)
-        };
+        let locked =
+            |at: usize| self.names.champions[at].unlock.is_some() && !self.hand.is_unlocked(at);
         other.retain(|at| on_sale(*at) || !locked(*at));
         other.sort_by_key(|at| (!on_sale(*at), self.names.champions[*at].cost));
         one.ways.clone_from(&other);
         other.truncate(WAYS);
-        one.now = format!(
-            "masz {}/{count}, kup np. {}",
-            have.len(),
-            self.list(&other)
-        );
+        one.now = format!("masz {}/{count}, kup np. {}", have.len(), self.list(&other));
     }
 
     /// One champion with enough stars and items.
@@ -332,7 +327,11 @@ impl Facts<'_> {
             };
             return;
         }
-        let have: Vec<usize> = fits.iter().copied().filter(|at| self.hand.has(*at)).collect();
+        let have: Vec<usize> = fits
+            .iter()
+            .copied()
+            .filter(|at| self.hand.has(*at))
+            .collect();
         if let Some(first) = have.first() {
             one.now = format!("wystaw: {}", self.name(*first));
             return;
@@ -388,8 +387,9 @@ mod tests {
         }
 
         fn at(&self, name: &str) -> usize {
-            let champions = &self.names.champions;
-            champions.iter().position(|c| c.name == name).expect(name)
+            // The Polish names have a curly apostrophe.
+            let same = |c: &crate::names::Champion| c.name.replace('\u{2019}', "'") == name;
+            self.names.champions.iter().position(same).expect(name)
         }
 
         fn cards(&self, names: [&str; 5]) -> Shop {
@@ -555,10 +555,7 @@ mod tests {
         game.hold("Graves", 1);
         assert_eq!(game.now("Evelynn"), "masz komplet, wystaw: Graves");
         game.field("Graves", 1, 0);
-        assert_eq!(
-            game.now("Evelynn"),
-            "warunek spełniony, szukaj w sklepie"
-        );
+        assert_eq!(game.now("Evelynn"), "warunek spełniony, szukaj w sklepie");
         // Seen in the shop: nothing left to unlock.
         let shop = game.cards(["Evelynn", "Graves", "Jhin", "", ""]);
         game.hand.see_shop(shop);

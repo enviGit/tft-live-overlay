@@ -53,7 +53,9 @@ pub fn strength(units: &[Unit], names: &Names) -> f64 {
             * 1.6_f64.powi(i32::from(unit.stars.max(1)) - 1)
             * (1.0 + items.sum::<f64>());
     }
-    let steps = traits.iter().map(|(name, units)| names.steps(name, units.len()));
+    let steps = traits
+        .iter()
+        .map(|(name, units)| names.steps(name, units.len()));
     sum * (1.0 + 0.05 * steps.sum::<usize>() as f64)
 }
 

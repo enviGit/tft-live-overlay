@@ -113,7 +113,9 @@ impl Web {
             let mut icons = Icons::new();
             for (kind, id) in wanted {
                 // Ids are made of letters, digits, _ and +.
-                let path = folder.as_ref().map(|folder| folder.join(format!("{id}.rgba")));
+                let path = folder
+                    .as_ref()
+                    .map(|folder| folder.join(format!("{id}.rgba")));
                 let kept = path.as_ref().and_then(|path| fs::read(path).ok());
                 let kept = kept.filter(|pixels| pixels.len() == ICON_BYTES);
                 let pixels = kept.or_else(|| {

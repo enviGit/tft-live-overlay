@@ -253,7 +253,10 @@ mod tests {
         assert_eq!(guide.comps.len(), 5);
         assert!(guide.comps.iter().all(|comp| comp.board.len() >= 8));
         assert!(guide.comps.iter().all(|comp| comp.tempo.is_some()));
-        assert_eq!((guide.copies(1), guide.copies(5), guide.copies(7)), (30, 9, 9));
+        assert_eq!(
+            (guide.copies(1), guide.copies(5), guide.copies(7)),
+            (30, 9, 9)
+        );
         let key = guide.comps[1].key();
         assert_eq!(guide.find(&key), Some(1));
         assert_eq!(guide.find("BunnyMuffins/nope"), None);

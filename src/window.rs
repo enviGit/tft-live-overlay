@@ -10,8 +10,8 @@ use windows::{
             BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
             CreateCompatibleDC, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DeleteDC,
             DeleteObject, EndPaint, FillRect, GetTextExtentPoint32W, HDC, HFONT, InvalidateRect,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, ScreenToClient, SelectObject, SetBkMode,
-            SetTextColor, TRANSPARENT, TextOutW,
+            MONITOR_DEFAULTTONULL, MonitorFromPoint, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY,
+            ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
         },
         System::{
             LibraryLoader::GetModuleHandleW,
@@ -29,9 +29,9 @@ use windows::{
                 GetWindowRect, HMENU, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
                 LoadCursorW, MB_ICONERROR, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
                 MF_STRING, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
-                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SetForegroundWindow,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
                 SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TPM_NONOTIFY,
-                TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, WM_DESTROY, WM_ERASEBKGND,
+                TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, WM_DESTROY, WM_ERASEBKGND, WM_EXITSIZEMOVE,
                 WM_LBUTTONUP, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL, WM_PAINT, WM_RBUTTONUP,
                 WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
                 WS_EX_TOPMOST, WS_POPUP,
@@ -159,6 +159,12 @@ pub fn run() -> Result<()> {
             dpi,
             timer_ms: 0,
         };
+        if let Some([x, y]) = app.engine.settings.place {
+            // The monitor may be gone.
+            if !MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL).is_invalid() {
+                SetWindowPos(window, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)?;
+            }
+        }
         APP.with(|place| *place.borrow_mut() = Some(app));
         SetLayeredWindowAttributes(window, COLORREF(0), 235, LWA_ALPHA)?;
         tick(window);
@@ -268,7 +274,7 @@ fn rivals(engine: &Engine, lines: &mut Lines) {
         };
         let color = if one.chance < 50 { RED } else { NORMAL };
         // The name last: it is the part that may be cut.
-        let text = format!("{}% z HP {}{shared}: {}", one.chance, one.hp, one.name);
+        let text = format!("{}%, HP {}{shared}: {}", one.chance, one.hp, one.name);
         lines.push((text, color));
     }
     let taken = view.taken.iter().take(3).map(|one| {
@@ -523,7 +529,11 @@ fn build_menu(engine: &Engine) -> Result<Menu> {
         }
         for (at, comp) in list {
             let checked = settings.comp.as_deref() == Some(&comp.key());
-            comps.line(COMPS + at, &format!("{}  {}", comp.tier, comp.name), checked);
+            comps.line(
+                COMPS + at,
+                &format!("{}  {}", comp.tier, comp.name),
+                checked,
+            );
         }
     }
     let locked = engine.names.champions.iter().enumerate();
@@ -531,7 +541,11 @@ fn build_menu(engine: &Engine) -> Result<Menu> {
     locked.sort_by(|(_, a), (_, b)| (a.cost, &a.name).cmp(&(b.cost, &b.name)));
     for (at, one) in locked {
         // Akali comes in two versions.
-        let traits: Vec<&str> = one.traits.iter().map(|t| engine.names.trait_name(t)).collect();
+        let traits: Vec<&str> = one
+            .traits
+            .iter()
+            .map(|t| engine.names.trait_name(t))
+            .collect();
         let text = format!("{} zł  {} ({})", one.cost, one.name, traits.join(", "));
         champions.line(CHAMPIONS + at, &text, settings.asked.contains(&one.id));
     }
@@ -546,7 +560,9 @@ fn build_menu(engine: &Engine) -> Result<Menu> {
 }
 
 fn choose(engine: &mut Engine, line: usize) {
-    let comp = line.checked_sub(COMPS).and_then(|at| engine.guide.comps.get(at));
+    let comp = line
+        .checked_sub(COMPS)
+        .and_then(|at| engine.guide.comps.get(at));
     let comp = comp.map(|comp| comp.key());
     let champion = line.checked_sub(CHAMPIONS);
     let champion = champion.and_then(|at| Some(engine.names.champions.get(at)?.id.clone()));
@@ -624,6 +640,13 @@ unsafe extern "system" fn procedure(
             None => {}
         },
         WM_NCRBUTTONUP | WM_RBUTTONUP => open_menu(window),
+        WM_EXITSIZEMOVE => {
+            let mut area = RECT::default();
+            // SAFETY: `area` outlives the call.
+            let _ = unsafe { GetWindowRect(window, &mut area) };
+            let place = Some([area.left, area.top]);
+            with_app(|app| app.engine.change(|settings| settings.place = place));
+        }
         WM_DESTROY => {
             with_app(|app| app.engine.save_report());
             // SAFETY: only ends the message loop.

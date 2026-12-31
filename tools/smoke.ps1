@@ -32,6 +32,10 @@ public static class Native {
   public static void Click(int x, int y) {
     SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
   }
+  public static void Drag(int x, int y, int toX, int toY) {
+    SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(200);
+    SetCursorPos(toX, toY); System.Threading.Thread.Sleep(200); mouse_event(4, 0, 0, 0, IntPtr.Zero);
+  }
   public static void Press(byte key) { keybd_event(key, 0, 0, IntPtr.Zero); keybd_event(key, 0, 2, IntPtr.Zero); }
   public static int Resize(int width, int height) {
     var mode = new Mode(); mode.Size = (short)Marshal.SizeOf(mode);
@@ -172,7 +176,7 @@ try {
     $shop[3].Text = "Ashe"
     $round.Text = "2-10"; Expect "round 2-10" { param($s) $s.round -eq "2-10" }
 
-    Expect "a chance against seven rivals" { param($s) $s.rivals.Count -eq 7 -and $s.chance[0] -gt 0 -and $s.chance[0] -lt 100 }
+    Expect "a chance against seven rivals" { param($s) $s.rivals.Count -eq 7 -and $s.chance -and $s.chance[0] -gt 0 -and $s.chance[0] -lt 100 }
     Expect "how to unlock" { param($s) ($s.unlock -join "|") -match "Vayne: " -and ($s.unlock -join "|") -match "Tibbers: kup np. Annie" }
     Expect "no plan on the board in combat" { -not (Test-Drawing "TFT Live board") }
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"
@@ -184,7 +188,7 @@ try {
     $shop[2].Text = ""; Expect "a champion was bought" { param($s) $s.held -eq 1 -and $s.buy -eq "Braum (do planu)" }
     $gold.Text = "0"; Expect "too little gold" { param($s) $s.gold -eq 0 -and $s.buy -eq "" }
     $gold.Text = "25"; Expect "gold again" { param($s) $s.buy -eq "Braum (do planu)" }
-    $round.Text = "3-2"; Expect "a level of the plan" { param($s) $s.plan_level[0] -eq 6 -and $s.plan_level[1] -eq 16 }
+    $round.Text = "3-2"; Expect "a level of the plan" { param($s) $s.plan_level -and $s.plan_level[0] -eq 6 -and $s.plan_level[1] -eq 16 }
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
     Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
@@ -216,6 +220,9 @@ try {
     [Native]::Click($button, 73); Wait-Pumping 700
     foreach ($key in $down, $right, $down, $down, $enter) { [Native]::Press($key); Wait-Pumping 300 }
     Expect "a comp from the menu" { param($s) $s.comp -eq "Qiyana Evelynn Reroll" -and (Test-Drawing "TFT Live board") }
+
+    [Native]::Drag(400, 110, 450, 150)
+    Expect "the window remembers its place" { (Get-Content (Join-Path $beside "tft-live-ustawienia.json") -Raw | ConvertFrom-Json).place -join "," -eq "380,100" }
 
     Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
     Expect "the match ended" { param($s) -not $s.playing }

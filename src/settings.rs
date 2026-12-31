@@ -25,6 +25,8 @@ pub struct Settings {
     pub rivals: bool,
     /// Everything that was read, for tests.
     pub readings: bool,
+    /// Where the window was dragged to.
+    pub place: Option<[i32; 2]>,
 }
 
 impl Default for Settings {
@@ -36,6 +38,7 @@ impl Default for Settings {
             advice: true,
             rivals: true,
             readings: false,
+            place: None,
         }
     }
 }
@@ -52,6 +55,7 @@ impl Settings {
     fn parse(data: &Value) -> Self {
         let default = Self::default();
         let switch = |key: &str, default: bool| data[key].as_bool().unwrap_or(default);
+        let place = |axis: usize| i32::try_from(data["place"][axis].as_i64()?).ok();
         Self {
             comp: data["comp"].as_str().map(str::to_owned),
             asked: texts(&data["asked"]),
@@ -59,6 +63,7 @@ impl Settings {
             advice: switch("advice", default.advice),
             rivals: switch("rivals", default.rivals),
             readings: switch("readings", default.readings),
+            place: place(0).zip(place(1)).map(<[i32; 2]>::from),
         }
     }
 
@@ -70,6 +75,7 @@ impl Settings {
             "advice": self.advice,
             "rivals": self.rivals,
             "readings": self.readings,
+            "place": self.place,
         })
     }
 
@@ -90,6 +96,7 @@ mod tests {
             comp: Some("BunnyMuffins/Test".into()),
             asked: vec!["DA_Pyke19".into()],
             rivals: false,
+            place: Some([-1200, 40]),
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&chosen.data()), chosen);

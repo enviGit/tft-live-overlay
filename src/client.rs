@@ -339,10 +339,7 @@ fn players(data: &Value, current: &Match) -> Option<(Own, Vec<Player>)> {
     let units = units(me);
     let others = players.iter().enumerate().filter(|(at, _)| *at != place);
     let others = others.map(|(_, player)| Player {
-        name: player["riotIdGameName"]
-            .as_str()
-            .unwrap_or("?")
-            .to_owned(),
+        name: player["riotIdGameName"].as_str().unwrap_or("?").to_owned(),
         hp: player["health"].as_i64().unwrap_or(0).max(0),
         units: self::units(player),
     });
