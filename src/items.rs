@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     advice::copies_for,
-    client::Unit,
+    client::{PLACES, Unit},
     coach::Facts,
     guide::Comp,
     names::{Effect, Kind, Names, Needs},
@@ -29,10 +29,6 @@ const CHOICES: usize = 2;
 const GIVES: usize = 2;
 /// Emblems in the guide of a comp.
 const EMBLEMS: usize = 4;
-/// Items that one champion can wear.
-const PLACES: usize = 3;
-/// They fill all places at once. The radiant ones begin the same way.
-const GLOVES: &str = "DA_ThiefsGloves";
 /// Trays that make room for one more champion.
 const TEAM: &str = "DA_Tacticians";
 /// The two components of emblems.
@@ -506,7 +502,7 @@ impl<'a> Facts<'a> {
             let mut known: Vec<_> = known.collect();
             known.sort_by_key(|(at, unit)| {
                 let cost = self.names.champions[*at].cost;
-                Reverse((unit.items.len(), unit.stars, cost))
+                Reverse((unit.worn(), unit.stars, cost))
             });
             let kits = known.into_iter().take(2).map(|(at, _)| {
                 let good = self.names.champions[at].good.iter();
@@ -720,13 +716,8 @@ impl<'a> Facts<'a> {
     pub fn room(&self, comp: Option<&Comp>, champion: usize) -> usize {
         let same = |unit: &&Unit| self.names.by_id(&unit.id) == Some(champion);
         let worn = self.here().filter(same).map(|unit| {
-            // Thief's Gloves fill the other two places by themselves.
-            let whole = |id: &&String| !is_part(id);
-            if unit.items.iter().any(|id| id.starts_with(GLOVES)) {
-                PLACES
-            } else {
-                unit.items.iter().filter(whole).count()
-            }
+            let parts = unit.items.iter().filter(|id| is_part(id)).count();
+            unit.worn() - parts.min(unit.worn())
         });
         let worn = worn.max().unwrap_or(0);
         // What left the bench since the last fight is where the advice wanted it,
@@ -1283,7 +1274,7 @@ impl<'a> Facts<'a> {
             let pairs = (0..champions.len()).filter(|at| missing(*at, 2) == Some(1));
             let best = pairs.max_by_key(|at| {
                 let same = |unit: &&Unit| self.names.by_id(&unit.id) == Some(*at);
-                let worn = self.units.iter().filter(same).map(|unit| unit.items.len());
+                let worn = self.units.iter().filter(same).map(Unit::worn);
                 (worn.max(), early().any(|kit| kit.champion == *at))
             });
             return best.map(|at| (at, 2, 1));
@@ -1293,7 +1284,7 @@ impl<'a> Facts<'a> {
             let at = self.names.by_id(&unit.id)?;
             let (missing, cost) = (missing(at, 2)?, champions[at].cost);
             // The cheapest ones are easy to find anyway.
-            (cost > 1).then_some((Reverse(missing), unit.items.len(), cost, at))
+            (cost > 1).then_some((Reverse(missing), unit.worn(), cost, at))
         });
         let best = holders.max();
         best.map(|(missing, .., at)| (at, 2, missing.0))

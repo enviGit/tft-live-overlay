@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use crate::{
     advice::copies_for,
     board::traits,
-    client::{Player, Unit},
+    client::{PLACES, Player, Unit},
     guide::{Comp, Guide},
     names::Names,
 };
@@ -60,16 +60,13 @@ pub fn strength(units: &[Unit], names: &Names) -> f64 {
     for unit in units {
         let known = names.by_id(&unit.id).map(|at| &names.champions[at]);
         let cost = known.map_or(1, |champion| champion.cost);
-        let items = unit.items.iter().take(3).map(|item| {
-            if item.starts_with("DA_Component_") {
-                0.07
-            } else {
-                0.2
-            }
-        });
+        let parts = unit.items.iter();
+        let parts = parts.filter(|item| item.starts_with("DA_Component_"));
+        let (worn, parts) = (unit.worn().min(PLACES), parts.count().min(PLACES));
+        let items = 0.2 * worn.saturating_sub(parts) as f64 + 0.07 * parts as f64;
         sum += (1.0 + 0.25 * f64::from(cost.saturating_sub(1)))
             * 1.6_f64.powi(i32::from(unit.stars.max(1)) - 1)
-            * (1.0 + items.sum::<f64>());
+            * (1.0 + items);
     }
     let traits = traits(units, names).into_iter();
     let steps = traits.map(|(name, count)| names.steps(name, count));

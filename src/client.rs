@@ -252,6 +252,27 @@ pub struct Unit {
     pub items: Vec<String>,
 }
 
+/// Items that one champion can wear.
+pub const PLACES: usize = 3;
+/// They bring two other items every round, which vanish again and belong to
+/// nobody. The radiant ones begin the same way.
+const GLOVES: &str = "DA_ThiefsGloves";
+
+impl Unit {
+    pub fn has_gloves(&self) -> bool {
+        self.items.iter().any(|id| id.starts_with(GLOVES))
+    }
+
+    /// How many places for items are taken.
+    pub fn worn(&self) -> usize {
+        if self.has_gloves() {
+            PLACES
+        } else {
+            self.items.len()
+        }
+    }
+}
+
 /// The player's own line in the stats file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Own {
@@ -353,16 +374,18 @@ fn units(player: &Value) -> Vec<Unit> {
     let pieces = player["boardPieces"].as_array().into_iter().flatten();
     pieces
         .filter_map(|piece| {
-            Some(Unit {
+            let items = piece["itemNames"].as_array().into_iter().flatten();
+            let mut unit = Unit {
                 id: piece["championName"].as_str()?.to_owned(),
                 stars: piece["starLevel"].as_u64()?.min(4) as u8,
-                items: piece["itemNames"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
+                items: items
                     .filter_map(|item| Some(item.as_str()?.to_owned()))
                     .collect(),
-            })
+            };
+            if unit.has_gloves() {
+                unit.items.retain(|id| id.starts_with(GLOVES));
+            }
+            Some(unit)
         })
         .collect()
 }
@@ -410,6 +433,23 @@ mod tests {
         current.line(b"[x]LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]");
         assert!(!current.running);
         assert_eq!(current.queue, None);
+    }
+
+    /// From a real match: a Void Staff that the gloves of Olaf had rolled was
+    /// meant to go to Twisted Fate.
+    #[test]
+    fn what_the_gloves_roll_is_no_item() {
+        let piece = |items: &[&str]| json!({ "championName": "DA_Olaf19", "starLevel": 1, "itemNames": items });
+        let player = json!({ "boardPieces": [
+            piece(&["DA_VoidStaff", "DA_ThiefsGloves", "DA_RedBuff"]),
+            piece(&["DA_ThiefsGlovesRadiant", "DA_VoidStaff"]),
+            piece(&["DA_VoidStaff"]),
+        ] });
+        let found = units(&player);
+        let items: Vec<_> = found.iter().map(|unit| unit.items.join(" ")).collect();
+        assert_eq!(items, ["DA_ThiefsGloves", "DA_ThiefsGlovesRadiant", "DA_VoidStaff"]);
+        let worn: Vec<_> = found.iter().map(Unit::worn).collect();
+        assert_eq!(worn, [3, 3, 1]);
     }
 
     #[test]

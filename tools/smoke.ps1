@@ -594,6 +594,11 @@ try {
     Expect "a remover comes before a sale" { param($s) $s.misplaced -and $s.misplaced[4] -eq "DA_Consumable_ItemRemover" }
     Save-Panel "remover"; $box.Visible = $false
     Expect "the remover is gone" { param($s) $s.misplaced -and -not $s.misplaced[4] }
+    # What Thief's Gloves have rolled for one round is no item to move.
+    Write-Stats 60 "DA_Kaisa19:", "DA_Bard19:DA_KrakensFury,DA_ThiefsGloves,DA_RedBuff", "DA_Draven19:", "DA_Zoe19:", "DA_Olaf19:", "DA_Sett19:", "DA_Lux19:", "DA_Jax19:"
+    Expect "nothing to take from the gloves" { param($s) $null -eq $s.misplaced }
+    Write-Stats 60 "DA_Kaisa19:", "DA_Bard19:DA_KrakensFury", "DA_Draven19:", "DA_Zoe19:", "DA_Olaf19:", "DA_Sett19:", "DA_Lux19:", "DA_Jax19:"
+    Expect "items on the wrong champion again" { param($s) $s.misplaced }
     Expect "somebody better on the bench" { param($s) $s.swaps.Count -gt 0 }
     "Board: $((Get-State).swaps | ConvertTo-Json -Compress -Depth 5) | $((Get-State).misplaced | ConvertTo-Json -Compress -Depth 5)"
     "Money: $((Get-State).money | ConvertTo-Json -Compress -Depth 5)"

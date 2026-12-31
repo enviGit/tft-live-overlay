@@ -685,7 +685,7 @@ pub fn spread(
         let champion = names.by_id(&unit.id)?;
         let given = unit.items.iter().filter_map(|item| names.trait_of(item));
         let given = given.filter_map(|id| common.ids.iter().position(|other| *other == id));
-        Some((champion, unit.stars, given.collect(), unit.items.len()))
+        Some((champion, unit.stars, given.collect(), unit.worn()))
     });
     let mut first = Trial {
         units: own.collect(),

@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "tft-live-overlay"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "memchr",
  "serde_json",
