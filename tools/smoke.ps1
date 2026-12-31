@@ -83,7 +83,13 @@ function Write-Log([string[]]$Lines) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($text); $file.Write($bytes, 0, $bytes.Length); $file.Dispose()
 }
 function Write-Stats([int]$Hp, [string[]]$Units) {
-    $piece = { param($id) @{ championName = $id; starLevel = 2; itemNames = @("DA_AdaptiveHelm"); price = 1 } }
+    # An id, and after a colon the ids of the items.
+    $piece = {
+        param($text)
+        $id, $items = $text -split ":"
+        $items = if ($null -eq $items) { "DA_AdaptiveHelm" } else { $items -split "," -ne "" }
+        @{ championName = $id; starLevel = 2; itemNames = @($items); price = 1 }
+    }
     $me = @{ PUUID = $secretId; riotIdGameName = $secretName; riotIdTagLine = "TEST"; health = $Hp; ffaStanding = 1; boardPieces = @($Units | ForEach-Object { & $piece $_ }) }
     $others = 1..7 | ForEach-Object { @{ PUUID = "other-$_"; riotIdGameName = "Other $_"; riotIdTagLine = "TEST"; health = 11; ffaStanding = $_ + 1; boardPieces = @(& $piece "DA_Vi19") } }
     @{ gameId = 77; queueId = 1220; statsBlock = @{ players = @($others) + $me } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $logs "TFTEoGStats.json") -Encoding utf8
@@ -558,6 +564,21 @@ try {
     Expect "the late plan of a comp that is alike" { param($s) $s.late.Count -eq 2 -and $s.late[1][0] -eq "Yorick" }
     $shop[0].Text = "Yorick"; Expect "a late champion in the shop" { param($s) $s.buy -match "Yorick \(late game\)" }
     Show-InPictures $true; Save-Panel "late"; Save-Screen "late"
+
+    # A full board on which the wrong champion wears the items of the carry.
+    Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]"
+    Expect "another fight" { param($s) $s.phase -eq "Combat" }
+    Write-Stats 60 "DA_Kaisa19:", "DA_Bard19:DA_GuinsoosRageblade", "DA_Draven19:", "DA_Zoe19:", "DA_Olaf19:", "DA_Sett19:", "DA_Lux19:", "DA_Jax19:"
+    Expect "a full board" { param($s) $s.units -eq 8 }
+    Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"
+    Expect "items on the wrong champion" { param($s) $s.misplaced -and $s.misplaced[0] -eq "Bard" -and $s.misplaced[1] -eq "Kai'Sa" }
+    Expect "somebody better on the bench" { param($s) $s.swaps.Count -gt 0 }
+    "Board: $((Get-State).swaps | ConvertTo-Json -Compress -Depth 5) | $((Get-State).misplaced | ConvertTo-Json -Compress -Depth 5)"
+    "Money: $((Get-State).money | ConvertTo-Json -Compress -Depth 5)"
+    Save-Panel "advice"
+    Set-Gold "90"; Expect "gold 90" { param($s) $s.gold -eq 90 }
+    "Money: $((Get-State).money | ConvertTo-Json -Compress -Depth 5)"; Save-Panel "advice-rich"
+    Set-Gold "48"
     $level.Text = "Lvl. 5"; $xp.Text = "6/20"; Expect "level 5 again" { param($s) $s.level -eq 5 }
 
     # Without a comp, then the first one that fits what was bought.

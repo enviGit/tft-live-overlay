@@ -787,7 +787,7 @@ impl Engine {
         }
         self.live.phase = current.phase;
         self.live.queue = current.queue.or(self.live.queue);
-        if !self.has_encounters() {
+        if self.live.queue == Some(TOCKERS) {
             self.live.encounter = None;
         }
         if let Some(mut table) = stats.follow(current) {
