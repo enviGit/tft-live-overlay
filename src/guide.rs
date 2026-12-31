@@ -62,6 +62,8 @@ pub struct Comp {
     pub board: Vec<Spot>,
     /// The champion that everything is built around.
     pub carry: Option<usize>,
+    /// The item that the comp cannot do without, mostly an emblem.
+    pub core: Option<String>,
     /// Who holds out until the comp is ready.
     pub early: Vec<Kit>,
     /// Other items that work.
@@ -77,10 +79,67 @@ pub struct Comp {
 pub const OWN: &str = "BunnyMuffins";
 pub const ACADEMY: &str = "TFTAcademy";
 
+/// What two variants of a comp do differently.
+#[derive(Debug, Default, PartialEq)]
+pub struct Difference {
+    /// Only on the first board, and only on the second one.
+    pub gone: Vec<usize>,
+    pub new: Vec<usize>,
+    /// On both, with other items.
+    pub items: Vec<usize>,
+}
+
 impl Comp {
     /// Tells comps apart in the settings.
     pub fn key(&self) -> String {
         format!("{}/{}", self.source, self.name)
+    }
+
+    /// Every champion of the final board once.
+    pub fn champions(&self) -> Vec<usize> {
+        let mut all: Vec<usize> = self.board.iter().map(|spot| spot.champion).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    fn has(&self, champion: usize) -> bool {
+        self.board.iter().any(|spot| spot.champion == champion)
+    }
+
+    /// The same idea: played the same way with one other champion at most.
+    /// Comps around one augment have no tier and stay on their own.
+    fn is_variant_of(&self, other: &Self) -> bool {
+        let rated = |comp: &Self| !matches!(&*comp.tier, "" | "X");
+        let missing = |from: &Self, to: &Self| {
+            let all = from.champions().into_iter();
+            all.filter(|at| !to.has(*at)).count()
+        };
+        rated(self)
+            && rated(other)
+            && self.tempo == other.tempo
+            && missing(self, other) <= 1
+            && missing(other, self) <= 1
+    }
+
+    pub fn difference(&self, other: &Self) -> Difference {
+        let items = |comp: &Self, champion: usize| {
+            let spots = comp.board.iter().filter(|spot| spot.champion == champion);
+            let mut items: Vec<String> = spots.flat_map(|spot| spot.items.clone()).collect();
+            items.sort_unstable();
+            items
+        };
+        let mut found = Difference::default();
+        for at in self.champions() {
+            if !other.has(at) {
+                found.gone.push(at);
+            } else if items(self, at) != items(other, at) {
+                found.items.push(at);
+            }
+        }
+        let new = other.champions().into_iter();
+        found.new = new.filter(|at| !self.has(*at)).collect();
+        found
     }
 
     fn parse(data: &Value, source: &'static str, names: &Names) -> Option<Self> {
@@ -107,6 +166,7 @@ impl Comp {
         };
         (!board.is_empty()).then_some(Self {
             carry: data["carry"].as_str().and_then(|id| names.by_id(id)),
+            core: data["core"].as_str().map(str::to_owned),
             early: kits("early"),
             other: kits("other"),
             carousel: texts(&data["carousel"]),
@@ -134,6 +194,7 @@ impl Comp {
         let kits = |kits: &[Kit]| -> Value { kits.iter().map(|kit| kit.save(names)).collect() };
         json!({
             "carry": self.carry.map(|at| &names.champions[at].id),
+            "core": self.core,
             "early": kits(&self.early),
             "other": kits(&self.other),
             "carousel": self.carousel,
@@ -159,6 +220,10 @@ pub struct Guide {
     /// Version of the game's pictures.
     pub version: String,
     pub comps: Vec<Comp>,
+    /// For each comp the best one that it is a variant of, or itself.
+    leads: Vec<usize>,
+    /// How good each emblem is in general, by id.
+    emblem_tiers: BTreeMap<String, String>,
     /// Copies of each champion that all players share, by cost.
     copies: Vec<u32>,
     /// How often a card has each price, by the player's level.
@@ -188,10 +253,13 @@ impl Guide {
         };
         let sheets = local(&data["sheets"]).as_array().into_iter().flatten();
         let hints = data["plans"].as_object().into_iter().flatten();
+        let comps = parse_comps(&data["comps"], OWN, names);
         Self {
             set: data["set"].as_u64().unwrap_or_default(),
             version: data["version"].as_str().unwrap_or_default().to_owned(),
-            comps: parse_comps(&data["comps"], OWN, names),
+            leads: find_leads(&comps),
+            comps,
+            emblem_tiers: BTreeMap::new(),
             copies: copies
                 .filter_map(|count| Some(count.as_u64()? as u32))
                 .collect(),
@@ -242,6 +310,28 @@ impl Guide {
     pub fn set_academy(&mut self, comps: Vec<Comp>) {
         self.comps.retain(|comp| comp.source != ACADEMY);
         self.comps.extend(comps);
+        self.leads = find_leads(&self.comps);
+    }
+
+    pub fn set_emblem_tiers(&mut self, tiers: BTreeMap<String, String>) {
+        self.emblem_tiers = tiers;
+    }
+
+    pub fn emblem_tier(&self, id: &str) -> Option<&str> {
+        self.emblem_tiers.get(id).map(String::as_str)
+    }
+
+    /// The best of the variants that a comp belongs to.
+    pub fn lead(&self, at: usize) -> usize {
+        self.leads.get(at).copied().unwrap_or(at)
+    }
+
+    /// All variants of a comp with itself, the best one first.
+    pub fn variants(&self, at: usize) -> Vec<usize> {
+        let lead = self.lead(at);
+        let others = 0..self.comps.len();
+        let others = others.filter(|other| *other != lead && self.lead(*other) == lead);
+        std::iter::once(lead).chain(others).collect()
     }
 
     /// The level that the plan has in this round.
@@ -268,6 +358,28 @@ impl Guide {
         let missing = steps.iter().sum::<u32>().saturating_sub(xp.unwrap_or(0));
         Some((to, missing.div_ceil(XP_STEP) * XP_STEP))
     }
+}
+
+fn find_leads(comps: &[Comp]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..comps.len()).collect();
+    // Stable, so of equal ones the first in the list leads.
+    order.sort_by_key(|at| place(&comps[*at]));
+    let mut leads: Vec<usize> = (0..comps.len()).collect();
+    let mut found: Vec<usize> = Vec::new();
+    for at in order {
+        let mut known = found.iter();
+        match known.find(|lead| comps[at].is_variant_of(&comps[**lead])) {
+            Some(lead) => leads[at] = *lead,
+            None => found.push(at),
+        }
+    }
+    leads
+}
+
+/// S first, situational comps (X) last.
+fn place(comp: &Comp) -> usize {
+    let tier = comp.tier.chars().next();
+    tier.and_then(|tier| "SABCD".find(tier)).unwrap_or(9)
 }
 
 pub fn parse_comps(list: &Value, source: &'static str, names: &Names) -> Vec<Comp> {
@@ -333,6 +445,7 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
             let carry = guide["mainChampion"]["apiName"].as_str();
             (!board.is_empty()).then_some(Comp {
                 carry: carry.and_then(|id| names.by_id(id)),
+                core: guide["mainItem"]["apiName"].as_str().map(str::to_owned),
                 early: kits("earlyComp"),
                 other: kits("altBuilds"),
                 carousel: ids("carousel"),
@@ -347,9 +460,7 @@ pub fn academy(data: &Value, set: u64, names: &Names) -> Vec<Comp> {
             })
         })
         .collect();
-    // S first, situational comps (X) last.
-    let place = |comp: &Comp| "SABCD".find(comp.tier.chars().next()?);
-    comps.sort_by_key(|comp| place(comp).unwrap_or(9));
+    comps.sort_by_key(place);
     comps
 }
 
@@ -399,9 +510,34 @@ mod tests {
     }
 
     #[test]
+    fn variants_of_a_comp_are_found() {
+        let names = Names::embedded();
+        let mut guide = Guide::embedded(&names);
+        assert!((0..5).all(|at| guide.variants(at) == [at]));
+        // The same comp with one other champion and other items.
+        let mut other = guide.comps[1].clone();
+        let new = (0..names.champions.len()).find(|at| !other.has(*at)).unwrap();
+        let old = other.board[0].champion;
+        other.board[0].champion = new;
+        let armed = 1 + other.board[1..].iter().position(|s| !s.items.is_empty()).unwrap();
+        let champion = other.board[armed].champion;
+        other.board[armed].items.pop();
+        (other.source, other.name, other.tier) = (ACADEMY, "Other".into(), "S".into());
+        let found = guide.comps[1].difference(&other);
+        assert_eq!(found, Difference { gone: vec![old], new: vec![new], items: vec![champion] });
+        let mut alone = other.clone();
+        alone.tier = "X".into();
+        guide.set_academy(vec![other, alone]);
+        // Both are rated S, so the one that comes first leads.
+        assert_eq!((guide.lead(5), guide.variants(5)), (1, vec![1, 5]));
+        assert_eq!((guide.lead(6), guide.variants(0)), (6, vec![0]));
+    }
+
+    #[test]
     fn comps_survive_being_saved() {
         let names = Names::embedded();
-        let guide = Guide::embedded(&names);
+        let mut guide = Guide::embedded(&names);
+        guide.comps[0].core = Some("DA_KDA19_Emblem".into());
         let saved = save_comps(&guide.comps, &names);
         assert_eq!(parse_comps(&saved, OWN, &names), guide.comps);
     }

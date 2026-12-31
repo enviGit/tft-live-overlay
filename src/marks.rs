@@ -4,8 +4,6 @@
 //! lets every click through. The hexes come from `tft-lite-overlay`, measured
 //! on recorded games.
 
-use std::time::{Duration, Instant};
-
 use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, POINT, RECT},
@@ -116,9 +114,8 @@ pub struct Marks {
     grades: Vec<Tag>,
     shift: f32,
     area: RECT,
-    /// For the report.
+    /// For tests.
     pub painted: u32,
-    pub spent: Duration,
 }
 
 /// One window and what it does right now.
@@ -157,31 +154,28 @@ impl Marks {
         if units.is_empty() {
             self.board.hide();
         } else if !self.board.visible || units != self.units {
-            let start = Instant::now();
             let canvas = self.paint_board(&units);
             self.board.put(above, &canvas, area, w!("TFT Live board"));
             self.units = units;
-            self.count(start);
+            self.painted += 1;
         }
         if tags.is_empty() {
             self.shop.hide();
         } else if !self.shop.visible || tags != self.tags || shift != self.shift {
-            let start = Instant::now();
             let canvas = shop_tags(&Screen::new(size(area)), &tags, shift);
             self.shop.put(above, &canvas, area, w!("TFT Live shop"));
             (self.tags, self.shift) = (tags, shift);
-            self.count(start);
+            self.painted += 1;
         }
         if grades.is_empty() {
             self.offer.hide();
         } else if !self.offer.visible || grades != self.grades {
-            let start = Instant::now();
             let screen = Screen::new(size(area));
             let canvas = tag_row(&screen, &grades, &OFFER, [GRADES_AT, GRADE_HEIGHT], grade);
             self.offer
                 .put(above, &canvas, area, w!("TFT Live augments"));
             self.grades = grades;
-            self.count(start);
+            self.painted += 1;
         }
         // New windows start inside of screenshots.
         for layer in [&mut self.board, &mut self.shop, &mut self.offer] {
@@ -193,11 +187,6 @@ impl Marks {
         self.board.hide();
         self.shop.hide();
         self.offer.hide();
-    }
-
-    fn count(&mut self, start: Instant) {
-        self.painted += 1;
-        self.spent += start.elapsed();
     }
 
     /// Paints the champions that changed and puts all of them together.

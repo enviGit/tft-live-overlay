@@ -28,6 +28,8 @@ struct Augment {
     name: String,
     aliases: Vec<String>,
     spellings: Vec<String>,
+    /// "Silver", "Gold" or "Prismatic".
+    rarity: Option<String>,
 }
 
 pub struct Augments {
@@ -55,6 +57,7 @@ impl Augments {
                 id: entry["id"].as_str()?.to_owned(),
                 name: polish.filter(|_| is_polish()).unwrap_or(name).to_owned(),
                 aliases: texts(&entry["aliases"]),
+                rarity: entry["rarity"].as_str().map(str::to_owned),
                 spellings: [Some(name), polish]
                     .into_iter()
                     .flatten()
@@ -80,6 +83,10 @@ impl Augments {
     /// Names in the guides of comps, for reading.
     pub fn name_of(&self, id: &str) -> Option<&str> {
         self.by_id(id).map(|at| self.name(at))
+    }
+
+    pub fn rarity(&self, id: &str) -> Option<&str> {
+        self.list[self.by_id(id)?].rarity.as_deref()
     }
 
     pub fn set_scores(&mut self, scores: &BTreeMap<String, f32>) {

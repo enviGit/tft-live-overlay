@@ -5,35 +5,30 @@ use std::{
     fs::OpenOptions,
     io::Write,
     path::PathBuf,
-    sync::LazyLock,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
-use windows::Win32::{
-    Foundation::{HWND, RECT},
-    System::{
-        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-        Threading::{GetCurrentProcess, GetCurrentThread},
-        WindowsProgramming::{QueryProcessCycleTime, QueryThreadCycleTime},
-    },
-};
+use windows::Win32::Foundation::{HWND, RECT};
 
 use crate::{
     advice::{Buy, Facts, Hand, Unlock, Why},
     augments::{Augments, Cards},
     bench::Bench,
     client::{self, Log, Own, Phase, Player, Stats},
-    coach::{self, Fate, Fit, Held, Items, Money},
+    coach::{self, Fate, Fit, Money},
+    encounters::Encounters,
     guide::{Comp, Guide},
+    items::{self, Held, Items, Source},
     lang::{tr, use_polish},
     marks::{Drawing, Marks, Placed, State, Tag},
-    names::Names,
+    names::{Effect, Names},
     paint::add_icons,
     planner,
     rivals::{self, Partner, Rival, Taken},
-    screen::{self, Card, Extras, Eyes, Round, Seen, Shop},
-    settings::{Settings, beside},
+    screen::{self, CHEAPER, Card, Extras, Eyes, Round, Seen, Shop},
+    settings::Settings,
+    update::{self, Update},
     web::{ICON, News, Web},
 };
 
@@ -41,9 +36,8 @@ use crate::{
 pub const PLAYING_MS: u32 = 400;
 pub const WAITING_MS: u32 = 2000;
 const NEW_FILE_EVERY: Duration = Duration::from_secs(5);
-const REPORT_EVERY: Duration = Duration::from_secs(60);
-/// Lines of the report; a long evening must not grow it forever.
-const MAX_EVENTS: usize = 4000;
+/// The program may stay open for days.
+const UPDATE_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// Everything on show. Empty fields are simply not known.
 #[derive(Clone, Default, PartialEq)]
@@ -62,6 +56,8 @@ pub struct Live {
     /// part of the width.
     pub shift: f32,
     pub round: Option<Round>,
+    /// What is special in this match, as a place in `Encounters`.
+    pub encounter: Option<usize>,
     pub level: Option<u8>,
     pub xp: Option<u32>,
     pub gold: Option<u32>,
@@ -71,8 +67,6 @@ pub struct Live {
     /// Items on the bench, once they were read.
     pub items: Option<Held>,
     pub own: Option<Own>,
-    /// When the client wrote `own`.
-    pub written: Option<SystemTime>,
 }
 
 /// What follows from the data. Empty parts are switched off or have nothing
@@ -90,6 +84,8 @@ pub struct View {
     /// Slot of the best augment on offer.
     pub best: Option<usize>,
     pub items: Items,
+    /// Who takes healing, armor and magic resist from the enemy.
+    pub against: Vec<(Effect, Source)>,
     pub money: Option<Money>,
     /// Comps that fit, the best first.
     pub fits: Vec<Fit>,
@@ -162,61 +158,14 @@ const FAST_HANDS: usize = 3;
 /// How long to say that something was copied.
 const COPIED_SHOWS: Duration = Duration::from_secs(12);
 
-/// Processor time and wall time spent since the start. The time is counted in
-/// cycles: the usual clock of Windows misses work that is shorter than 16 ms,
-/// and everything here is.
-#[derive(Clone, Copy)]
-struct Usage {
-    cycles: u64,
-    at: Instant,
-}
-
-/// Cycles in a second, measured once for a few milliseconds.
-static CYCLES: LazyLock<f64> = LazyLock::new(|| {
-    let cycles = || {
-        let mut cycles = 0;
-        // SAFETY: the pseudo handle of this thread needs no closing.
-        let _ = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) };
-        cycles
-    };
-    let rate = |_| {
-        let (start, before) = (Instant::now(), cycles());
-        while start.elapsed() < Duration::from_millis(2) {
-            std::hint::spin_loop();
-        }
-        (cycles() - before) as f64 / start.elapsed().as_secs_f64()
-    };
-    // Anything else that ran in between makes it lower.
-    (0..4).map(rate).fold(1.0, f64::max)
-});
-
-impl Usage {
-    fn now() -> Self {
-        let mut cycles = 0;
-        // SAFETY: the pseudo handle of this process needs no closing.
-        let _ = unsafe { QueryProcessCycleTime(GetCurrentProcess(), &mut cycles) };
-        Self {
-            cycles,
-            at: Instant::now(),
-        }
-    }
-
-    /// Percent of one core since `earlier`.
-    fn percent_since(&self, earlier: &Self) -> f64 {
-        let wall = self.at.duration_since(earlier.at).as_secs_f64();
-        let busy = self.cycles.saturating_sub(earlier.cycles) as f64 / *CYCLES;
-        100.0 * busy / wall.max(0.001)
-    }
-}
-
-/// Memory in use, in MB.
-fn memory() -> u64 {
-    let mut counters = PROCESS_MEMORY_COUNTERS::default();
-    let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-    // SAFETY: `counters` has exactly `size` bytes.
-    let _ = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
-    counters.WorkingSetSize as u64 >> 20
-}
+/// The encounter stands on the screen in this round. Without a round it is not
+/// searched for any longer than `OPENING`.
+const FIRST: Round = Round { stage: 1, round: 1 };
+const OPENING: Duration = Duration::from_secs(90);
+/// This one also shows in the XP that a level needs.
+const CHEAPER_LEVELS: &str = "DA_19_CheaperLevels";
+/// So many lower prices have to be read before they count.
+const CHEAP_READS: u32 = 2;
 
 pub struct Engine {
     pub live: Live,
@@ -226,6 +175,11 @@ pub struct Engine {
     pub settings: Settings,
     pub marks: Marks,
     pub augments: Augments,
+    pub encounters: Encounters,
+    /// XP for each level in this match.
+    pub needed: Vec<u32>,
+    /// How often a level was cheaper than usual.
+    cheap: u32,
     /// The player put everything away with a key.
     pub hidden: bool,
     /// The panel stays open although it covers an augment.
@@ -235,7 +189,7 @@ pub struct Engine {
     pub history: Vec<Past>,
     copied: Option<Instant>,
     till: Till,
-    placed: coach::Placed,
+    placed: items::Placed,
     board_since: Option<Instant>,
     looks: u32,
     /// Place of the chosen comp in the guide.
@@ -246,18 +200,16 @@ pub struct Engine {
     web: Web,
     /// Why the screen cannot be read.
     pub problem: Option<String>,
-    pub cost: String,
     log: Option<Log>,
     stats: Option<Stats>,
     eyes: Option<Eyes>,
     match_number: u32,
     checked_file: Instant,
-    started: Usage,
-    /// Start of the current match.
-    match_start: Option<Usage>,
-    measured: Usage,
-    events: Vec<String>,
-    reported: Instant,
+    /// When the current match was seen first.
+    match_start: Instant,
+    /// A newer version of the program.
+    pub update: Option<Update>,
+    checked_version: Instant,
     trace: Option<PathBuf>,
 }
 
@@ -268,23 +220,27 @@ impl Engine {
             Ok(eyes) => (Some(eyes), None),
             Err(problem) => (None, Some(problem)),
         };
-        let now = Usage::now();
+        let now = Instant::now();
         let settings = Settings::load();
         use_polish(settings.polish);
         let (names, web) = (Names::embedded(), Web::new());
         let mut guide = Guide::embedded(&names);
         guide.set_academy(web.comps(guide.set));
+        guide.set_emblem_tiers(web.emblems(guide.set));
         let mut augments = Augments::embedded();
         augments.set_scores(&web.augments(guide.set));
         let fate = Fate::embedded(&names);
         let mut engine = Self {
             live: Live::default(),
             view: View::default(),
+            needed: names.xp.clone(),
             names,
             guide,
             settings,
             marks: Marks::default(),
             augments,
+            encounters: Encounters::embedded(),
+            cheap: 0,
             hidden: false,
             unfolded: false,
             bench: Bench::default(),
@@ -292,7 +248,7 @@ impl Engine {
             history: Vec::new(),
             copied: None,
             till: Till::default(),
-            placed: coach::Placed::default(),
+            placed: items::Placed::default(),
             board_since: None,
             looks: 0,
             chosen: None,
@@ -301,33 +257,46 @@ impl Engine {
             partner: Partner::default(),
             web,
             problem,
-            cost: String::new(),
             log: folder.as_deref().map(Log::new),
             stats: folder.as_deref().map(Stats::new),
             eyes,
             match_number: 0,
-            checked_file: now.at,
-            started: now,
-            match_start: None,
-            measured: now,
-            events: Vec::new(),
-            reported: now.at,
+            checked_file: now,
+            match_start: now,
+            update: None,
+            checked_version: now,
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
         };
         engine.find_comp();
-        // Everything that can lie on the bench and be built into something.
-        let recipes = &engine.names.recipes;
-        let mut items: Vec<&String> = recipes.values().flatten().chain(recipes.keys()).collect();
-        items.sort();
-        items.dedup();
-        let items = items.into_iter().map(|id| ("tft-item", id.clone()));
+        // Everything that can lie on the bench and is of use for somebody.
+        let items = engine.names.wearable();
+        let items = items.map(|id| ("tft-item", id.clone()));
         let version = &engine.guide.version;
         engine.web.icons(version, items.collect());
         // Any champion can be in the shop or in a comp.
         let champions = engine.names.champions.iter();
         let champions = champions.map(|one| ("tft-champion", one.id.clone()));
         engine.web.icons(version, champions.collect());
+        engine.web.update(engine.settings.updates);
         engine
+    }
+
+    /// Installs a newer version, starts it, or shows where to get it. Returns
+    /// whether this one has to close.
+    pub fn take_update(&mut self) -> bool {
+        match self.update.clone() {
+            Some(Update::Found(release)) => {
+                self.web.install(release.clone());
+                self.update = Some(Update::Loading(release));
+            }
+            Some(Update::Ready(_)) => {
+                update::plan_restart();
+                return true;
+            }
+            Some(Update::Failed(release)) => update::open_page(&release),
+            Some(Update::Loading(_)) | None => {}
+        }
+        false
     }
 
     pub fn comp(&self) -> Option<&Comp> {
@@ -368,7 +337,7 @@ impl Engine {
         let spots = comp.board.iter().flat_map(|spot| &spot.items);
         let kits = comp.early.iter().chain(&comp.other);
         let items = spots.chain(kits.flat_map(|kit| &kit.items));
-        let items = items.chain(&comp.carousel);
+        let items = items.chain(&comp.carousel).chain(&comp.core);
         let mut wanted: Vec<_> = items.map(|item| ("tft-item", item.clone())).collect();
         wanted.sort();
         wanted.dedup();
@@ -398,6 +367,9 @@ impl Engine {
         self.names = Names::embedded();
         self.guide = Guide::embedded(&self.names);
         self.guide.set_academy(self.web.comps(self.guide.set));
+        let tiers = self.web.emblems(self.guide.set);
+        self.guide.set_emblem_tiers(tiers);
+        self.encounters = Encounters::embedded();
         self.augments = Augments::embedded();
         let scores = self.web.augments(self.guide.set);
         self.augments.set_scores(&scores);
@@ -413,10 +385,11 @@ impl Engine {
             any = true;
             match news {
                 News::Augments(scores) => self.augments.set_scores(&scores),
+                News::Emblems(tiers) => self.guide.set_emblem_tiers(tiers),
+                News::Update(update) => self.update = Some(update),
                 News::Icons(icons) => {
                     for (id, pixels) in &icons {
-                        let part = id.starts_with("DA_Component_");
-                        if part || self.names.recipes.contains_key(id) {
+                        if self.names.kind(id).is_some() {
                             self.bench.learn(id, ICON, pixels);
                         }
                     }
@@ -437,8 +410,44 @@ impl Engine {
         any
     }
 
+    /// What is known, for the advice on items, gold and comps.
+    pub fn facts(&self) -> coach::Facts<'_> {
+        let live = &self.live;
+        let all = self.encounters.list();
+        coach::Facts {
+            names: &self.names,
+            guide: &self.guide,
+            augments: &self.augments,
+            hand: &self.hand,
+            units: live.own.as_ref().map_or(&[][..], |own| &own.units[..]),
+            others: &self.others,
+            shop: &live.shop,
+            items: live.items.as_ref(),
+            placed: &self.placed,
+            level: live.level,
+            xp: live.xp,
+            gold: live.gold,
+            needed: &self.needed,
+            encounter: live.encounter.and_then(|at| all.get(at)),
+        }
+    }
+
+    /// Takes over what is special in this match. The player may know better.
+    pub fn set_encounter(&mut self, encounter: Option<usize>) {
+        self.live.encounter = encounter;
+        self.think();
+    }
+
     /// Works out what follows from the data that is known now.
     fn think(&mut self) {
+        let cheap = self.encounters.by_id(CHEAPER_LEVELS);
+        let less = if cheap.is_some() && self.live.encounter == cheap {
+            CHEAPER
+        } else {
+            0
+        };
+        let needed = self.names.xp.iter();
+        self.needed = needed.map(|xp| if *xp > less { xp - less } else { *xp }).collect();
         let mut view = View::default();
         let live = &self.live;
         let units = live.own.as_ref().map_or(&[][..], |own| &own.units[..]);
@@ -459,23 +468,12 @@ impl Engine {
             view.unlocks = facts.unlocks(&asked);
             view.buy = facts.buy(&view.unlocks);
             if let (Some(comp), Some(round), Some(level)) = (comp, live.round, live.level) {
-                let needed = &self.names.xp;
+                let needed = &self.needed;
                 view.level = self.guide.level_up(comp, round, level, live.xp, needed);
             }
-            let facts = coach::Facts {
-                names: &self.names,
-                guide: &self.guide,
-                hand: &self.hand,
-                units,
-                others: &self.others,
-                shop: &live.shop,
-                items: live.items.as_ref(),
-                placed: &self.placed,
-                level: live.level,
-                xp: live.xp,
-                gold: live.gold,
-            };
+            let facts = self.facts();
             view.items = facts.items(comp);
+            view.against = facts.against(comp);
             // Saving for a level and rolling exclude each other.
             view.money = comp
                 .filter(|_| view.level.is_none())
@@ -487,7 +485,7 @@ impl Engine {
             let hand = self.fate.hand(&live.shop, &self.hand, &self.names);
             view.hand = hand.cloned();
         }
-        if let Some(cards) = &live.offer {
+        if let Some(cards) = live.offer.as_ref().filter(|_| self.settings.advice) {
             view.best = self.augments.best(cards, comp);
         }
         if live.playing && self.settings.rivals && !units.is_empty() {
@@ -559,7 +557,7 @@ impl Engine {
                     State::Fielded
                 } else if self.has(spot.champion) {
                     State::Held
-                } else if self.in_shop(spot.champion) {
+                } else if self.settings.advice && self.in_shop(spot.champion) {
                     State::InShop
                 } else {
                     State::Missing
@@ -632,10 +630,13 @@ impl Engine {
         let changed = self.take_news() || self.live != before || ended || sold;
         if changed {
             self.think();
-            self.note(&before);
         }
-        let measured = self.measure(now);
-        changed || measured
+        let idle = !self.live.playing && self.update.is_none();
+        if idle && now.duration_since(self.checked_version) >= UPDATE_EVERY {
+            self.checked_version = now;
+            self.web.update(self.settings.updates);
+        }
+        changed
     }
 
     fn look(&mut self, game: HWND, own_window: Option<&RECT>, now: Instant) {
@@ -650,7 +651,8 @@ impl Engine {
         let current = &log.current;
         if current.number != self.match_number {
             self.match_number = current.number;
-            self.match_start = Some(Usage::now());
+            self.match_start = now;
+            self.cheap = 0;
             self.live = Live {
                 open: true,
                 in_front: self.live.in_front,
@@ -658,7 +660,7 @@ impl Engine {
             };
             self.hand = Hand::default();
             self.till = Till::default();
-            self.placed = coach::Placed::default();
+            self.placed = items::Placed::default();
             self.board_since = None;
             self.others.clear();
             self.history.clear();
@@ -683,9 +685,8 @@ impl Engine {
                 self.partner.take_out(table.own.hp, &mut table.others);
             }
             // Everything that was put on since the last fight is in there.
-            self.placed = coach::Placed::default();
+            self.placed = items::Placed::default();
             self.board_since = Some(now);
-            self.live.written = Some(table.written);
             self.live.own = Some(table.own);
             self.others = table.others;
         }
@@ -698,7 +699,13 @@ impl Engine {
         if fighting && !self.looks.is_multiple_of(2) {
             return;
         }
+        let opening = match self.live.round {
+            Some(round) => round == FIRST,
+            None => now.duration_since(self.match_start) < OPENING,
+        };
+        let search = opening && self.live.encounter.is_none();
         let extras = Extras {
+            encounters: search.then_some(&self.encounters),
             offer: (self.settings.augments && !fighting).then_some(&self.augments),
             bench: self.settings.advice.then_some(&mut self.bench),
             tockers: self.live.queue == Some(TOCKERS),
@@ -729,6 +736,13 @@ impl Engine {
                     });
                 }
                 self.live.round = Some(round);
+            }
+            Seen::Encounter(at) => self.live.encounter = Some(at),
+            Seen::Cheaper => {
+                self.cheap += 1;
+                if self.live.encounter.is_none() && self.cheap >= CHEAP_READS {
+                    self.live.encounter = self.encounters.by_id(CHEAPER_LEVELS);
+                }
             }
             Seen::Clear(clear) => self.live.clear = Some(clear),
             Seen::Shift(shift) => self.live.shift = shift,
@@ -778,153 +792,7 @@ impl Engine {
         let units = self.live.own.as_ref().map_or(&[][..], |own| &own.units[..]);
         let comp = self.chosen.and_then(|at| self.guide.comps.get(at));
         let gone = self.hand.see_sale(gold, price, units, comp, &self.names);
-        let names = gone.iter().map(|at| &*self.names.champions[*at].name);
-        let names: Vec<&str> = names.collect();
-        if !names.is_empty() {
-            let how = if price.is_some() { "seen" } else { "guessed" };
-            self.write_down(&[format!("sold ({how}): {}", names.join(", "))]);
-        }
         !gone.is_empty()
-    }
-
-    /// Updates the cost on show every few seconds and saves the report.
-    fn measure(&mut self, now: Instant) -> bool {
-        if self.live.playing && now.duration_since(self.reported) >= REPORT_EVERY {
-            self.reported = now;
-            self.save_report();
-        }
-        if now.duration_since(self.measured.at) < Duration::from_secs(5) {
-            return false;
-        }
-        let usage = Usage::now();
-        let percent = usage.percent_since(&self.measured);
-        self.measured = usage;
-        let memory = memory();
-        let polish = format!("CPU {percent:.1}% rdzenia, RAM {memory} MB");
-        let english = format!("CPU {percent:.1}% of a core, RAM {memory} MB");
-        let cost = tr(english, polish.replace('.', ","));
-        let changed = cost != self.cost;
-        self.cost = cost;
-        changed
-    }
-
-    fn write_down(&mut self, notes: &[String]) {
-        let seconds = self.started.at.elapsed().as_secs_f64();
-        if self.events.len() < MAX_EVENTS {
-            let stamped = notes.iter().map(|note| format!("{seconds:9.1} s  {note}"));
-            self.events.extend(stamped);
-        }
-    }
-
-    /// Writes down what changed, for the report. Always in English.
-    fn note(&mut self, before: &Live) {
-        let live = &self.live;
-        let mut notes = Vec::new();
-        if live.playing != before.playing {
-            notes.push(if live.playing {
-                "match runs".into()
-            } else {
-                "no match".into()
-            });
-        }
-        if live.queue != before.queue
-            && let Some(queue) = live.queue
-        {
-            notes.push(format!("mode {}", mode(queue)));
-        }
-        if live.phase != before.phase
-            && let Some(phase) = live.phase
-        {
-            notes.push(format!("phase {phase:?}"));
-        }
-        if live.own != before.own
-            && let Some(own) = &live.own
-        {
-            let late = live.written.and_then(|time| time.elapsed().ok());
-            notes.push(format!(
-                "HP {}, {} units on the board, read {:.1} s after the file changed",
-                own.hp,
-                own.units.len(),
-                late.unwrap_or_default().as_secs_f64()
-            ));
-            // Next to the HP above, this tells later how good the guess is.
-            if let Some((mean, worst, best)) = self.view.chance {
-                notes.push(format!(
-                    "chance {mean}% ({worst}-{best}%), {} rivals",
-                    self.view.rivals.len()
-                ));
-            }
-        }
-        if live.clear != before.clear
-            && let Some(clear) = live.clear
-        {
-            notes.push(
-                if clear {
-                    "board clear"
-                } else {
-                    "board covered"
-                }
-                .into(),
-            );
-        }
-        if live.shift != before.shift {
-            notes.push(format!("interface moved by {:+.4}", live.shift));
-        }
-        if live.round != before.round
-            && let Some(round) = live.round
-        {
-            notes.push(format!("round {round}"));
-        }
-        let known = |value: Option<u32>| value.map_or("?".into(), |value| value.to_string());
-        if live.playing && (live.level, live.xp) != (before.level, before.xp) {
-            let (level, xp) = (known(live.level.map(u32::from)), known(live.xp));
-            notes.push(format!("level {level}, XP {xp}"));
-        }
-        if live.playing && live.gold != before.gold {
-            notes.push(format!("gold {}", known(live.gold)));
-        }
-        if live.shop != before.shop {
-            notes.push(format!("shop: {}", self.shop_names().join(", ")));
-            let buy = self.buys(", ");
-            if !buy.is_empty() {
-                notes.push(format!("tip: buy {buy}"));
-            }
-        }
-        if live.offer != before.offer {
-            let cards = live.offer.iter().flatten().map(|card| match card {
-                Some(at) => {
-                    let grade = self.augments.grade(*at).unwrap_or("no grade");
-                    format!("{} ({grade})", self.augments.name(*at))
-                }
-                None => "?".into(),
-            });
-            let cards: Vec<String> = cards.collect();
-            notes.push(format!("augments: {}", cards.join(", ")));
-        }
-        if live.items != before.items
-            && let Some(items) = &live.items
-        {
-            let items = items
-                .iter()
-                .map(|(id, count)| format!("{count}x {}", self.names.item(id)));
-            let items: Vec<String> = items.collect();
-            notes.push(format!("items on the bench: {}", items.join(", ")));
-            notes.push(format!("tip: {}", self.item_tips().join("; ")));
-        }
-        self.write_down(&notes);
-    }
-
-    /// Items to build and components to look for, in words.
-    fn item_tips(&self) -> Vec<String> {
-        let items = &self.view.items;
-        let builds = items.builds.iter().map(|one| {
-            let name = &self.names.champions[one.champion].name;
-            let instead = if one.instead { ", instead" } else { "" };
-            format!("{} ({name}{instead})", self.names.item(&one.item))
-        });
-        let next = items.next.iter().map(|id| self.names.item(id));
-        let next = next.map(|item| format!("look for {item}"));
-        builds.chain(next).collect()
     }
 
     pub fn is_traced(&self) -> bool {
@@ -949,7 +817,7 @@ impl Engine {
                 "shop": self.shop_names(),
                 "hp": live.own.as_ref().map(|own| own.hp),
                 "units": live.own.as_ref().map(|own| own.units.len()),
-                "reads": self.eyes.as_ref().map(|eyes| eyes.spent.texts),
+                "reads": self.eyes.as_ref().map(|eyes| eyes.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),
                 "buy": self.buys(";"),
@@ -966,6 +834,18 @@ impl Engine {
                     let name = &self.names.champions[one.champion].name;
                     format!("{} ({name})", self.names.item(&one.item))
                 }).collect::<Vec<_>>(),
+                "choices": self.view.items.builds.iter().map(|one| {
+                    json!([format!("{:?}", one.why), one.others])
+                }).collect::<Vec<_>>(),
+                "gives": self.view.items.gives.iter().map(|one| {
+                    let name = one.champion.map(|at| &self.names.champions[at].name);
+                    json!([one.item, name, format!("{:?}", one.cause)])
+                }).collect::<Vec<_>>(),
+                "against": self.view.against.iter().map(|(_, source)| format!("{source:?}"))
+                    .collect::<Vec<_>>(),
+                "encounter": live.encounter.map(|at| &self.encounters.list()[at].name),
+                "needed": self.needed,
+                "why": self.view.fits.iter().map(|fit| fit.why.len()).collect::<Vec<_>>(),
                 "covered": self.view.items.covered,
                 "next": self.view.items.next,
                 "money": self.view.money.as_ref().map(|money| match money {
@@ -979,6 +859,7 @@ impl Engine {
                     .collect::<Vec<_>>(),
                 "past": self.history.len(),
                 "copied": self.was_copied(),
+                "update": self.update.as_ref().map(|update| format!("{update:?}")),
                 "hidden": self.hidden,
                 "out": self.marks.out,
                 // No names here, only numbers.
@@ -1016,45 +897,6 @@ impl Engine {
         buys.collect::<Vec<_>>().join(separator)
     }
 
-    /// A text file next to the program. Holds no names and no ids of players.
-    pub fn save_report(&self) {
-        let Some(path) = beside("tft-live-report.txt") else {
-            return;
-        };
-        let now = Usage::now();
-        let mut text = format!(
-            "TFT Live {}\nRan for {:.0} s\nCPU since the start: {:.2}% of one core\n",
-            env!("CARGO_PKG_VERSION"),
-            now.at.duration_since(self.started.at).as_secs_f64(),
-            now.percent_since(&self.started),
-        );
-        if let Some(start) = &self.match_start {
-            text += &format!(
-                "CPU since the match began: {:.2}% of one core\n",
-                now.percent_since(start)
-            );
-        }
-        let spent = self
-            .eyes
-            .as_ref()
-            .map(|eyes| eyes.spent)
-            .unwrap_or_default();
-        text += &format!(
-            "RAM: {} MB\nPictures of the screen: {}, {} ms, mostly waiting\nTexts read: {}, {} ms\nDigits: {} ms, bench: {} ms\nDrawn on the game: {} times, {} ms\nLast problem: {}\n\n",
-            memory(),
-            spent.pictures,
-            spent.taking.as_millis(),
-            spent.texts,
-            spent.reading.as_millis(),
-            spent.digits.as_millis(),
-            spent.bench.as_millis(),
-            self.marks.painted,
-            self.marks.spent.as_millis(),
-            self.problem.as_deref().unwrap_or("none"),
-        );
-        text += &self.events.join("\n");
-        let _ = std::fs::write(path, text.replace('\n', "\r\n"));
-    }
 }
 
 pub fn phase_name(phase: Phase) -> &'static str {

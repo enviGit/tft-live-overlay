@@ -71,10 +71,48 @@ impl Needs {
     }
 }
 
+/// What works on an enemy only once, however many sources there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Effect {
+    /// Less healing.
+    Wound,
+    /// Less armor.
+    Sunder,
+    /// Less magic resist.
+    Shred,
+}
+
+impl Effect {
+    pub const ALL: [Self; 3] = [Self::Wound, Self::Sunder, Self::Shred];
+
+    fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "wound" => Self::Wound,
+            "sunder" => Self::Sunder,
+            "shred" => Self::Shred,
+            _ => return None,
+        })
+    }
+}
+
+/// Items that a champion can wear or use up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Component,
+    Finished,
+    Artifact,
+    Radiant,
+    Emblem,
+    /// With the highest price of a champion that it copies.
+    Duplicator(u8),
+}
+
 struct Trait {
     name: String,
     /// Champions needed for each step. Empty when something else counts.
     steps: Vec<usize>,
+    /// The steps are not the same in every match.
+    varies: bool,
 }
 
 pub struct Names {
@@ -83,6 +121,10 @@ pub struct Names {
     items: BTreeMap<String, String>,
     /// The two components of each item that can be built.
     pub recipes: BTreeMap<String, [String; 2]>,
+    /// Of items and champions by id.
+    effects: BTreeMap<String, Effect>,
+    /// The trait that each emblem gives.
+    emblems: BTreeMap<String, String>,
     /// XP needed to leave level 1, 2 and so on.
     pub xp: Vec<u32>,
 }
@@ -133,11 +175,20 @@ impl Names {
                 steps: steps
                     .filter_map(|step| Some(step.as_u64()? as usize))
                     .collect(),
+                varies: data["varies"] == true,
             };
             (id.clone(), one)
         });
+        let effects = data["effects"].as_object().into_iter().flatten();
+        let emblems = data["emblems"].as_object().into_iter().flatten();
         Self {
             champions,
+            effects: effects
+                .filter_map(|(id, kind)| Some((id.clone(), Effect::parse(kind.as_str()?)?)))
+                .collect(),
+            emblems: emblems
+                .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
+                .collect(),
             traits: traits.collect(),
             items: items
                 .filter_map(|(id, name)| Some((id.clone(), local(name).as_str()?.to_owned())))
@@ -169,6 +220,73 @@ impl Names {
     pub fn steps(&self, id: &str, champions: usize) -> usize {
         let steps = self.traits.get(id).into_iter().flat_map(|t| &t.steps);
         steps.filter(|step| **step <= champions).count()
+    }
+
+    /// The step of a trait that one more champion switches on.
+    pub fn next_step(&self, id: &str, champions: usize) -> Option<usize> {
+        let found = self.traits.get(id).filter(|found| !found.varies)?;
+        let next = champions + 1;
+        found.steps.contains(&next).then_some(next)
+    }
+
+    /// The trait that an emblem gives.
+    pub fn trait_of(&self, emblem: &str) -> Option<&str> {
+        self.emblems.get(emblem).map(String::as_str)
+    }
+
+    pub fn emblems(&self) -> impl Iterator<Item = &String> {
+        self.emblems.keys()
+    }
+
+    /// The plain version of a radiant item.
+    pub fn plain<'a>(&self, id: &'a str) -> &'a str {
+        let short = id.strip_suffix("Radiant").unwrap_or(id);
+        let short = short.strip_suffix('_').unwrap_or(short);
+        if self.recipes.contains_key(short) {
+            short
+        } else {
+            id
+        }
+    }
+
+    /// What an item or a champion does to the enemy.
+    pub fn effect(&self, id: &str) -> Option<Effect> {
+        self.effects.get(self.plain(id)).copied()
+    }
+
+    #[cfg(test)]
+    pub fn effect_by_champion(&self, effect: Effect) -> usize {
+        let mut all = self.champions.iter();
+        all.position(|one| self.effect(&one.id) == Some(effect)).unwrap()
+    }
+
+    /// None for everything that is no use for a champion, such as chests.
+    pub fn kind(&self, id: &str) -> Option<Kind> {
+        if id.starts_with("DA_Component_") {
+            Some(Kind::Component)
+        } else if id.contains("Chest") || id.contains("Quest") {
+            None
+        } else if id.contains("Artifact") {
+            Some(Kind::Artifact)
+        } else if self.emblems.contains_key(id) {
+            Some(Kind::Emblem)
+        } else if id.contains("ChampionDuplicator") {
+            // Tiny ones copy 1-costs, lesser ones up to 3-costs.
+            Some(Kind::Duplicator(match id {
+                _ if id.ends_with("_I") => 1,
+                _ if id.contains("Lesser") => 3,
+                _ => 7,
+            }))
+        } else if self.recipes.contains_key(id) {
+            Some(Kind::Finished)
+        } else {
+            (self.plain(id) != id).then_some(Kind::Radiant)
+        }
+    }
+
+    /// Everything that is worth recognising on the bench.
+    pub fn wearable(&self) -> impl Iterator<Item = &String> {
+        self.items.keys().filter(|id| self.kind(id).is_some())
     }
 
     pub fn item(&self, id: &str) -> String {
@@ -297,6 +415,27 @@ mod tests {
         assert_eq!(names.steps(&id, steps[0] - 1), 0);
         assert_eq!(names.steps(&id, steps[1]), 2);
         assert_eq!(names.steps("no such trait", 9), 0);
+    }
+
+    #[test]
+    fn items_have_kinds_and_effects() {
+        let names = Names::embedded();
+        let count = |kind: Kind| names.wearable().filter(|id| names.kind(id) == Some(kind)).count();
+        assert_eq!((count(Kind::Component), count(Kind::Emblem)), (10, 20));
+        assert!(count(Kind::Artifact) > 25 && count(Kind::Radiant) > 30);
+        assert_eq!(names.kind("DA_Consumable_LesserChampionDuplicator"), Some(Kind::Duplicator(3)));
+        assert_eq!((names.kind("DA_RadiantLuckyItemChest"), names.kind("DA_Reforger")), (None, None));
+        assert_eq!(names.plain("DA_SunfireCape_Radiant"), "DA_SunfireCape");
+        assert_eq!(names.effect("DA_SunfireCape_Radiant"), Some(Effect::Wound));
+        assert_eq!(names.effect("DA_LastWhisper"), Some(Effect::Sunder));
+        assert_eq!((names.effect("DA_Malzahar19"), names.effect("DA_Deathblade")), (Some(Effect::Shred), None));
+        let known = |id: &String| names.by_id(id).is_some() || names.items.contains_key(id);
+        assert!(names.effects.len() >= 10 && names.effects.keys().all(known));
+        assert!(names.emblems.values().all(|id| names.traits.contains_key(id)));
+        let emblem = names.trait_of("DA_IllBeats19_Emblem").unwrap();
+        assert_eq!((names.next_step(emblem, 1), names.next_step(emblem, 9)), (Some(2), None));
+        // The steps of this one differ from match to match.
+        assert_eq!(names.next_step("Collab", 2), None);
     }
 
     #[test]

@@ -64,6 +64,8 @@ pub enum Screen {
     /// Place in the sheets of the guide.
     Sheet(usize),
     History,
+    /// What is special in this match.
+    Encounters,
 }
 
 /// Lists of comps to choose from.
@@ -90,7 +92,11 @@ pub enum Action {
     Comp(Option<usize>),
     /// Asks for help with a locked champion, or not any more.
     Ask(usize),
+    /// Tells what is special in this match.
+    Encounter(Option<usize>),
     CopyComp,
+    /// Goes on with a newer version of the program.
+    Update,
     Quit,
 }
 

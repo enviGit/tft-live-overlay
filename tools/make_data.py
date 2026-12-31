@@ -154,6 +154,99 @@ KINDS = {
     "all_radiant": ("all items turn radiant", "wszystkie itemy zmieniają się w radianty"),
     "artifact_anvil": ("artifact anvil", "kowadło artefaktów"),
 }
+# What works on an enemy only once, however many sources there are: less healing,
+# less armor, less magic resist. Items and champions by name, from the texts of
+# the game. Flat reductions, such as Xayah's, add up and are left out.
+EFFECTS = {
+    "wound": ["Morellonomicon", "Red Buff", "Sunfire Cape", "Annie", "Twisted Fate"],
+    "sunder": ["Last Whisper", "Evenshroud"],
+    "shred": ["Ionic Spark", "Void Staff", "Malzahar"],
+}
+# Opening encounters by id: Polish name, what it does in Polish, and how to tell
+# it by the text on the screen: one word of each group, without accents. The
+# first one that fits counts, so the narrow ones come first.
+FIRST, LAST = ("first", "pierwsz"), ("last", "final", "ostatni")
+AUGMENT, REROLL = ("augment", "ulepszen"), ("reroll", "refresh", "odswiez", "wymian")
+GOLD, PRISMATIC = ("gold", "zlot"), ("prismatic", "pryzmat")
+COMPONENT, ANVIL = ("component", "skladnik"), ("anvil", "kowad")
+CHAMPION, STAGE = ("champion", "unit", "bohater", "jednostk"), ("stage", "round", "etap", "rund")
+ENCOUNTERS = {
+    "DA_19_CrescendoEncounter": (
+        "Crescendo ulepszeń", "Ulepszenia będą kolejno srebrne, złote i pryzmatyczne.",
+        [("silver", "srebrn"), GOLD, PRISMATIC]),
+    "DA_19_ScoutingParty": (
+        "Drużyna Zwiadowcza", "Zyskujesz w tej grze 1 dodatkową wymianę ulepszeń.",
+        [AUGMENT, REROLL]),
+    "DA_19_PrismaticTour": (
+        "Prismatic Tour", "Wszystkie ulepszenia będą pryzmatyczne. Zaczynasz z 3 różnymi postaciami Prismatic Tour za 1.",
+        [PRISMATIC, ("1-cost", "1 cost", "members", "tour", "1. kategorii")]),
+    "DA_19_PrismaticOpener": (
+        "Pryzmatyczne otwarcie", "Pierwsze ulepszenie będzie pryzmatyczne.",
+        [FIRST, AUGMENT, PRISMATIC]),
+    "DA_19_LastAugmentPrismatic": (
+        "Pryzmatyczny Finał", "Ostatnie ulepszenie będzie pryzmatyczne.",
+        [LAST, AUGMENT, PRISMATIC]),
+    "DA_19_PrismaticParty": (
+        "Pryzmatyczna Impreza", "Wszystkie ulepszenia będą pryzmatyczne.",
+        [AUGMENT, PRISMATIC]),
+    "DA_19_GoldenPrelude": (
+        "Złote Preludium", "Pierwsze ulepszenie będzie złote.",
+        [FIRST, AUGMENT, GOLD]),
+    "DA_19_GoldenFinale": (
+        "Złoty Finał", "Ostatnie ulepszenie będzie złote.",
+        [LAST, AUGMENT, GOLD]),
+    "DA_19_GoldenGala": (
+        "Złota Gala", "Wszystkie ulepszenia będą złote.",
+        [AUGMENT, GOLD]),
+    "DA_19_SalvagerEncounter": (
+        "Dary Gwen", "Po 2 pierwszych karuzelach dostajesz komponent i nożyce, które rozkładają itemy.",
+        [("carousel", "karuzel")]),
+    "DA_19_AnvilComponents": (
+        "Kowadła Składników", "Zaczynasz z 2 kowadłami komponentów.",
+        [COMPONENT, ANVIL]),
+    "DA_19_Encounter_CompletedAnvil": (
+        "Kowadło Ukończonych Przedmiotów", "Zaczynasz z kowadłem gotowych itemów.",
+        [ANVIL]),
+    "DA_19_EmblemEnsemble": (
+        "Zestaw Emblematów", "Zaczynasz z 3 losowymi emblematami.",
+        [("emblem",)]),
+    "DA_19_ItemForge": (
+        "Kuźnia itemów", "W rundzie 3-3 każdy dostaje 2 losowe gotowe itemy i 2 przekuwacze.",
+        [("reforger", "forge", "przeku", "kuzni")]),
+    "DA_19_RadiantItemEncounter": (
+        "Szczęśliwy skarb", "W rundzie 3-5 każdy dostaje skrzynię z radiantem.",
+        [("radiant", "swietlist", "promienn")]),
+    "DA_19_CheaperLevels": (
+        "Tańsze Poziomy", "Każdy poziom kosztuje o 2 XP mniej.",
+        [("level", "poziom"), ("less", "cheaper", "reduce", "mniej", "tansz", "zmniejsz")]),
+    "DA_19_ScuttleParty": (
+        "Krabia Impreza", "Zamiast potworów walczysz z krabami, z których wypada więcej łupów.",
+        [("crab", "krab")]),
+    "DA_19_StimmyEncounter": (
+        "Więcej Basu", "Gdy zostanie Ci 40 HP, dostaniesz kulę z mocnymi łupami.",
+        [("40",), ("health", "zdrowi")]),
+    "DA_19_5CostEncounter": (
+        "Gwiazda programu", "Dostajesz postać za 5 z itemem. Wystawisz ją dopiero od rundy 4-6.",
+        [("5-cost", "5 cost", "4-6", "5. kategorii")]),
+    "DA_19_SuperstarEncounter": (
+        "Supergwiazda", "Co 2 walki dostajesz kolejną kopię swojej pierwszej postaci.",
+        [("another copy", "copy of", "copies of", "kopi")]),
+    "DA_19_UpgradedStart": (
+        "Ulepszony start", "Zaczynasz z postacią 2-gwiazdkową.",
+        [("2-star", "2 star", "2-gwiazdk", "upgrades", "ulepsza")]),
+    "DA_19_2CostStart": (
+        "Start z postacią za 2", "Zaczynasz z losową postacią za 2.",
+        [("2-cost", "2 cost", "2. kategorii"), CHAMPION]),
+    "DA_19_3CostStart": (
+        "Start z postacią za 3", "Zaczynasz z losową postacią za 3.",
+        [("3-cost", "3 cost", "3. kategorii"), CHAMPION]),
+    "DA_19_RerollSubscription": (
+        "Subskrypcja rolli", "Na początku każdego etapu dostajesz darmowe odświeżenia sklepu.",
+        [REROLL]),
+    "DA_19_GoldSubscription": (
+        "Złota Subskrypcja", "Na każdym etapie dostajesz losową ilość złota, każdy gracz tyle samo.",
+        [GOLD, STAGE]),
+}
 LANGUAGES = ("en", "pl")
 
 
@@ -303,20 +396,49 @@ def main() -> None:
     names[0].setdefault("TFT_Consumable_ChampionDuplicator_I", "Lesser Champion Duplicator")
     names[1].setdefault("TFT_Consumable_ChampionDuplicator_I", "Mały powielacz postaci")
     hands = next(p for p in source["payouts"] if p["key"] == "twistedFate")["steps"]
+    by_case = {name.lower(): name for name in traits}
+    effects = {}
+    for effect, sources in EFFECTS.items():
+        for name in sources:
+            found = [items[name]] if name in items else [c["id"] for c in by_name[name]]
+            effects |= dict.fromkeys(found, effect)
+    known = {e["id"]: e for e in source["encounters"]}
+    assert set(known) == set(ENCOUNTERS), f"encounters: {set(known) ^ set(ENCOUNTERS)}"
     out = {
         "set": source["set"],
         "version": source["data_version"],
         "champions": champions,
         "traits": {
-            name: {"pl": t.get("name_pl") or name, "steps": t.get("thresholds", [])}
+            name: {
+                "pl": t.get("name_pl") or name,
+                "steps": t.get("thresholds", []),
+                **({"varies": True} if t.get("varies") else {}),
+            }
             for name, t in traits.items()
         },
+        "emblems": {
+            ident: by_case[name.removesuffix(" Emblem").lower()]
+            for name, ident in items.items()
+            if name.endswith(" Emblem")
+        },
+        "effects": effects,
+        "encounters": [
+            {
+                "id": ident,
+                "name": both(known[ident]["name"], name),
+                "about": both(known[ident]["about"], about),
+                **({"favours": known[ident]["favours"]} if known[ident].get("favours") else {}),
+                "read": read,
+            }
+            for ident, (name, about, read) in ENCOUNTERS.items()
+        ],
         "items": {i["id"]: both(i["name"], i.get("name_pl")) for i in source["items"]},
         "recipes": {i["id"]: i["recipe"] for i in source["items"] if i.get("recipe")},
         "augments": [
             {
                 "id": a["id"],
                 "name": a["name"],
+                **({"rarity": a["rarity"]} if a.get("rarity") else {}),
                 **({"pl": a["name_pl"]} if a.get("name_pl") and a["name_pl"] != a["name"] else {}),
                 **({"aliases": a["aliases"]} if a.get("aliases") else {}),
             }

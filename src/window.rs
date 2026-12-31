@@ -281,7 +281,13 @@ impl App {
                     }
                 });
             }
+            Action::Encounter(at) => {
+                engine.set_encounter(at);
+                panel.back(&engine.settings, now);
+            }
             Action::CopyComp => engine.copy_comp(window),
+            Action::Update if engine.take_update() => return Then::Quit,
+            Action::Update => {}
             Action::Quit => return Then::Quit,
         }
         Then::Refresh
@@ -815,7 +821,6 @@ unsafe extern "system" fn procedure(
         }
         WM_DESTROY => {
             tray(window, false);
-            with_app(|app| app.engine.save_report());
             // SAFETY: only ends the message loop.
             unsafe { PostQuitMessage(0) };
         }

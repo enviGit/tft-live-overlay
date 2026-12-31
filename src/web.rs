@@ -1,6 +1,7 @@
-//! Comps and grades of augments from TFTAcademy, icons from Riot's Data Dragon. Everything runs on
-//! a background thread, once: what was downloaded stays on disk. Nothing about
-//! the player or the game is sent.
+//! Comps and grades of augments and emblems from TFTAcademy, icons from Riot's
+//! Data Dragon. Everything runs on a background thread, once: what was
+//! downloaded stays on disk. New versions of the program come from GitHub.
+//! Nothing about the player or the game is sent.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -32,12 +33,14 @@ use crate::{
     guide::{ACADEMY, Comp, academy, parse_comps, save_comps},
     names::Names,
     settings::beside,
+    update::{self, Release, Update},
 };
 
 const COMPS: &str = "https://tftacademy.com/api/tierlist/comps";
 const AUGMENTS: &str = "https://tftacademy.com/api/tierlist/augments";
+const ITEMS: &str = "https://tftacademy.com/api/tierlist/items";
 /// Files of an older shape are downloaded again.
-const SHAPE: u64 = 3;
+const SHAPE: u64 = 4;
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
 /// Comps change with a patch, not during an evening.
 const MAX_AGE_SECS: u64 = 12 * 60 * 60;
@@ -49,12 +52,16 @@ const ICON_BYTES: usize = ICON * ICON * 4;
 pub type Icons = HashMap<String, Vec<u8>>;
 
 pub type Scores = BTreeMap<String, f32>;
+/// Letters by id.
+pub type Tiers = BTreeMap<String, String>;
 
 pub enum News {
     Comps(Vec<Comp>),
     /// Scores by id.
     Augments(Scores),
+    Emblems(Tiers),
     Icons(Icons),
+    Update(Update),
 }
 
 pub struct Web {
@@ -68,7 +75,7 @@ fn folder() -> Option<PathBuf> {
     Some(folder)
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs())
 }
@@ -105,6 +112,17 @@ impl Web {
             .collect()
     }
 
+    /// The same for the grades of emblems.
+    pub fn emblems(&self, set: u64) -> Tiers {
+        let kept = self.list("emblems.json", set, ITEMS, move |answer| {
+            let tiers = emblem_tiers(answer, set);
+            (!tiers.is_empty()).then(|| (json!(tiers), News::Emblems(tiers)))
+        });
+        let kept = kept.as_object().into_iter().flatten();
+        kept.filter_map(|(id, tier)| Some((id.clone(), tier.as_str()?.to_owned())))
+            .collect()
+    }
+
     /// What was kept of a list. When it is too old, a new one is on its way:
     /// `understand` turns the answer into what to keep and what to tell.
     fn list(
@@ -138,6 +156,29 @@ impl Web {
             });
         }
         kept["list"].take()
+    }
+
+    /// Looks for a newer version, and puts it in place when that is wanted.
+    pub fn update(&self, install: bool) {
+        let sender = self.sender.clone();
+        spawn(move || {
+            let Some(release) = update::check() else {
+                return;
+            };
+            let found = if install {
+                update::install(release)
+            } else {
+                Update::Found(release)
+            };
+            let _ = sender.send(News::Update(found));
+        });
+    }
+
+    pub fn install(&self, release: Release) {
+        let sender = self.sender.clone();
+        spawn(move || {
+            let _ = sender.send(News::Update(update::install(release)));
+        });
     }
 
     /// Sends the icons from disk, and those that had to be downloaded.
@@ -180,6 +221,19 @@ impl Web {
     }
 }
 
+/// The newest list of emblems for a set. There are others for other items.
+fn emblem_tiers(answer: &Value, set: u64) -> Tiers {
+    let lists = answer["items_tierlists"].as_array().into_iter().flatten();
+    let emblems = lists.filter(|list| list["set"] == set && list["type"] == "emblems");
+    let newest = emblems.max_by_key(|list| list["updated"].as_str());
+    let tiers = newest.and_then(|list| list["tier"].as_object());
+    let ids = tiers.into_iter().flatten().flat_map(|(tier, ids)| {
+        let ids = ids.as_array().into_iter().flatten();
+        ids.filter_map(|id| Some((id.as_str()?.to_owned(), tier.clone())))
+    });
+    ids.collect()
+}
+
 /// A background thread that may use WinRT and yields to the game.
 fn spawn(work: impl FnOnce() + Send + 'static) {
     let _ = thread::Builder::new().spawn(move || {
@@ -194,16 +248,17 @@ fn spawn(work: impl FnOnce() + Send + 'static) {
 
 fn download(url: &str) -> Option<Value> {
     let raw = get(&client().ok()?, url).ok()?;
-    let mut bytes = vec![0; raw.Length().ok()? as usize];
-    DataReader::FromBuffer(&raw)
-        .ok()?
-        .ReadBytes(&mut bytes)
-        .ok()?;
-    serde_json::from_slice(&bytes).ok()
+    serde_json::from_slice(&bytes_of(&raw).ok()?).ok()
+}
+
+pub fn bytes_of(raw: &IBuffer) -> windows::core::Result<Vec<u8>> {
+    let mut bytes = vec![0; raw.Length()? as usize];
+    DataReader::FromBuffer(raw)?.ReadBytes(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// The HTTP client built into Windows, so no TLS library is shipped.
-fn client() -> windows::core::Result<HttpClient> {
+pub fn client() -> windows::core::Result<HttpClient> {
     let client = HttpClient::new()?;
     client
         .DefaultRequestHeaders()?
@@ -211,7 +266,7 @@ fn client() -> windows::core::Result<HttpClient> {
     Ok(client)
 }
 
-fn get(client: &HttpClient, url: &str) -> windows::core::Result<IBuffer> {
+pub fn get(client: &HttpClient, url: &str) -> windows::core::Result<IBuffer> {
     client
         .GetBufferAsync(&Uri::CreateUri(&HSTRING::from(url))?)?
         .join()
@@ -237,4 +292,25 @@ fn decode(picture: &IBuffer) -> windows::core::Result<Vec<u8>> {
         .join()?
         .DetachPixelData()?;
     Ok(pixels.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_emblem_list_counts() {
+        let answer = json!({ "items_tierlists": [
+            { "set": 19, "type": "emblems", "updated": "2026-12-01", "tier": { "S": ["DA_Jazz19_Emblem"] } },
+            { "set": 19, "type": "emblems", "updated": "2026-12-30", "tier": {
+                "S": ["DA_KDA19_Emblem"], "C": ["DA_Jazz19_Emblem"]
+            } },
+            { "set": 19, "type": "ornns", "updated": "2026-12-31", "tier": { "S": ["DA_Artifact"] } },
+            { "set": 18, "type": "emblems", "updated": "2026-12-31", "tier": { "S": ["Old"] } }
+        ] });
+        let tiers = emblem_tiers(&answer, 19);
+        assert_eq!((&*tiers["DA_KDA19_Emblem"], &*tiers["DA_Jazz19_Emblem"]), ("S", "C"));
+        assert_eq!(tiers.len(), 2);
+        assert!(emblem_tiers(&json!({}), 19).is_empty());
+    }
 }

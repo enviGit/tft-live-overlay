@@ -10,7 +10,7 @@ use windows::{
 
 use crate::names::texts;
 
-/// Next to the program, where the report is as well.
+/// Next to the program.
 pub fn beside(name: &str) -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.with_file_name(name))
 }
@@ -27,6 +27,7 @@ pub enum Switch {
     Transitions,
     Shots,
     Readings,
+    Updates,
 }
 
 /// Sizes of the panel.
@@ -48,6 +49,8 @@ pub struct Settings {
     pub augments: bool,
     /// Everything that was read, for tests.
     pub readings: bool,
+    /// New versions are installed without asking.
+    pub updates: bool,
     /// The overlay shows up on screenshots. It then hides from itself what is
     /// behind the window.
     pub shots: bool,
@@ -69,16 +72,19 @@ pub struct Settings {
     pub place: Option<[i32; 2]>,
 }
 
+/// Tips and rivals go against Riot's rules for other programs, so they wait
+/// until the player switches them on. A choice that is in the file stays.
 impl Default for Settings {
     fn default() -> Self {
         Self {
             comp: None,
             asked: Vec::new(),
             plan: true,
-            advice: true,
-            rivals: true,
+            advice: false,
+            rivals: false,
             augments: true,
             readings: false,
+            updates: true,
             shots: false,
             transparency: true,
             animations: true,
@@ -131,6 +137,7 @@ impl Settings {
             Switch::Transitions => &mut self.transitions,
             Switch::Shots => &mut self.shots,
             Switch::Readings => &mut self.readings,
+            Switch::Updates => &mut self.updates,
         }
     }
 
@@ -149,6 +156,7 @@ impl Settings {
             rivals: switch("rivals", default.rivals),
             augments: switch("augments", default.augments),
             readings: switch("readings", default.readings),
+            updates: switch("updates", default.updates),
             shots: switch("shots", default.shots),
             transparency: switch("transparency", default.transparency),
             animations: switch("animations", default.animations),
@@ -172,6 +180,7 @@ impl Settings {
             "rivals": self.rivals,
             "augments": self.augments,
             "readings": self.readings,
+            "updates": self.updates,
             "shots": self.shots,
             "transparency": self.transparency,
             "animations": self.animations,
@@ -200,7 +209,7 @@ mod tests {
         let chosen = Settings {
             comp: Some("BunnyMuffins/Test".into()),
             asked: vec!["DA_Pyke19".into()],
-            rivals: false,
+            rivals: true,
             shots: true,
             transitions: false,
             polish: true,
@@ -212,6 +221,11 @@ mod tests {
         let default = Settings::default();
         assert_eq!(Settings::parse(&chosen.data(), &default), chosen);
         assert_eq!(Settings::parse(&json!({ "plan": 3 }), &default), default);
+        assert!(!default.advice && !default.rivals);
+        // Whoever has them on from an earlier version keeps them.
+        let earlier = json!({ "advice": true, "rivals": true });
+        let earlier = Settings::parse(&earlier, &default);
+        assert!(earlier.advice && earlier.rivals);
         let odd = Settings::parse(&json!({ "size": 9 }), &default);
         assert_eq!(odd.scale(), SCALES[2]);
         let mut settings = default;

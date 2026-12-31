@@ -272,7 +272,6 @@ pub struct Player {
 
 /// Everything in the stats file that is of use.
 pub struct Table {
-    pub written: SystemTime,
     pub own: Own,
     pub others: Vec<Player>,
 }
@@ -306,11 +305,7 @@ impl Stats {
         let data: Value = serde_json::from_slice(&fs::read(&self.path).ok()?).ok()?;
         self.read = Some(written);
         let (own, others) = players(&data, current)?;
-        Some(Table {
-            written,
-            own,
-            others,
-        })
+        Some(Table { own, others })
     }
 }
 

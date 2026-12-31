@@ -29,6 +29,7 @@ use crate::{
     augments::{Augments, Cards},
     bench::Bench,
     digits,
+    encounters::Encounters,
     names::Names,
     ocr::{Line, Ocr, Word},
 };
@@ -71,6 +72,9 @@ const SALE: Part = part(0.36, 0.905, 0.20, 0.042);
 /// The names on the cards of an augment choice, and all of the cards.
 const OFFER_NAMES: Part = part(0.18, 0.465, 0.64, 0.085);
 const OFFER: Part = part(0.18, 0.25, 0.64, 0.50);
+/// The box under the round that tells in round 1-1 what is special in this
+/// match. It has up to four lines and grows downwards.
+const ENCOUNTER: Part = part(0.385, 0.072, 0.23, 0.115);
 /// The row of items at the left edge. The icons of the traits stand next to it.
 const ITEMS: Part = part(0.0, 0.15, 0.029, 0.65);
 const WHOLE: Part = part(0.0, 0.0, 1.0, 1.0);
@@ -93,8 +97,13 @@ const PATIENCE: u32 = 6;
 /// Longest side on a 1080p screen; more pixels bring nothing.
 const OFFER_SIDE: u32 = 2460;
 const ITEMS_SIDE: u32 = 750;
+const ENCOUNTER_SIDE: u32 = 900;
 /// Items are looked at only every third time.
 const ITEMS_EVERY: u32 = 3;
+/// The box with the encounter fades, and its text stays for several seconds.
+const ENCOUNTER_EVERY: u32 = 2;
+/// The encounter that takes this much XP off each level.
+pub const CHEAPER: u32 = 2;
 /// All of the cards are searched after so many tries with the names alone.
 const WHOLE_EVERY: u32 = 3;
 /// Empty space around the text. OCR misses text at the very edge.
@@ -141,6 +150,10 @@ pub enum Seen {
     Round(Round),
     /// Nothing when it is there but cannot be read: better than an old number.
     Level(Option<(u8, Option<u32>)>),
+    /// The next level costs less XP than usual.
+    Cheaper,
+    /// What is special in this match, as a place in `Encounters`.
+    Encounter(usize),
     Gold(Option<u32>),
     Shop(Shop),
     /// A champion is being dragged, and this is what a sale would bring.
@@ -368,6 +381,7 @@ struct Watches {
     shop: Watch,
     offer: Watch,
     items: Watch,
+    encounter: Watch,
 }
 
 /// What to look for besides the round, the level, the gold and the shop.
@@ -375,21 +389,10 @@ pub struct Extras<'a> {
     /// Only while there may be a choice of augments.
     pub offer: Option<&'a Augments>,
     pub bench: Option<&'a mut Bench>,
+    /// Only while the match begins.
+    pub encounters: Option<&'a Encounters>,
     /// The mode has the interface at the left.
     pub tockers: bool,
-}
-
-/// Where the time goes, for the report.
-#[derive(Clone, Copy, Default)]
-pub struct Spent {
-    /// Pictures taken from the screen.
-    pub pictures: u32,
-    pub taking: Duration,
-    /// Text recognitions.
-    pub texts: u32,
-    pub reading: Duration,
-    pub digits: Duration,
-    pub bench: Duration,
 }
 
 pub struct Eyes {
@@ -411,7 +414,8 @@ pub struct Eyes {
     /// Where the names of the augments are. Everything else on the cards moves.
     names_of_offer: Option<Part>,
     looks: u32,
-    pub spent: Spent,
+    /// Text recognitions so far, for tests.
+    pub texts: u32,
 }
 
 impl Eyes {
@@ -430,7 +434,7 @@ impl Eyes {
             dragging: false,
             names_of_offer: None,
             looks: 0,
-            spent: Spent::default(),
+            texts: 0,
         })
     }
 
@@ -448,20 +452,9 @@ impl Eyes {
         self.clear.is_none() && self.blind > 100
     }
 
-    fn take(&mut self, from: &RECT, scale: f32, max_side: u32) -> Result<Image, String> {
-        let start = Instant::now();
-        let image = capture(from, scale, max_side);
-        self.spent.pictures += 1;
-        self.spent.taking += start.elapsed();
-        image
-    }
-
     fn read(&mut self, image: &Image) -> Result<Vec<Line>, String> {
-        let start = Instant::now();
-        let lines = self.ocr.read(image);
-        self.spent.texts += 1;
-        self.spent.reading += start.elapsed();
-        lines
+        self.texts += 1;
+        self.ocr.read(image)
     }
 
     /// One look at the game. `own` is the overlay's window when it is in the
@@ -489,11 +482,11 @@ impl Eyes {
         let usual = if extras.tockers { TOCKERS_SHIFT } else { 0.0 };
         let mut signs = Signs::default();
         if free(ROUND) {
-            let image = self.take(&place(&area, ROUND), fit, u32::MAX)?;
+            let image = capture(&place(&area, ROUND), fit, u32::MAX)?;
             signs.round = self.see_round(&image, height * ROUND_DIGIT, &mut seen);
         }
         let bar = if free(BAR) {
-            Some(self.take(&place(&area, BAR), fit, u32::MAX)?)
+            Some(capture(&place(&area, BAR), fit, u32::MAX)?)
         } else {
             None
         };
@@ -523,14 +516,18 @@ impl Eyes {
                 && self.looks.is_multiple_of(ITEMS_EVERY)
                 && free(ITEMS)
             {
-                let image = self.take(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
+                let image = capture(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
                 if self.watches.items.is_due(image.look(8), Instant::now()) {
                     self.watches.items.done(true);
-                    let start = Instant::now();
                     seen.push(Seen::Items(bench.count(&image)));
-                    self.spent.bench += start.elapsed();
                 }
             }
+        }
+        if let Some(encounters) = extras.encounters
+            && self.looks.is_multiple_of(ENCOUNTER_EVERY)
+            && free(ENCOUNTER)
+        {
+            self.see_encounter(&area, encounters, &mut seen)?;
         }
         match extras.offer {
             Some(augments) if self.clear != Some(true) || self.names_of_offer.is_some() => {
@@ -550,11 +547,9 @@ impl Eyes {
 
     /// Tells how bright the round is when it can be read.
     fn see_round(&mut self, image: &Image, digit: f32, seen: &mut Vec<Seen>) -> Option<bool> {
-        let start = Instant::now();
         let found = self
             .round_strip
             .find(image, |image| digits::stage(image, digit));
-        self.spent.digits += start.elapsed();
         let round = found.map(|found| Round {
             stage: found.stage,
             round: found.round,
@@ -572,11 +567,9 @@ impl Eyes {
         usual: f32,
         seen: &mut Vec<Seen>,
     ) -> Option<bool> {
-        let start = Instant::now();
         let found = self
             .gold_strip
             .find(image, |image| digits::gold(image, digit));
-        self.spent.digits += start.elapsed();
         let bright = found.filter(|found| found.bright >= BRIGHT_GOLD);
         if let Some(gold) = self.gold.see(bright.map(|found| found.value)) {
             seen.push(Seen::Gold(Some(gold)));
@@ -612,6 +605,25 @@ impl Eyes {
         }
     }
 
+    fn see_encounter(
+        &mut self,
+        area: &RECT,
+        encounters: &Encounters,
+        seen: &mut Vec<Seen>,
+    ) -> Result<(), String> {
+        let place = place(area, ENCOUNTER);
+        let look = capture(&place, 1.0, u32::MAX)?.look(8);
+        if !self.watches.encounter.is_due(look, Instant::now()) {
+            return Ok(());
+        }
+        let side = ENCOUNTER_SIDE.min(self.ocr.max_side);
+        let image = capture(&place, 2.0, side)?;
+        let found = encounters.find(&self.read(&image)?);
+        self.watches.encounter.done(found.is_some());
+        seen.extend(found.map(Seen::Encounter));
+        Ok(())
+    }
+
     fn see_level(
         &mut self,
         image: &Image,
@@ -621,12 +633,13 @@ impl Eyes {
         if !self.watches.level.is_due(image.look(4), Instant::now()) {
             return Ok(());
         }
-        let mut best = (None, None);
+        let (mut best, mut cheaper) = ((None, None), false);
         for scale in [3, 2, 4] {
             let lines = self.read(&image.clear_text(WHOLE, scale, PADDING))?;
             let words: Vec<&str> = lines.iter().flatten().map(|word| &*word.text).collect();
-            let (level, xp) = level_and_xp(&words, needed);
-            best = (best.0.or(level), best.1.or(xp));
+            let found = level_and_xp(&words, needed);
+            best = (best.0.or(found.0), best.1.or(found.1));
+            cheaper |= found.2;
             if best.0.is_some() && best.1.is_some() {
                 break;
             }
@@ -635,6 +648,9 @@ impl Eyes {
         self.watches.level.done(level.is_some());
         if level.is_some() || self.watches.level.is_lost() {
             seen.push(Seen::Level(level.map(|level| (level, xp))));
+        }
+        if cheaper {
+            seen.push(Seen::Cheaper);
         }
         Ok(())
     }
@@ -647,16 +663,16 @@ impl Eyes {
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
         let row = place(area, SHOP.moved(shift));
-        let small = self.take(&row, 1.0, self.ocr.max_side)?;
+        let small = capture(&row, 1.0, self.ocr.max_side)?;
         if !self.watches.shop.is_due(small.look(6), Instant::now()) {
             return Ok(());
         }
-        let large = self.take(&row, 2.0, self.ocr.max_side)?;
+        let large = capture(&row, 2.0, self.ocr.max_side)?;
         let shop = self.read_shop(&large, &small, names)?;
         let whole = shop != Shop::default() && !shop.contains(&Card::Unread);
         self.watches.shop.done(whole);
         if shop == Shop::default() {
-            let panel = self.take(&place(area, SALE.moved(shift)), 2.0, self.ocr.max_side)?;
+            let panel = capture(&place(area, SALE.moved(shift)), 2.0, self.ocr.max_side)?;
             let price = sale(&self.read(&panel)?);
             if price.is_some() || self.dragging {
                 // The cards come back as soon as the champion is let go.
@@ -721,7 +737,7 @@ impl Eyes {
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
         let part = self.names_of_offer.unwrap_or(OFFER_NAMES);
-        let look = self.take(&place(area, part), 1.0, u32::MAX)?.look(8);
+        let look = capture(&place(area, part), 1.0, u32::MAX)?.look(8);
         let misses = self.watches.offer.misses;
         if !self.watches.offer.is_due(look, Instant::now()) {
             return Ok(());
@@ -730,7 +746,7 @@ impl Eyes {
         let whole = self.names_of_offer.is_none() && misses % WHOLE_EVERY == WHOLE_EVERY - 1;
         let part = if whole { OFFER } else { part };
         let side = OFFER_SIDE.min(self.ocr.max_side);
-        let image = self.take(&place(area, part), 2.0, side)?;
+        let image = capture(&place(area, part), 2.0, side)?;
         let found = augments.find(&self.read(&image)?);
         let count = found.cards.iter().flatten().count();
         self.watches.offer.done(count == found.cards.len());
@@ -1021,8 +1037,9 @@ fn text(line: &[Word]) -> String {
     words.join(" ")
 }
 
-/// From words such as "Lvl.", "7", "6/60".
-fn level_and_xp(words: &[&str], needed: &[u32]) -> (Option<u8>, Option<u32>) {
+/// From words such as "Lvl.", "7", "6/60". The last value tells that the level
+/// costs less than usual.
+fn level_and_xp(words: &[&str], needed: &[u32]) -> (Option<u8>, Option<u32>, bool) {
     let level = words
         .iter()
         .filter_map(|word| word.trim_end_matches('.').parse::<u8>().ok())
@@ -1031,9 +1048,11 @@ fn level_and_xp(words: &[&str], needed: &[u32]) -> (Option<u8>, Option<u32>) {
         let (have, need) = word.split_once('/')?;
         let (have, need): (u32, u32) = (have.parse().ok()?, need.parse().ok()?);
         let expected = *needed.get(usize::from(level?) - 1)?;
-        (need == expected && have < need).then_some(have)
+        let cheaper = need + CHEAPER == expected;
+        ((need == expected || cheaper) && have < need).then_some((have, cheaper))
     });
-    (level, xp)
+    let cheaper = xp.is_some_and(|(_, cheaper)| cheaper);
+    (level, xp.map(|(have, _)| have), cheaper)
 }
 
 /// "Vi", or "ViViViVi" when OCR sees no gaps.
@@ -1241,12 +1260,12 @@ mod tests {
     #[test]
     fn numbers_are_checked() {
         let xp = [2, 2, 6, 10, 20, 36, 60, 68, 68];
-        assert_eq!(
-            level_and_xp(&["Lvl.", "7", "6/60"], &xp),
-            (Some(7), Some(6))
-        );
-        assert_eq!(level_and_xp(&["Lvl.", "8", "6/60"], &xp), (Some(8), None));
-        assert_eq!(level_and_xp(&["Lvl.", "12"], &xp), (None, None));
+        let read = |words: &[&str]| level_and_xp(words, &xp);
+        assert_eq!(read(&["Lvl.", "7", "6/60"]), (Some(7), Some(6), false));
+        assert_eq!(read(&["Lvl.", "8", "6/60"]), (Some(8), None, false));
+        assert_eq!(read(&["Lvl.", "12"]), (None, None, false));
+        // The encounter with cheaper levels.
+        assert_eq!(read(&["Lvl.", "7", "6/58"]), (Some(7), Some(6), true));
     }
 
     #[test]

@@ -8,7 +8,9 @@ mod bench;
 mod client;
 mod coach;
 mod digits;
+mod encounters;
 mod guide;
+mod items;
 mod lang;
 mod live;
 mod marks;
@@ -24,6 +26,7 @@ mod rivals;
 mod screen;
 mod settings;
 mod ui;
+mod update;
 mod web;
 mod window;
 
@@ -31,4 +34,5 @@ fn main() {
     if let Err(problem) = window::run() {
         window::complain(&problem.message());
     }
+    update::restart();
 }

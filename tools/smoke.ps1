@@ -111,7 +111,7 @@ function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {
     $script:costs += $line
 }
 $costs = @()
-# The way a player closes it: that also writes the report.
+# The way a player closes it.
 function Close-Program([string]$When) {
     # A plain $null would become an empty title and find nothing.
     $window = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
@@ -130,10 +130,17 @@ $beside = Split-Path $Exe
 $data = Join-Path $beside "tft-live-data"; New-Item -ItemType Directory -Force $data | Out-Null
 $academy = Join-Path $data "comps.json"; $graded = Join-Path $data "augments.json"
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-@{ shape = 3; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $academy
+$game = Get-Content (Join-Path $PSScriptRoot "../data/game.json") -Raw | ConvertFrom-Json
+# The chosen comp once more with another champion, as a variant of it.
+$twin = $game.comps | Where-Object name -eq "Kai'Sa Draven Reroll" | ConvertTo-Json -Depth 9 | ConvertFrom-Json
+$twin.name = "Kai'Sa Draven Flex"; $twin.tier = "B"; $twin.tips = @(); $twin.board[1].id = "DA_Zac19"
+@{ shape = 4; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
 $grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
-@{ shape = 3; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
-@{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19") } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
+@{ shape = 4; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
+$emblems = Join-Path $data "emblems.json"
+@{ shape = 4; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A" } } | ConvertTo-Json | Set-Content $emblems
+# Tips and rivals are off until somebody switches them on.
+@{ comp = "BunnyMuffins/Kai'Sa Draven Reroll"; asked = @("DA_Tibbers19"); advice = $true; rivals = $true } | ConvertTo-Json | Set-Content (Join-Path $beside "tft-live-settings.json")
 function Test-Drawing([string]$Title) {
     $window = [Native]::FindWindowW([NullString]::Value, $Title)
     $window -ne [IntPtr]::Zero -and [Native]::IsWindowVisible($window)
@@ -174,6 +181,11 @@ function Save-Panel([string]$Name) {
     $shot = New-Object System.Drawing.Bitmap ([int]$panel.size[0] + 40), ([int]$panel.size[1] + 40)
     [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($panel.place[0] - 20, $panel.place[1] - 20, 0, 0, $shot.Size)
     $shot.Save((Join-Path $Out "panel-$Name.png"))
+}
+function Save-Scrolled([string]$Name) {
+    $panel = (Get-State).panel
+    [Native]::Point($panel.place[0] + 150, $panel.place[1] + 200); [Native]::Wheel(-6); Wait-Pumping 600
+    Save-Panel $Name
 }
 # A picture of the panel. The game behind it is empty there.
 function Test-InPicture {
@@ -256,7 +268,9 @@ try {
     }
     # A menu over the game makes everything darker.
     function Set-Dark([bool]$Dark) { $script:bright = if ($Dark) { 0.4 } else { 1.0 }; Set-Round $roundText; Set-Gold $goldText }
-    Set-Round "1-2"; Set-Gold "12"
+    Set-Round "1-1"; Set-Gold "12"
+    $box = @("Ahri changes the first augment to be gold this", "game.")
+    $box = 0..1 | ForEach-Object { Add-Text $box[$_] 0.395 (0.083 + 0.024 * $_) }
     $level = Add-Text "Lvl. 4" 0.1272 0.818
     $xp = Add-Text "2/10" 0.1862 0.818
     $shop = 0..4 | ForEach-Object { Add-Text @("Jax", "Ezreal", "Jhin", "Ashe", "Jhin")[$_] (0.2362 + 0.1055 * $_) 0.963 }
@@ -265,11 +279,27 @@ try {
     $started = "RMS for resource 'lol-gsm-server/v1/gsm/game-update/IN_PROGRESS' payload '{`"id`":77,`"queueId`":1220,`"playerCredentials`":{`"gameId`":77,`"puuid`":`"$secretId`"}}'", "LogTFT: Entering LobbyState[ETFTLobbyState::InGame]"
     Write-Log $started
     Expect "the match started" { param($s) $s.playing -and $s.queue -eq 1220 }
-    Expect "round 1-2" { param($s) $s.round -eq "1-2" }
+    Expect "round 1-1" { param($s) $s.round -eq "1-1" }
+    Expect "the encounter" { param($s) $s.encounter -eq "Golden Prelude" }
+    foreach ($label in $box) { $label.Text = "" }
+    Set-Round "1-2"; Expect "round 1-2" { param($s) $s.round -eq "1-2" }
     Expect "level 4" { param($s) $s.level -eq 4 }
     Expect "gold 12" { param($s) $s.gold -eq 12 }
     Expect "the interface of Tocker's Trials" { param($s) $s.clear -and [Math]::Abs($s.shift + 0.0188) -lt 0.002 }
     Expect "five cards in the shop" { param($s) ($s.shop -join ",") -eq "Jax,Ezreal,Jhin,Ashe,Jhin" }
+
+    # The player knows better.
+    function Set-Encounter([string]$Name) {
+        $at = 0..($game.encounters.Count - 1) | Where-Object { $game.encounters[$_].name.en -eq $Name }
+        Push "Open(Encounters)"; Push "Encounter(Some($at))"
+        Expect "the encounter $Name" { param($s) $s.encounter -eq $Name -and $s.panel.screen -eq "Main" }
+    }
+    Show-InPictures $true; Save-Panel "encounter"
+    Push "Open(Encounters)"; Save-Panel "encounters"; Push "Back"
+    $xp4 = (Get-State).needed[3]; Set-Encounter "Cheaper Levels"
+    Expect "cheaper levels" { param($s) $s.needed[3] -eq $xp4 - 2 }
+    Set-Encounter "Reroll Subscription"
+    Show-InPictures $false
 
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]"
     Expect "combat" { param($s) $s.phase -eq "Combat" }
@@ -319,7 +349,7 @@ try {
     $shop[0].Text = ""; Expect "another one was bought" { param($s) $s.held -eq 2 }
     Show-InPictures $true; Save-Screen "bought"; Show-InPictures $false
     # One of them is dragged over the shop and sold.
-    $cost = ((Get-Content (Join-Path $PSScriptRoot "../data/game.json") -Raw | ConvertFrom-Json).champions | Where-Object name -eq "Draven").cost
+    $cost = ($game.champions | Where-Object name -eq "Draven").cost
     $cards = $shop | ForEach-Object { $_.Text }
     foreach ($label in $shop) { $label.Text = "" }
     $sell.Text = "Sell for ${cost}g"; Wait-Pumping 2500
@@ -354,15 +384,18 @@ try {
     Expect "the plan is back" { Test-Drawing "TFT Live board" }
 
     # Items on the bench, with the icons that the program downloaded.
-    $sword = "DA_Component_BFSword"
-    $icon = Get-ChildItem $data -Recurse -Filter "$sword.rgba" | Select-Object -First 1
-    if (-not $icon) { throw "The icon of $sword was not downloaded" }
-    $bytes = [IO.File]::ReadAllBytes($icon.FullName); $side = 40
-    $picture = New-Object System.Drawing.Bitmap $side, $side
-    for ($at = 0; $at -lt $side * $side; $at++) {
-        $r, $g, $b = $bytes[($at * 4)..($at * 4 + 2)]
-        $picture.SetPixel($at % $side, [Math]::Floor($at / $side), [System.Drawing.Color]::FromArgb($r, $g, $b))
+    function Get-Icon([string]$Id) {
+        $icon = Get-ChildItem $data -Recurse -Filter "$Id.rgba" | Select-Object -First 1
+        if (-not $icon) { throw "The icon of $Id was not downloaded" }
+        $bytes = [IO.File]::ReadAllBytes($icon.FullName); $side = 40
+        $picture = New-Object System.Drawing.Bitmap $side, $side
+        for ($at = 0; $at -lt $side * $side; $at++) {
+            $r, $g, $b = $bytes[($at * 4)..($at * 4 + 2)]
+            $picture.SetPixel($at % $side, [Math]::Floor($at / $side), [System.Drawing.Color]::FromArgb($r, $g, $b))
+        }
+        $picture
     }
+    $sword = "DA_Component_BFSword"; $picture = Get-Icon $sword
     # Two on the bench and one beside it, where the game shows traits.
     $boxes = foreach ($slot in 0..2) {
         $box = New-Object System.Windows.Forms.PictureBox
@@ -375,6 +408,22 @@ try {
     # Built: the advice must not wait for the next fight.
     $covered = (Get-State).covered; $boxes[0].Visible = $boxes[1].Visible = $false
     Expect "a finished item counts at once" { param($s) @($s.items.PSObject.Properties).Count -eq 0 -and $s.covered -eq $covered -and $s.build.Count -eq 0 }
+    # Things that nobody planned: an emblem, an artifact, and parts for a choice.
+    $boxes[2].Visible = $false
+    $extra = "DA_IllBeats19_Emblem", "DA_Artifact_TitanicHydra", "DA_Component_ChainVest", "DA_Component_GiantsBelt", "DA_Component_NegatronCloak"
+    $boxes = foreach ($slot in 0..4) {
+        $box = New-Object System.Windows.Forms.PictureBox
+        $box.Image = Get-Icon $extra[$slot]; $box.Size = $box.Image.Size
+        $box.Location = New-Object System.Drawing.Point 8, (240 + 60 * $slot)
+        $form.Controls.Add($box); $box
+    }
+    Expect "five things on the bench" { param($s) @($s.items.PSObject.Properties).Count -eq 5 }
+    Expect "who wears them" { param($s) $s.gives.Count -eq 2 -and $s.build.Count -gt 0 }
+    "Items: $((Get-State).build -join ', ') | $((Get-State).choices | ConvertTo-Json -Compress -Depth 5) | $((Get-State).gives | ConvertTo-Json -Compress -Depth 5)"
+    "Against: $((Get-State).against -join ', ')"
+    Show-InPictures $true; Save-Panel "items"; Show-InPictures $false
+    foreach ($box in $boxes) { $box.Visible = $false }
+    Expect "an empty bench" { param($s) @($s.items.PSObject.Properties).Count -eq 0 }
 
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
     Wait-Pumping 3000
@@ -426,7 +475,9 @@ try {
     Push "Back"; Push "Back"
     Push "Open(Unlocks)"; Save-Panel "unlocks"; Push "Back"; Push "Back"
     Expect "back at the start" { param($s) $s.panel.screen -eq "Main" }
-    Push "Open(Guide)"; Save-Panel "guide"; Push "Back"
+    Push "Open(Guide)"; Save-Panel "guide"
+    Expect "two variants in the guide" { param($s) @($s.panel.zones | Where-Object { $_[0] -like "Comp(Some(*" }).Count -eq 2 }
+    Save-Scrolled "guide-2"; Save-Scrolled "guide-3"; Push "Back"
     Push "Fold"; Expect "a narrow bar" { param($s) $s.panel.size[1] -eq 40 }
     Save-Panel "bar"; Push "Fold"; Expect "the whole panel" { param($s) $s.panel.size[1] -gt 200 }
 
@@ -461,7 +512,6 @@ try {
     "Memory: {0:N0} MB private, {1:N0} MB working set" -f ($process.PrivateMemorySize64 / 1MB), ($process.WorkingSet64 / 1MB)
     if ($process.HasExited) { $failed += "the program closed by itself" }
     Close-Program "after the match"
-    Copy-Item (Join-Path (Split-Path $Exe) "tft-live-report.txt") $Out
     # In the middle of a match, right after reading the screen.
     Write-Log $started
     foreach ($time in 1..5) {
@@ -470,13 +520,39 @@ try {
         Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time }
         Close-Program "during a match, $time"
     }
-    # Once for real: the comps and grades of TFTAcademy.
-    Remove-Item $academy, $graded
+    # Once for real, as on a new computer: the comps and grades of TFTAcademy.
+    Remove-Item $academy, $graded, $emblems, (Join-Path $beside "tft-live-settings.json")
     $process = Start-Process $Exe -PassThru
     Expect "comps from TFTAcademy" { param($s) $s.comps -gt 10 } 20
     "Comps: $((Get-State).comps)"
     Expect "grades from TFTAcademy" { (Test-Path $graded) -and ((Get-Content $graded -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 200 } 20
+    Expect "tiers of emblems" { (Test-Path $emblems) -and ((Get-Content $emblems -Raw | ConvertFrom-Json).list.PSObject.Properties | Measure-Object).Count -gt 10 } 20
+    Expect "no tips and no rivals at first" { param($s) $s.playing -and $s.shop.Count -eq 5 -and $s.buy -eq "" -and $s.fits.Count -eq 0 -and $s.rivals.Count -eq 0 -and $null -eq $s.chance }
+    Show-InPictures $true; Save-Panel "first-start"
+    Push "Open(Settings)"; Save-Panel "first-settings"; Save-Scrolled "first-settings-2"; Push "Back"
+    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "academy"; Push "Tab(Own)"; Save-Panel "own"; Push "Back"; Push "Back"
     Close-Program "after the download"
+    if (Test-Path (Join-Path $beside "tft-live-report.txt")) { $failed += "a report was written" }
+
+    # An old version puts the newest release in its place and starts it.
+    $limit = (Invoke-WebRequest "https://api.github.com/repos/enviGit/tft-live-overlay/releases/latest" -SkipHttpErrorCheck).StatusCode
+    if ($limit -ne 200) { "SKIP  update: GitHub answers $limit" }
+    else {
+        Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
+        $old = Join-Path $env:TEMP "tft-live-old"; New-Item -ItemType Directory -Force $old | Out-Null
+        $oldExe = Join-Path $old "my overlay.exe"; Copy-Item $Exe $oldExe
+        Copy-Item (Join-Path $beside "tft-live-data") $old -Recurse -Force
+        $hash = (Get-FileHash $oldExe).Hash; $env:TFT_LIVE_VERSION = "0.0.1"
+        $process = Start-Process $oldExe -PassThru
+        Expect "a new version in place" { param($s) $s.update -like "Ready*" -and (Get-FileHash $oldExe).Hash -ne $hash } 40
+        Show-InPictures $true; Save-Panel "update"
+        Push "Update"
+        if (-not $process.WaitForExit(5000)) { $failed += "did not close for the update" }
+        Start-Sleep 2
+        $new = Get-Process "my overlay" -ErrorAction SilentlyContinue
+        if ($new) { "OK    the new version runs: $($new.Path)"; $new | Stop-Process } else { $failed += "the new version did not start" }
+        Remove-Item Env:TFT_LIVE_VERSION
+    }
     foreach ($file in Get-ChildItem $Out -File | Where-Object Extension -in ".jsonl", ".txt") {
         if (Select-String -Path $file -Pattern $secretName, $secretId, "Other 1" -SimpleMatch -Quiet) { $failed += "$($file.Name) contains player data" }
     }

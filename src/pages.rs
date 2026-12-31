@@ -2,12 +2,17 @@
 
 use crate::{
     advice::Why,
-    coach::{self, Money},
+    coach::{self, Money, Reason},
+    encounters::Favour,
     guide::{ACADEMY, Comp, Kit, OWN},
+    items::{self, Build, Cause, Pick, Source, Use},
     lang::tr,
     live::{Engine, mode, phase_name},
+    names::{Effect, Kind},
     paint::{Align, Font},
+    screen::Round,
     settings::Switch,
+    update::{self, Update},
     ui::{
         Action, BLUE, Face, GREEN, GREY, Lead, Number, ORANGE, PURPLE, Part, Pill, RED, Row,
         SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color, sign,
@@ -16,6 +21,10 @@ use crate::{
 
 /// The shop itself is marked as well, so a few rows are enough.
 const BUYS: usize = 3;
+/// Reasons under a comp that fits.
+const REASONS: usize = 2;
+/// Until then the encounter is news.
+const NEWS: Round = Round { stage: 2, round: 1 };
 
 pub struct Pages<'a> {
     pub engine: &'a Engine,
@@ -64,6 +73,35 @@ fn tempo(comp: &Comp) -> &'static str {
     }
 }
 
+/// Somebody has the effect already, so a second item with it would be wasted.
+fn is_done(effect: Effect) -> &'static str {
+    match effect {
+        Effect::Wound => tr("healing is cut already", "leczenie już zbite"),
+        Effect::Sunder => tr("armor is cut already", "pancerz już zbity"),
+        Effect::Shred => tr("magic resist is cut already", "odporność już zbita"),
+    }
+}
+
+fn effect_name(effect: Effect) -> &'static str {
+    match effect {
+        Effect::Wound => tr("Less healing", "Mniej leczenia"),
+        Effect::Sunder => tr("Less armor", "Mniej pancerza"),
+        Effect::Shred => tr("Less magic resist", "Mniej odporności na magię"),
+    }
+}
+
+/// Why a comp goes well with an encounter.
+fn favour(favour: Favour) -> &'static str {
+    match favour {
+        Favour::GoldAugments => tr("likes gold augments", "lubi złote augmenty"),
+        Favour::PrismaticAugments => tr("likes prismatic augments", "lubi pryzmatyczne augmenty"),
+        Favour::Reroll(_) => tr("helps this reroll", "pomaga w tym rerollu"),
+        Favour::Levels => tr("helps to level fast", "pomaga szybko wbić poziomy"),
+        Favour::Emblems => tr("has use for emblems", "ma pożytek z emblematów"),
+        Favour::Items => tr("has use for many items", "wykorzysta dużo itemów"),
+    }
+}
+
 impl Pages<'_> {
     pub fn build(&self) -> Scene {
         if self.screen == Screen::Main && self.engine.is_small() {
@@ -83,6 +121,7 @@ impl Pages<'_> {
             Screen::Sheets => self.sheets(head, body),
             Screen::Sheet(at) => self.sheet(at, head, body),
             Screen::History => self.history(head, body),
+            Screen::Encounters => self.encounters(head, body),
         }
         body.height += 2.0;
         scene
@@ -170,6 +209,7 @@ impl Pages<'_> {
             ];
             head.title(false, &round, &sub, &buttons);
             self.numbers(body);
+            self.news(body);
             if engine.settings.advice {
                 self.now(body);
             }
@@ -195,6 +235,7 @@ impl Pages<'_> {
                 rows.push(self.copy());
             }
             body.card(&rows);
+            self.update(body);
         }
         if let Some(problem) = &engine.problem {
             body.note(&first_up(problem), ORANGE);
@@ -275,7 +316,7 @@ impl Pages<'_> {
         let live = &self.engine.live;
         let need = live
             .level
-            .and_then(|level| self.engine.names.xp.get(usize::from(level).checked_sub(1)?));
+            .and_then(|level| self.engine.needed.get(usize::from(level).checked_sub(1)?));
         body.numbers([
             Number {
                 name: tr("Gold", "Złoto"),
@@ -296,6 +337,35 @@ impl Pages<'_> {
                 of: None,
             },
         ]);
+    }
+
+    /// What is special in this match, while it is new.
+    fn news(&self, body: &mut Part) {
+        let live = &self.engine.live;
+        let news = live.round.is_none_or(|round| round <= NEWS);
+        if let Some(at) = live.encounter.filter(|_| news) {
+            let one = &self.engine.encounters.list()[at];
+            body.card(&[Row::new(&*one.name)
+                .sub(&*one.about)
+                .lead(Lead::Sign(sign::STAR, PURPLE))
+                .opens(Screen::Encounters)
+                .wrap()]);
+        }
+    }
+
+    /// A newer version of the program.
+    fn update(&self, body: &mut Part) {
+        let Some(update) = &self.engine.update else {
+            return;
+        };
+        let (title, sub) = update::words(update);
+        let row = Row::new(title).sub(sub).wrap();
+        body.card(&[match update {
+            Update::Loading(_) => row.lead(Lead::Sign(sign::ROLL, GREY)),
+            _ => row
+                .lead(Lead::Sign(sign::ROLL, GREEN))
+                .action(Action::Update),
+        }]);
     }
 
     /// What to do now, the most urgent first.
@@ -401,24 +471,8 @@ impl Pages<'_> {
             ),
             None => {}
         }
-        for one in &view.items.builds {
-            let what = if one.ready {
-                tr("Put on", "Załóż")
-            } else {
-                tr("Build", "Zbuduj")
-            };
-            let who = self.name(one.champion);
-            let sub = if one.instead {
-                format!("{who} \u{b7} {}", tr("replacement", "zamiennik"))
-            } else {
-                tr(format!("For {who}"), format!("Dla: {who}"))
-            };
-            rows.push(
-                Row::new(format!("{what} {}", engine.names.item(&one.item)))
-                    .sub(sub)
-                    .lead(Lead::Item(one.item.clone())),
-            );
-        }
+        rows.extend(view.items.builds.iter().map(|one| self.to_build(one)));
+        rows.extend(view.items.gives.iter().filter_map(|one| self.to_give(one)));
         if !view.items.next.is_empty() {
             rows.push(
                 Row::new(tr("Components to look for", "Szukaj komponentów"))
@@ -430,6 +484,70 @@ impl Pages<'_> {
         }
         body.heading(tr("Now", "Teraz"));
         body.card(&rows);
+    }
+
+    /// Whom something is for, and why.
+    fn whom(&self, champion: usize, why: Option<String>) -> String {
+        let who = self.name(champion);
+        match why {
+            Some(why) => format!("{who} \u{b7} {why}"),
+            None => tr(format!("For {who}"), format!("Dla: {who}")),
+        }
+    }
+
+    fn cause(&self, cause: &Cause) -> String {
+        let name = |id: &str| self.engine.names.trait_name(id).to_owned();
+        match cause {
+            Cause::Guide => tr("from the guide", "z poradnika").into(),
+            Cause::Suits => tr("a good item here", "dobry item dla tej postaci").into(),
+            Cause::Step(id, step) => {
+                let name = name(id);
+                tr(format!("completes {step} {name}"), format!("daje {step} {name}"))
+            }
+            Cause::Trait(id) => {
+                let name = name(id);
+                tr(format!("one more {name}"), format!("jeszcze jedno {name}"))
+            }
+            Cause::Copies => tr("one more copy", "kolejna kopia").into(),
+        }
+    }
+
+    /// An item to build or to put on, with other choices at the end of the row.
+    fn to_build(&self, one: &Build) -> Row {
+        let what = if one.ready {
+            tr("Put on", "Załóż")
+        } else {
+            tr("Build", "Zbuduj")
+        };
+        let why = match &one.why {
+            Pick::Best => None,
+            Pick::Parts => Some(tr("replacement", "zamiennik").into()),
+            Pick::Has(effect) => Some(is_done(*effect).into()),
+            Pick::Team => Some(tr("room for one more champion", "miejsce na kolejną postać").into()),
+            Pick::Emblem(cause) => Some(self.cause(cause)),
+        };
+        let row = Row::new(format!("{what} {}", self.engine.names.item(&one.item)))
+            .sub(self.whom(one.champion, why))
+            .lead(Lead::Item(one.item.clone()))
+            .wrap();
+        if one.others.is_empty() {
+            return row;
+        }
+        row.trail(Trail::Text(tr("or", "lub").into()))
+            .trail(Trail::Items(one.others.clone()))
+    }
+
+    /// Something finished that waits on the bench.
+    fn to_give(&self, one: &Use) -> Option<Row> {
+        let names = &self.engine.names;
+        let what = match names.kind(&one.item) {
+            Some(Kind::Duplicator(_)) => tr("Use", "Użyj:"),
+            _ => tr("Put on", "Załóż"),
+        };
+        let row = Row::new(format!("{what} {}", names.item(&one.item)))
+            .sub(self.whom(one.champion?, Some(self.cause(&one.cause))))
+            .lead(Lead::Item(one.item.clone()));
+        Some(row.wrap())
     }
 
     fn plan(&self, body: &mut Part) {
@@ -465,10 +583,35 @@ impl Pages<'_> {
 
     fn fitting(&self, fit: &coach::Fit) -> Row {
         let comp = &self.engine.guide.comps[fit.comp];
-        self.comp_row(fit.comp, comp).sub(have_of(fit))
+        let mut sub = have_of(fit);
+        for reason in fit.why.iter().take(REASONS) {
+            sub += &format!("\n{}", self.reason(reason));
+        }
+        self.comp_row(fit.comp, comp).sub(sub).wrap()
     }
 
-    fn comp_row(&self, at: usize, comp: &Comp) -> Row {
+    fn reason(&self, reason: &Reason) -> String {
+        let engine = self.engine;
+        match reason {
+            Reason::Item(one) => {
+                let item = engine.names.item(&one.item);
+                let who = one.champion.map(|at| self.name(at).to_owned());
+                let what = match (&one.cause, who) {
+                    (Cause::Step(..) | Cause::Trait(_), _) | (_, None) => self.cause(&one.cause),
+                    (_, Some(who)) => who,
+                };
+                format!("{item} \u{b7} {what}")
+            }
+            Reason::Encounter(what) => {
+                let at = engine.live.encounter;
+                let one = at.and_then(|at| engine.encounters.list().get(at));
+                let name = one.map_or("", |one| &one.name);
+                format!("{name} \u{b7} {}", favour(*what))
+            }
+        }
+    }
+
+        fn comp_row(&self, at: usize, comp: &Comp) -> Row {
         let mut row = Row::new(&*comp.name)
             .sub(tempo(comp))
             .action(Action::Comp(Some(at)));
@@ -620,10 +763,20 @@ impl Pages<'_> {
         body.heading(tr("Show in the game", "Pokazuj w grze"));
         body.card(&[
             self.switch(tr("Plan on the board", "Plan na planszy"), Switch::Plan),
-            self.switch(tr("Tips", "Podpowiedzi"), Switch::Advice),
             self.switch(tr("Augment grades", "Oceny augmentów"), Switch::Augments),
+        ]);
+        body.heading(tr("At your own risk", "Na własne ryzyko"));
+        body.card(&[
+            self.switch(tr("Tips", "Podpowiedzi"), Switch::Advice),
             self.switch(tr("Rivals and chance", "Rywale i szansa"), Switch::Rivals),
         ]);
+        body.note(
+            tr(
+                "What to buy, build and roll for, and who is ahead. Riot's rules do not allow this to other programs, so it is off until you switch it on.",
+                "Co kupić i zbudować, kiedy rollować i kto prowadzi. Zasady Riot nie pozwalają na to innym programom, więc jest wyłączone, dopóki tego nie włączysz.",
+            ),
+            THIRD,
+        );
         body.heading(tr("Appearance", "Wygląd"));
         let sizes = tr(["Small", "Medium", "Large"], ["Mały", "Średni", "Duży"]);
         let sizes = sizes.into_iter().enumerate();
@@ -656,6 +809,11 @@ impl Pages<'_> {
             ),
             THIRD,
         );
+        self.update(body);
+        body.card(&[self.switch(
+            tr("Update by itself", "Aktualizuj sam"),
+            Switch::Updates,
+        )]);
         body.card(&[Row::new(tr("Quit", "Zakończ program"))
             .color(RED)
             .action(Action::Quit)]);
@@ -670,11 +828,7 @@ impl Pages<'_> {
                 "F8 jest zajęty przez inny program.",
             )
         };
-        let about = format!(
-            "{key}\nTFT Live {} \u{b7} {}",
-            env!("CARGO_PKG_VERSION"),
-            engine.cost
-        );
+        let about = format!("{key}\nTFT Live {}", env!("CARGO_PKG_VERSION"));
         body.small(&about, THIRD, Align::Center);
     }
 
@@ -694,9 +848,17 @@ impl Pages<'_> {
             (OWN, tab == Tab::Own, Action::Tab(Tab::Own)),
             (ACADEMY, tab == Tab::Academy, Action::Tab(Tab::Academy)),
         ]);
+        if tab == Tab::Fits && engine.live.playing {
+            let known = engine.live.encounter;
+            let name = known.map(|at| engine.encounters.list()[at].name.clone());
+            let name = name.unwrap_or_else(|| tr("Choose", "Wybierz").into());
+            body.card(&[Row::new("Encounter")
+                .trail(Trail::Text(name))
+                .opens(Screen::Encounters)]);
+        }
         let of = |source: &str| -> Vec<Row> {
             let all = engine.guide.comps.iter().enumerate();
-            let all = all.filter(|(_, comp)| comp.source == source);
+            let all = all.filter(|(at, comp)| comp.source == source && self.is_listed(*at));
             all.map(|(at, comp)| self.comp_row(at, comp)).collect()
         };
         let rows = match tab {
@@ -706,6 +868,10 @@ impl Pages<'_> {
         };
         if rows.is_empty() {
             let text = match tab {
+                Tab::Fits if !engine.settings.advice => tr(
+                    "Switch on Tips in the settings to see what fits your champions.",
+                    "Włącz Podpowiedzi w ustawieniach, a zobaczysz, co pasuje do Twoich postaci.",
+                ),
                 Tab::Fits => tr(
                     "Comps that fit your champions show up here during a match.",
                     "Tu pojawią się kompozycje pasujące do Twoich postaci w meczu.",
@@ -722,6 +888,122 @@ impl Pages<'_> {
             body.card(&[Row::new(tr("Play without a comp", "Graj bez kompozycji"))
                 .action(Action::Comp(None))]);
         }
+    }
+
+    /// Variants of a comp share one place in a list. It belongs to the chosen
+    /// one, or else to the best.
+    fn is_listed(&self, at: usize) -> bool {
+        let guide = &self.engine.guide;
+        let same = |other: &usize| guide.comps[*other].source == guide.comps[at].source;
+        let same: Vec<usize> = guide.variants(at).into_iter().filter(same).collect();
+        let chosen = self.engine.chosen().filter(|chosen| same.contains(chosen));
+        chosen.or(same.first().copied()) == Some(at)
+    }
+
+    /// What another variant does differently.
+    fn difference(&self, comp: &Comp, other: &Comp) -> String {
+        let found = comp.difference(other);
+        let names = |all: &[usize]| {
+            let names: Vec<&str> = all.iter().map(|at| self.name(*at)).collect();
+            names.join(", ")
+        };
+        let (new, gone) = (names(&found.new), names(&found.gone));
+        let mut parts = Vec::new();
+        match (new.is_empty(), gone.is_empty()) {
+            (false, false) => parts.push(tr(
+                format!("{new} instead of {gone}"),
+                format!("{new} zamiast: {gone}"),
+            )),
+            (false, true) => parts.push(tr(format!("also {new}"), format!("dodatkowo {new}"))),
+            (true, false) => parts.push(tr(format!("without {gone}"), format!("bez: {gone}"))),
+            (true, true) => {}
+        }
+        if !found.items.is_empty() {
+            let who = names(&found.items);
+            parts.push(tr(format!("other items: {who}"), format!("inne itemy: {who}")));
+        }
+        if parts.is_empty() {
+            parts.push(tr("other positions", "inne ustawienie").into());
+        }
+        first_up(&parts.join("; "))
+    }
+
+    /// All guides to the same idea, to switch between them.
+    fn variants(&self, body: &mut Part) {
+        let engine = self.engine;
+        let Some((chosen, comp)) = engine.chosen().zip(engine.comp()) else {
+            return;
+        };
+        let all = engine.guide.variants(chosen);
+        if all.len() < 2 {
+            return;
+        }
+        let rows = all.into_iter().map(|at| {
+            let other = &engine.guide.comps[at];
+            let sub = if at == chosen {
+                tr("The one you play", "Tę grasz").into()
+            } else {
+                self.difference(comp, other)
+            };
+            self.comp_row(at, other).sub(sub).wrap()
+        });
+        body.heading(tr("Variants", "Warianty"));
+        body.card(&rows.collect::<Vec<_>>());
+    }
+
+    /// Emblems for the comp: who wears them and what for.
+    fn emblems(&self, comp: &Comp) -> Vec<Row> {
+        let engine = self.engine;
+        let good = engine.facts().good_emblems(comp).into_iter();
+        let rows = good.map(|one| {
+            let cause = self.cause(&one.cause);
+            let sub = match one.champion {
+                Some(at) => format!("{} \u{b7} {cause}", self.name(at)),
+                None => first_up(&cause),
+            };
+            let row = Row::new(engine.names.item(&one.item))
+                .sub(sub)
+                .lead(Lead::Item(one.item.clone()))
+                .wrap();
+            match engine.guide.emblem_tier(&one.item) {
+                Some(tier) => row.trail(Trail::Tier(tier.to_owned())),
+                None => row,
+            }
+        });
+        rows.collect()
+    }
+
+    /// Who cuts healing, armor and magic resist, or which items would.
+    fn against(&self, comp: &Comp) -> Vec<Row> {
+        let names = &self.engine.names;
+        let found = self.engine.facts().against(Some(comp)).into_iter();
+        let rows = found.map(|(effect, source)| {
+            let row = Row::new(effect_name(effect)).wrap();
+            let later = tr("In the comp", "W kompozycji");
+            match source {
+                Source::Item(id) => {
+                    let have = tr("You have it", "Masz to");
+                    row.sub(format!("{have}: {}", names.item(&id)))
+                        .trail(Trail::Check)
+                }
+                Source::Champion(at) => {
+                    let have = tr("On your board", "Na Twojej planszy");
+                    row.sub(format!("{have}: {}", self.name(at)))
+                        .trail(Trail::Check)
+                }
+                Source::Planned(id, at) => row
+                    .sub(format!("{later}: {}", self.name(at)))
+                    .trail(Trail::Items(vec![id])),
+                Source::Later(at) => row.sub(format!("{later}: {}", self.name(at))),
+                Source::Nothing => {
+                    let all = names.recipes.keys();
+                    let all = all.filter(|id| names.effect(id) == Some(effect));
+                    row.sub(tr("Not in the comp", "Nie ma w kompozycji"))
+                        .trail(Trail::Items(all.cloned().collect()))
+                }
+            }
+        });
+        rows.collect()
     }
 
     /// The champion of a kit, its items in words and in pictures.
@@ -779,7 +1061,7 @@ impl Pages<'_> {
             .take(3)
             .map(|kit| Kit {
                 champion: kit.champion,
-                items: coach::replacements(&engine.names, Some(comp), kit.champion),
+                items: items::replacements(&engine.names, Some(comp), kit.champion),
             })
             .filter(|kit| !kit.items.is_empty())
             .collect();
@@ -787,7 +1069,15 @@ impl Pages<'_> {
             .carousel
             .iter()
             .map(|id| Row::new(engine.names.item(id)).lead(Lead::Item(id.clone())));
+        // An ordinary item stands with its champion below.
+        let core = comp.core.iter().filter(|id| {
+            let kind = engine.names.kind(id);
+            matches!(kind, Some(Kind::Emblem | Kind::Artifact | Kind::Radiant))
+        });
+        let core = core.map(|id| Row::new(engine.names.item(id)).lead(Lead::Item(id.clone())));
+        self.variants(body);
         let parts = [
+            (tr("The comp needs", "Kompozycja wymaga"), core.collect()),
             (tr("Stages", "Etapy"), text(engine.guide.hints(comp))),
             (tr("Hints", "Wskazówki"), text(&comp.tips)),
             (tr("Best items", "Najlepsze itemy"), kits(&best)),
@@ -795,6 +1085,8 @@ impl Pages<'_> {
                 tr("Good replacements", "Zamienniki, gdy nie siądą"),
                 kits(&instead),
             ),
+            (tr("Good emblems", "Dobre emblematy"), self.emblems(comp)),
+            (tr("Weaken the enemy", "Osłabianie wrogów"), self.against(comp)),
             (tr("Early game", "Na start"), kits(&comp.early)),
             (tr("From the carousel", "Z karuzeli"), carousel.collect()),
             (
@@ -817,6 +1109,30 @@ impl Pages<'_> {
             THIRD,
             Align::Center,
         );
+    }
+
+    fn encounters(&self, head: &mut Part, body: &mut Part) {
+        let engine = self.engine;
+        head.bar("Encounter");
+        body.height += 4.0;
+        body.note(
+            tr(
+                "Read from the screen in round 1-1. Choose another one if it is wrong.",
+                "Czytany z ekranu w rundzie 1-1. Jeśli się nie zgadza, wybierz inny.",
+            ),
+            SECOND,
+        );
+        let known = engine.live.encounter;
+        let row = |row: Row, at: Option<usize>| {
+            let row = row.action(Action::Encounter(at)).wrap();
+            if at == known { row.trail(Trail::Check) } else { row }
+        };
+        body.card(&[row(Row::new(tr("None or unknown", "Żaden lub nie wiem")), None)]);
+        let mut all: Vec<_> = engine.encounters.list().iter().enumerate().collect();
+        all.sort_by_key(|(_, one)| &one.name);
+        let rows = all.into_iter();
+        let rows = rows.map(|(at, one)| row(Row::new(&*one.name).sub(&*one.about), Some(at)));
+        body.card(&rows.collect::<Vec<_>>());
     }
 
     fn unlocks(&self, head: &mut Part, body: &mut Part) {
@@ -967,6 +1283,15 @@ mod tests {
         let mut engine = Engine::new();
         engine.settings.comp = Some(engine.guide.comps[0].key());
         engine.change(|settings| settings.asked.clear());
+        // A match with everything on it that takes a row.
+        engine.live.playing = true;
+        (engine.settings.advice, engine.settings.rivals) = (true, true);
+        let held = ["DA_Component_BFSword", "DA_Component_Spatula", "DA_LastWhisper"];
+        let artifact = engine.names.wearable().find(|id| id.contains("Artifact"));
+        let held = held.map(str::to_owned).into_iter().chain(artifact.cloned());
+        engine.live.items = Some(held.map(|id| (id, 2)).collect());
+        engine.set_encounter(Some(0));
+        assert!(!engine.view.items.builds.is_empty());
         let knob = |_, on| f32::from(u8::from(on));
         let mut screens = vec![
             Screen::Main,
@@ -976,6 +1301,7 @@ mod tests {
             Screen::Unlocks,
             Screen::Sheets,
             Screen::History,
+            Screen::Encounters,
         ];
         screens.extend((0..engine.guide.sheets.len()).map(Screen::Sheet));
         for (screen, polish) in screens.iter().flat_map(|one| [(*one, false), (*one, true)]) {

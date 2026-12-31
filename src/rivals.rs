@@ -11,8 +11,7 @@ use crate::{
     names::Names,
 };
 
-/// One line of the list. The name stays on the screen: it is never written to
-/// the report.
+/// One line of the list. The name stays on the screen and is never written down.
 #[derive(Clone, PartialEq)]
 pub struct Rival {
     pub name: String,
