@@ -258,6 +258,33 @@ impl Surface {
         }
     }
 
+    /// Puts the first `size` pixels of a picture over this one, moved to the
+    /// right by `shift` and faded.
+    pub fn lay(&mut self, from: &mut Self, size: [i32; 2], shift: i32, alpha: f32) {
+        let part = (alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let (to_width, from_width) = (self.size[0] as usize, from.size[0] as usize);
+        let rows = size[1].min(self.size[1]).min(from.size[1]).max(0) as usize;
+        let (to_start, from_start) = (shift.max(0) as usize, (-shift).max(0) as usize);
+        let whole = (size[0].max(0) as usize).min(from_width);
+        let columns = whole
+            .saturating_sub(from_start)
+            .min(to_width.saturating_sub(to_start));
+        let (to, from) = (self.pixels(), from.pixels());
+        for row in 0..rows {
+            let start = (row * to_width + to_start) * 4;
+            let to = &mut to[start..start + columns * 4];
+            let start = (row * from_width + from_start) * 4;
+            let from = &from[start..start + columns * 4];
+            let (to, from) = (to.as_chunks_mut::<4>().0, from.as_chunks::<4>().0);
+            for (to, from) in to.iter_mut().zip(from) {
+                let keep = 255 - u32::from(from[3]) * part / 255;
+                for (to, from) in to.iter_mut().zip(from) {
+                    *to = ((u32::from(*from) * part + u32::from(*to) * keep + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+
     pub fn raw_size([width, height]: [i32; 2]) -> SIZE {
         SIZE {
             cx: width,
@@ -739,6 +766,31 @@ mod tests {
         assert_eq!(pixel(&picture, 60, 34, 16), [0; 4]);
         let [blue, green, red, alpha] = pixel(&picture, 60, 45, 16);
         assert!(blue == 0 && red == 0 && green.abs_diff(128) < 2 && alpha.abs_diff(128) < 2);
+    }
+
+    #[test]
+    fn pictures_are_laid_over_each_other() {
+        let red = |size: [i32; 2]| {
+            let mut surface = Surface::new(size).unwrap();
+            surface.pixels().as_chunks_mut::<4>().0.fill([0, 0, 255, 255]);
+            surface
+        };
+        let mut below = red([8, 4]);
+        let mut above = Surface::new([4, 9]).unwrap();
+        above.pixels().as_chunks_mut::<4>().0.fill([128, 0, 0, 128]);
+        // Half of the blue that is half as strong, past the right edge.
+        below.lay(&mut above, [4, 2], 6, 0.5);
+        let pixels = below.pixels().to_vec();
+        assert_eq!(pixel(&pixels, 8, 5, 0), [0, 0, 255, 255]);
+        let [blue, green, red, alpha] = pixel(&pixels, 8, 7, 1);
+        assert!(blue.abs_diff(64) < 2 && green == 0 && red.abs_diff(191) < 2 && alpha > 253);
+        assert_eq!(pixel(&pixels, 8, 7, 2), [0, 0, 255, 255]);
+        // And past the left one, without any fading.
+        above.pixels().as_chunks_mut::<4>().0.fill([9, 9, 9, 255]);
+        below.lay(&mut above, [4, 4], -3, 1.0);
+        let pixels = below.pixels().to_vec();
+        assert_eq!(pixel(&pixels, 8, 0, 3), [9, 9, 9, 255]);
+        assert_eq!(pixel(&pixels, 8, 1, 3), [0, 0, 255, 255]);
     }
 
     #[test]

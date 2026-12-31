@@ -55,6 +55,12 @@ impl Motions {
         self.0.retain(|motion| motion.key != key);
     }
 
+    /// Whether a knob moves, or has just arrived.
+    pub fn has_knob(&self) -> bool {
+        let mut keys = self.0.iter().map(|motion| motion.key);
+        keys.any(|key| matches!(key, Key::Knob(_)))
+    }
+
     /// The value of the moment, or `rest` when it does not move.
     pub fn value(&self, key: Key, rest: f32, now: Instant) -> f32 {
         let motion = self.0.iter().find(|motion| motion.key == key);

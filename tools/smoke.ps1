@@ -409,6 +409,10 @@ try {
     Save-Screen "match"; Save-Panel "match"
     Push "Open(Settings)"; Push "Toggle(Animations)"; Push "Toggle(Transitions)"; Push "Back"
     Measure-Cpu "opening and closing screens" 8 { param($second) if ($second % 2) { Push "Back" } else { Push "Open(Settings)" } }
+    $middle = (Get-State).panel.place
+    Measure-Cpu "the mouse on the panel" 5 {
+        foreach ($step in 0..9) { [Native]::Point($middle[0] + 100, $middle[1] + 150 + 40 * $step); Wait-Pumping 80 }
+    }
     Push "Open(Settings)"; Save-Panel "settings"
     Expect "the settings" { param($s) $s.panel.screen -eq "Settings" }
     Push "Polish(true)"; Expect "Polish words" { param($s) $s.buy -match "do planu|kopia" -or $s.unlock -join "|" -match "kup np" }
@@ -425,7 +429,11 @@ try {
     Push "Fold"; Expect "a narrow bar" { param($s) $s.panel.size[1] -eq 40 }
     Save-Panel "bar"; Push "Fold"; Expect "the whole panel" { param($s) $s.panel.size[1] -gt 200 }
 
-    # Without a comp, then the first one that fits.
+    # Without a comp, then the first one that fits what was bought.
+    foreach ($name in "Braum", "Draven") {
+        $shop[0].Text = $name; Expect "$name in the shop" { param($s) $s.shop[0] -eq $name }
+        $shop[0].Text = ""; Expect "$name bought" { param($s) $s.shop[0] -eq "-" }
+    }
     Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps"; Push "Comp(None)"
     Expect "no comp" { param($s) $null -eq $s.comp -and $s.fits.Count -gt 0 -and $s.panel.screen -eq "Main" }
     Expect "no plan without a comp" { -not (Test-Drawing "TFT Live board") }

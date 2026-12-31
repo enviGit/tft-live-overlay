@@ -821,15 +821,18 @@ mod tests {
             .find(|spot| spot.champion == carry)
             .unwrap();
         let mut time = Instant::now();
-        let mut bench = Held::new();
         for item in &kit.items {
             time += 2 * MOVED;
-            for part in &game.names.recipes[plain(item, &game.names)] {
-                let before = bench.clone();
+            let mut bench = Held::new();
+            let parts = &game.names.recipes[plain(item, &game.names)];
+            for part in parts {
                 *bench.entry(part.clone()).or_default() += 1;
+            }
+            game.placed.see(&Held::new(), &bench, &game.names, time);
+            for part in parts {
+                let before = bench.clone();
+                *bench.get_mut(part).unwrap() -= 1;
                 game.placed.see(&before, &bench, &game.names, time);
-                game.placed.see(&bench, &before, &game.names, time);
-                bench = before;
             }
         }
         let found = game.facts().items(Some(&comp));

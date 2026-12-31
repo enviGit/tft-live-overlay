@@ -53,7 +53,7 @@ use crate::{
     lang::tr,
     live::{Engine, PLAYING_MS, WAITING_MS},
     paint::{self, Layer, Surface},
-    panel::{Frame, Panel},
+    panel::{Content, Frame, Panel, Sheet},
     screen::{game_window, keep_out},
     ui::{Action, Screen},
 };
@@ -108,9 +108,62 @@ struct App {
     shown: [i32; 2],
     grip: Option<Grip>,
     surface: Option<Surface>,
+    /// The open screen, and the last one.
+    pictures: [Option<Picture>; 2],
     painted: Option<(Frame, [i32; 2], f32)>,
     moving: bool,
     icon: HICON,
+}
+
+/// A drawn screen.
+struct Picture {
+    sheets: Vec<Sheet>,
+    scale: f32,
+    surface: Surface,
+}
+
+/// Makes room for a picture. The surface only grows, so that a movement does
+/// not need a new one each time.
+fn make_room(surface: &mut Option<Surface>, size: [i32; 2]) -> Option<&mut Surface> {
+    let old = surface.as_ref().map_or([0; 2], |surface| surface.size);
+    if old[0] < size[0] || old[1] < size[1] {
+        *surface = None;
+        *surface = Surface::new([old[0].max(size[0]), old[1].max(size[1])]);
+    }
+    surface.as_mut()
+}
+
+/// Draws a screen unless there is a picture of it already. Tells where it is.
+fn draw(
+    pictures: &mut [Option<Picture>; 2],
+    content: &Content,
+    scale: f32,
+    taken: Option<usize>,
+) -> Option<usize> {
+    let same = |known: &Option<Picture>| {
+        let known = known.as_ref();
+        known.is_some_and(|known| known.scale == scale && known.sheets == content.sheets)
+    };
+    if let Some(at) = pictures.iter().position(same) {
+        return Some(at);
+    }
+    let at = taken.map_or(0, |taken| 1 - taken);
+    let mut surface = pictures[at].take().map(|picture| picture.surface);
+    let size = in_pixels(content.size, scale);
+    make_room(&mut surface, size)?;
+    let surface = surface?;
+    let layers: Vec<Layer> = content.sheets.iter().map(Sheet::layer).collect();
+    paint::paint(&surface, size, scale, &layers).ok()?;
+    pictures[at] = Some(Picture {
+        sheets: content.sheets.clone(),
+        scale,
+        surface,
+    });
+    Some(at)
+}
+
+fn in_pixels(size: [f32; 2], scale: f32) -> [i32; 2] {
+    size.map(|side| (side * scale).ceil() as i32)
 }
 
 /// What is left to do once the app is not borrowed any more.
@@ -133,14 +186,16 @@ impl App {
     }
 
     /// Paints the window anew if it looks different, and says whether anything
-    /// still moves.
-    fn paint(&mut self, window: HWND, now: Instant) -> bool {
+    /// still moves. `fresh` when there may be something new on the screen.
+    fn paint(&mut self, window: HWND, fresh: bool, now: Instant) -> bool {
         let (scale, monitor) = (self.scale(), monitor(self.place));
         self.panel.room = (monitor.bottom - monitor.top) as f32 / scale;
-        self.panel.build(&self.engine, now);
+        if fresh || self.panel.has_knob() {
+            self.panel.build(&self.engine, now);
+        }
         let turning = self.panel.moving(now);
         let frame = self.panel.frame(&self.engine.settings, now);
-        let size = frame.size.map(|side| (side * scale).ceil() as i32);
+        let size = in_pixels(frame.size, scale);
         self.shown = fit(self.place, size, &monitor);
         let new = (frame, self.shown, scale);
         if self.painted.as_ref() != Some(&new) && self.put(window, &new.0, size, scale).is_some() {
@@ -150,15 +205,20 @@ impl App {
     }
 
     fn put(&mut self, window: HWND, frame: &Frame, size: [i32; 2], scale: f32) -> Option<()> {
-        // It only grows, so that a movement does not need a new one each time.
-        let large = |surface: &Surface| surface.size[0] >= size[0] && surface.size[1] >= size[1];
-        if !self.surface.as_ref().is_some_and(large) {
-            let old = self.surface.take().map_or([0; 2], |surface| surface.size);
-            self.surface = Surface::new([old[0].max(size[0]), old[1].max(size[1])]);
+        let mut places = [None; 2];
+        for (at, content) in frame.contents.iter().enumerate() {
+            places[at] = Some(draw(&mut self.pictures, content, scale, places[0])?);
         }
-        let surface = self.surface.as_ref()?;
-        let layers: Vec<Layer> = frame.sheets.iter().map(|sheet| sheet.layer()).collect();
+        let surface = make_room(&mut self.surface, size)?;
+        let layers: Vec<Layer> = frame.under.iter().map(Sheet::layer).collect();
         paint::paint(surface, size, scale, &layers).ok()?;
+        for (content, at) in frame.contents.iter().zip(places) {
+            let picture = self.pictures[at?].as_mut()?;
+            let shift = (content.shift * scale).round() as i32;
+            let part = in_pixels(content.size, scale);
+            let part = [part[0], part[1].min(size[1])];
+            surface.lay(&mut picture.surface, part, shift, content.alpha);
+        }
         let [x, y] = self.shown;
         let (place, source, size) = (POINT { x, y }, POINT::default(), Surface::raw_size(size));
         let blend = BLENDFUNCTION {
@@ -377,6 +437,7 @@ pub fn run() -> Result<()> {
             shown: [0; 2],
             grip: None,
             surface: None,
+            pictures: [None, None],
             painted: None,
             moving: false,
             icon,
@@ -465,7 +526,7 @@ fn refresh(window: HWND) {
         app.in_menu
     });
     let Some(in_menu) = in_menu else { return };
-    animate(window);
+    paint(window, true);
     if !in_menu {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
         // SAFETY: the window belongs to this thread. The app is not borrowed,
@@ -485,9 +546,13 @@ fn write_trace() {
 
 /// Paints the moment, and keeps going for as long as something moves.
 fn animate(window: HWND) {
+    paint(window, false);
+}
+
+fn paint(window: HWND, fresh: bool) {
     let timer = with_app(|app| {
         // Nobody sees it.
-        let moving = !app.engine.hidden && app.paint(window, Instant::now());
+        let moving = !app.engine.hidden && app.paint(window, fresh, Instant::now());
         let change = moving != app.moving;
         app.moving = moving;
         change.then_some(moving)

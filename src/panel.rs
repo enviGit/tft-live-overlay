@@ -45,11 +45,24 @@ impl Sheet {
     }
 }
 
+/// One screen without anything behind it. As long as it stays the same, its
+/// picture is only moved and faded, which is far cheaper than drawing it.
+#[derive(Debug, PartialEq)]
+pub struct Content {
+    pub size: [f32; 2],
+    pub sheets: Vec<Sheet>,
+    pub shift: f32,
+    pub alpha: f32,
+}
+
 /// Everything there is to paint.
 #[derive(Debug, PartialEq)]
 pub struct Frame {
     pub size: [f32; 2],
-    pub sheets: Vec<Sheet>,
+    /// What lies below the screens.
+    pub under: Vec<Sheet>,
+    /// The one that leaves and the one that is open.
+    pub contents: Vec<Content>,
 }
 
 /// The screen that is on its way out.
@@ -100,7 +113,10 @@ impl Panel {
     /// Builds the open screen from what is known now.
     pub fn build(&mut self, engine: &Engine, now: Instant) {
         let small = engine.is_small();
-        let turned = self.small.replace(small).is_some_and(|before| before != small);
+        let turned = self
+            .small
+            .replace(small)
+            .is_some_and(|before| before != small);
         if turned && self.screen == Screen::Main {
             self.leave(0.0, &engine.settings, now);
         }
@@ -263,6 +279,11 @@ impl Panel {
         }
     }
 
+    /// Whether the screen itself changes with every picture.
+    pub fn has_knob(&self) -> bool {
+        self.motions.has_knob()
+    }
+
     /// Forgets what has arrived. Tells whether anything still moves.
     pub fn moving(&mut self, now: Instant) -> bool {
         let moving = self.motions.moving(now);
@@ -286,7 +307,7 @@ impl Panel {
         let whole = Rect::new(0.0, 0.0, width, height);
         let radius = RADIUS.min(height / 2.0);
         let back = if settings.transparency { 0.86 } else { 1.0 };
-        let mut sheets = vec![Sheet {
+        let mut under = vec![Sheet {
             ops: vec![
                 Op::Box {
                     at: whole,
@@ -304,35 +325,49 @@ impl Panel {
             shift: [0.0; 2],
             alpha: 1.0,
         }];
+        let mut contents = Vec::new();
         let mut way = 0.0;
         if let Some(old) = leaving {
             way = old.way;
             let alpha = (1.0 - 1.4 * part).max(0.0);
-            let shift = -way * GLIDE * part;
-            put(
-                &mut sheets,
-                &old.scene,
-                old.scroll,
-                [width, height],
-                shift,
-                alpha,
-            );
+            contents.push(self.content(&old.scene, old.scroll, -way * GLIDE * part, alpha));
         }
         let scroll = self.scrolled(now);
         let shift = way * GLIDE * (1.0 - part);
-        self.lights(&mut sheets, scroll, [width, height], [shift, part], now);
-        put(
-            &mut sheets,
-            &self.scene,
-            scroll,
-            [width, height],
-            shift,
-            part,
-        );
-        self.bar(&mut sheets, scroll, height, part);
+        contents.push(self.content(&self.scene, scroll, shift, part));
+        self.lights(&mut under, scroll, [width, height], [shift, part], now);
+        self.bar(&mut under, scroll, height, part);
         Frame {
             size: [width, height],
-            sheets,
+            under,
+            contents,
+        }
+    }
+
+    /// One screen: the head stays, the body scrolls under it.
+    fn content(&self, scene: &Scene, scroll: f32, shift: f32, alpha: f32) -> Content {
+        let (width, height) = (scene.width, self.height_of(scene));
+        let head = scene.head.height;
+        let whole = Rect::new(0.0, 0.0, width, height);
+        let below = Rect::new(0.0, head, width, (height - head).max(0.0));
+        let parts = [
+            (&scene.body, below, head - scroll),
+            (&scene.head, whole, 0.0),
+        ];
+        let sheets = parts
+            .into_iter()
+            .filter(|(part, ..)| !part.ops.is_empty())
+            .map(|(part, clip, y)| Sheet {
+                ops: part.ops.clone(),
+                clip: Some(clip),
+                shift: [0.0, y],
+                alpha: 1.0,
+            });
+        Content {
+            size: [width, height],
+            sheets: sheets.collect(),
+            shift,
+            alpha,
         }
     }
 
@@ -426,36 +461,6 @@ impl Panel {
     }
 }
 
-/// One screen: the head stays, the body scrolls under it.
-fn put(
-    sheets: &mut Vec<Sheet>,
-    scene: &Scene,
-    scroll: f32,
-    [width, height]: [f32; 2],
-    shift: f32,
-    alpha: f32,
-) {
-    if alpha <= 0.0 {
-        return;
-    }
-    let head = scene.head.height;
-    let whole = Rect::new(0.0, 0.0, width, height);
-    let below = Rect::new(0.0, head, width, (height - head).max(0.0));
-    for (part, clip, y) in [
-        (&scene.body, below, head - scroll),
-        (&scene.head, whole, 0.0),
-    ] {
-        if !part.ops.is_empty() {
-            sheets.push(Sheet {
-                ops: part.ops.clone(),
-                clip: Some(clip),
-                shift: [shift, y],
-                alpha,
-            });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -534,8 +539,11 @@ mod tests {
         assert!(start < middle && middle < end.size[1]);
         assert_eq!(end.size, panel.size());
         // Both of them, and at the end only the new one.
-        let sheets = panel.frame(&settings, now + PAGE_TIME / 4).sheets.len();
-        assert_eq!((sheets, end.sheets.len()), (5, 3));
+        let both = panel.frame(&settings, now + PAGE_TIME / 4).contents;
+        assert!(both.len() == 2 && both[0].alpha > 0.0 && both[0].shift < 0.0);
+        assert_eq!((end.contents.len(), end.contents[0].shift), (1, 0.0));
+        // The pictures stay the same all the time.
+        assert_eq!(both[1].sheets, end.contents[0].sheets);
         assert!(!panel.moving(now + PAGE_TIME) && panel.leaving.is_none());
 
         settings.transitions = false;
@@ -553,7 +561,7 @@ mod tests {
         panel.turn(Switch::Plan, true, &settings, now);
         assert!(panel.moving(now));
         let lit = panel.frame(&settings, now + LIGHT_TIME);
-        assert_eq!(lit.sheets.len(), 4);
+        assert_eq!(lit.under.len(), 2);
 
         settings.animations = false;
         let mut still = self::panel(3);
@@ -563,7 +571,7 @@ mod tests {
         // The light is there all the same.
         assert_eq!(still.frame(&settings, now), lit);
         still.point(None, &settings, now);
-        assert_eq!(still.frame(&settings, now).sheets.len(), 3);
+        assert_eq!(still.frame(&settings, now).under.len(), 1);
     }
 
     #[test]
@@ -580,6 +588,6 @@ mod tests {
         };
         let frame = panel.frame(&SETTINGS(), Instant::now());
         assert_eq!(frame.size, [150.0, PILL]);
-        assert_eq!(frame.sheets.len(), 1);
+        assert_eq!((frame.under.len(), frame.contents.len()), (1, 1));
     }
 }

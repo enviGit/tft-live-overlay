@@ -497,9 +497,7 @@ mod tests {
             .iter()
             .filter(|sample| sample.label.starts_with('g'));
         let small = gold.filter(|sample| sample.image.width <= 100);
-        let middles: Vec<f32> = small
-            .map(gold_middle)
-            .collect();
+        let middles: Vec<f32> = small.map(gold_middle).collect();
         let (low, high) = middles
             .iter()
             .fold((f32::MAX, f32::MIN), |(low, high), at| {
