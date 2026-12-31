@@ -1,0 +1,17 @@
+/target/
+/dist/
+**/*.rs.bk
+*.pdb
+
+# Local settings, caches and screenshots
+user.json
+*.local.json
+/cache/
+/captures/
+.env
+.claude/
+
+# Editors
+.zed/
+.vscode/
+.idea/
