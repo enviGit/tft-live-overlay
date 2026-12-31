@@ -787,13 +787,13 @@ fn inside(part: Part, whole: Part) -> Part {
 
 /// How the sentence with the price starts in the languages of the program. The
 /// Polish game has two words for it, German an "ö" that OCR may lose.
-const SALE: [&str; 5] = ["sell", "sprzed", "vend", "erlös", "erlos"];
+const SALE_WORDS: [&str; 5] = ["sell", "sprzed", "vend", "erlös", "erlos"];
 
 /// The price in "Sell for 8g" or "Sprzedaj za 8 szt. zlota".
 fn sale(lines: &[Line]) -> Option<u32> {
     lines.iter().find_map(|line| {
         let text = text(line).to_lowercase();
-        if !SALE.iter().any(|word| text.contains(word)) {
+        if !SALE_WORDS.iter().any(|word| text.contains(word)) {
             return None;
         }
         let digits = text.trim_start_matches(|c: char| !c.is_ascii_digit());
