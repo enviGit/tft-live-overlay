@@ -1,0 +1,60 @@
+# How it works
+
+As of 2026-12-31, set 19. Since November 2026 TFT has its own client on Unreal Engine 5, which offers no local API.
+
+## Where the data comes from
+
+| Data | Source | When it changes |
+|---|---|---|
+| Start and end of a match, mode, planning or combat | log of the TFT client | at once |
+| HP, boards of all players, stars, items | statistics file of the TFT client | when a combat starts |
+| Round, level, XP, gold, shop, augments, items on the bench | small parts of the screen | usually within a second |
+| Comps, grades of augments | [TFTAcademy](https://tftacademy.com/), guides from BunnyMuffins that come with the program | twice a day at most |
+| Icons | [Riot Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon) | with a patch |
+
+Nothing about the player or the match is sent anywhere.
+
+### Files of the client
+
+Both lie in `%LOCALAPPDATA%\TFT\Saved\Logs\` and are only read.
+
+- `TFTEoGStats.json` holds HP, place and board of every player: champions, stars, items. It has no bench, positions, gold, level or round. The client writes it when a combat starts, so during planning it shows the board of the last fight.
+- `TFT.log` tells when a match starts and ends, its mode and phases. It also holds sign-in data and chat, so the program picks out the few lines it knows and keeps nothing else.
+
+Riot does not document either file and may change or drop them in any patch. That is the weakest point of this approach.
+
+### Parts of the screen
+
+- A part is copied, reduced and compared with how it looked before. Only a change that has settled is read.
+- Round and gold are read by the shape of their digits. The rest goes through the text recognition of Windows.
+- Items on the bench are found by comparing them with the icons.
+- The program's own window is left out of its pictures, so it can lie anywhere. That needs Windows 10 version 2004 or newer.
+- When a menu, the Team Planner or a choice of augments covers the board, the drawings on the game go away.
+
+## What is a guess
+
+- **Bench.** Champions that were bought are remembered from the shop, and sales from the price on the screen. One from a carousel stays unknown until it fights.
+- **Chance to win** comes from stars, items, costs and traits of both boards. The program does not know who is next.
+- **Double Up.** The partner is recognised by the shared HP.
+- **Advice** follows plain rules from the guide of the comp, not statistics.
+
+## Why not something else
+
+| Source | Why not |
+|---|---|
+| Game memory | Not allowed, and blocked by Riot for third-party programs since October 2026 ([announcement](https://support.riotgames.com/en-us/riot/performance/game-memory-access-removed-for-third-party-apps)) |
+| Overwolf Game Events | Needs a public app with their ads or subscriptions ([requirements](https://dev.overwolf.com/ow-native/getting-started/guidelines-and-requirements)) |
+| Live Client Data, port 2999 | Documented for League only ([docs](https://developer.riotgames.com/docs/lol)); the TFT client does not serve it |
+| API of the League client | Knows nothing about a running TFT match |
+
+The layout of the client's files was first described by other open projects: [Amberstone](https://github.com/Remus3/Amberstone), [test-trackers](https://github.com/pablopopeye2/test-trackers) and [tft-archipelago](https://github.com/Alpaka623/tft-archipelago).
+
+## Riot's rules
+
+[Riot's policy for TFT](https://developer.riotgames.com/docs/tft) allows fixed lists of comps, items and positions, also during a match. It does not allow advice that depends on the state of the game, nor showing what opponents do. The program does both when "Tips" and "Rivals and chance" are on, so using them is at your own risk. Riot's documents do not mention reading the client's files or the screen. That is not a permission.
+
+## Tests
+
+Every change is built on GitHub Actions. `tools/smoke.ps1` starts the real program against a simulated match: a window at 1920x1080 with texts where the game has them, and files in the format of the client. It checks what the program understood, takes screenshots and measures processor time. The reading of digits is also tested on pictures from recorded games.
+
+This does not replace a real match.
