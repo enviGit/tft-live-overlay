@@ -49,8 +49,8 @@ Riot n'autorise pas d'autres programmes à conseiller selon l'état de la partie
 | | Un cœur du processeur | |
 |---|---|---|
 | En attente du jeu | 0,01 % | |
-| Moment calme d'une partie | 0,6 % | |
-| Les PO et la boutique changent sans arrêt | 2 % | |
+| Moment calme d'une partie | 0,8 % | |
+| Les PO et la boutique changent sans arrêt | 2,5 % | |
 | Tout l'écran clignote | 8 % | |
 | Mémoire | | 45 Mo |
 | Téléchargement | | 1 Mo |
