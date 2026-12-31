@@ -694,7 +694,11 @@ impl Engine {
             }
             let facts = self.facts();
             view.spare = comp.and_then(|comp| facts.spare(comp));
-            left = view.spare.as_ref().zip(comp).map(|(one, comp)| one.left(comp));
+            left = view
+                .spare
+                .as_ref()
+                .zip(comp)
+                .map(|(one, comp)| one.left(comp));
             // Whoever is not needed gets no items.
             let wearers = left.as_ref().or(comp);
             view.items = facts.items(wearers);

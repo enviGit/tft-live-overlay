@@ -47,7 +47,12 @@ impl Facts<'_> {
 
     /// How many of these have a trait.
     fn with(&self, champions: &[usize], id: &str) -> usize {
-        let has = |at: &&usize| self.names.champions[**at].traits.iter().any(|own| own == id);
+        let has = |at: &&usize| {
+            self.names.champions[**at]
+                .traits
+                .iter()
+                .any(|own| own == id)
+        };
         champions.iter().filter(has).count()
     }
 
@@ -79,7 +84,7 @@ impl Facts<'_> {
             });
             let options = needless.filter_map(|champion| {
                 let left: Vec<usize> = board.iter().copied().filter(|at| *at != champion).collect();
-                let (gain, instead) = self.instead(champion, &left, given)?;
+                let (gain, instead) = self.in_place_of(champion, &left, given)?;
                 let spare = Spare {
                     emblem: emblem.to_owned(),
                     champion,
@@ -89,11 +94,18 @@ impl Facts<'_> {
             });
             options.max_by_key(|(worth, _)| *worth)
         });
-        found.max_by_key(|(worth, _)| *worth).map(|(_, spare)| spare)
+        found
+            .max_by_key(|(worth, _)| *worth)
+            .map(|(_, spare)| spare)
     }
 
     /// Champions that are worth as much and switch on another step of a trait.
-    fn instead(&self, champion: usize, left: &[usize], given: &str) -> Option<(usize, Vec<usize>)> {
+    fn in_place_of(
+        &self,
+        champion: usize,
+        left: &[usize],
+        given: &str,
+    ) -> Option<(usize, Vec<usize>)> {
         let all = &self.names.champions;
         let can_be_had = |at: usize| all[at].unlock.is_none() || self.hand.is_unlocked(at);
         let gain = |at: usize| -> usize {
@@ -122,18 +134,23 @@ impl Facts<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::coach::testing::Game;
 
     fn emblem_of(game: &Game, id: &str) -> String {
         let mut all = game.names.emblems();
-        all.find(|emblem| game.names.trait_of(emblem) == Some(id)).unwrap().clone()
+        all.find(|emblem| game.names.trait_of(emblem) == Some(id))
+            .unwrap()
+            .clone()
     }
 
     #[test]
     fn a_rock_emblem_frees_the_place_of_pyke() {
         let mut game = Game::new();
-        let comp = game.guide.comps.iter().find(|comp| comp.name == "Trickshot Vayne");
+        let comp = game
+            .guide
+            .comps
+            .iter()
+            .find(|comp| comp.name == "Trickshot Vayne");
         let comp = comp.unwrap().clone();
         assert_eq!(game.facts().spare(&comp), None);
         let emblem = emblem_of(&game, "Rock");
@@ -163,7 +180,9 @@ mod tests {
             for emblem in &all {
                 game.items.clear();
                 game.hold(&[emblem]);
-                let Some(spare) = game.facts().spare(&comp) else { continue };
+                let Some(spare) = game.facts().spare(&comp) else {
+                    continue;
+                };
                 assert_ne!(comp.carry, Some(spare.champion), "{}", comp.name);
                 assert!(!spare.instead.is_empty());
                 let mut planned = comp.clone();
