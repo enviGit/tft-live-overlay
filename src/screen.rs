@@ -6,6 +6,7 @@
 use std::{
     collections::BTreeMap,
     ffi::c_void,
+    sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
@@ -64,6 +65,10 @@ const fn part(x: f32, y: f32, w: f32, h: f32) -> Part {
 // places at the bottom are those of a ranked match, and `Eyes` adds the shift.
 /// The round stands on the left in Tocker's Trials, more so from stage 2 on.
 const ROUND: Part = part(0.335, 0.0, 0.135, 0.036);
+/// Everything at the bottom that is read all the time, however it is shifted:
+/// the bar, the names in the shop and the button for new cards. One copy of it
+/// costs less than one of each.
+const BOTTOM: Part = part(0.11, 0.812, 0.71, 0.186);
 /// The bar above the shop with the level and the gold, however it is shifted.
 const BAR: Part = part(0.11, 0.812, 0.49, 0.036);
 const LEVEL: Part = part(0.14, 0.812, 0.10, 0.036);
@@ -147,7 +152,7 @@ pub const CHEAPER: u32 = 2;
 /// All of the cards are searched after so many tries with the names alone.
 const WHOLE_EVERY: u32 = 3;
 /// Quick looks at the shop go on for so long after it changed in a fight.
-const BUSY: Duration = Duration::from_secs(8);
+const BUSY: Duration = Duration::from_secs(3);
 /// Names and numbers change from one picture of the game to the next, without
 /// steps in between. Two looks that agree are enough, unless both of them show
 /// the same picture.
@@ -489,6 +494,15 @@ impl<T> Default for Steady<T> {
 }
 
 impl<T: Copy + PartialEq> Steady<T> {
+    /// There is a new value, and the next look may confirm it.
+    fn is_settling(&self, now: Instant) -> bool {
+        self.misses == 0
+            && self.next != self.known
+            && self
+                .since
+                .is_some_and(|since| now.duration_since(since) < SETTLES * 8)
+    }
+
     /// Returns the value when it is a new one and has settled.
     fn see(&mut self, new: Option<T>, now: Instant) -> Option<T> {
         self.misses = if new.is_some() { 0 } else { self.misses + 1 };
@@ -640,9 +654,11 @@ impl Eyes {
         self.raw_gold = None;
     }
 
-    /// Whether the player seems to buy or to roll.
+    /// Whether the player seems to buy or to roll, or the gold has just changed.
     pub fn is_busy(&self) -> bool {
-        self.clear == Some(true) && self.away == 0 && self.glance.is_busy(Instant::now(), BUSY)
+        let now = Instant::now();
+        let is_new = self.gold.is_settling(now) || self.watches.shop.is_settling(now);
+        self.clear == Some(true) && self.away == 0 && (is_new || self.glance.is_busy(now, BUSY))
     }
 
     /// Whether the next look had better be at everything.
@@ -671,7 +687,8 @@ impl Eyes {
             return Ok(seen);
         }
         let (fit, height) = size(&area);
-        let image = capture(&place(&area, GOLD), fit, u32::MAX)?;
+        let bottom = capture(&place(&area, BOTTOM), fit, u32::MAX)?;
+        let image = bottom.part(inside(GOLD, BOTTOM));
         let read = |image: &Image| digits::gold(image, height * GOLD_DIGIT);
         let found = self.quick_gold.find(&image, read);
         if found.is_none() && free(BACK) && self.see_back(&area, &mut seen)? {
@@ -682,7 +699,7 @@ impl Eyes {
         // Only a look at everything decides that the gold is gone.
         if self.raw_gold.is_some() {
             self.believe_gold(&mut seen);
-            self.see_shop(&area, self.told, names, &mut seen)?;
+            self.see_shop(&area, &bottom, self.told, names, &mut seen)?;
         }
         Ok(seen)
     }
@@ -765,13 +782,13 @@ impl Eyes {
             let image = capture(&place(&area, ROUND), fit, u32::MAX)?;
             signs.round = self.see_round(&image, height * ROUND_DIGIT, &mut seen);
         }
-        let bar = if free(BAR) {
-            Some(capture(&place(&area, BAR), fit, u32::MAX)?)
+        let bottom = if free(BAR) || free(SHOP) {
+            Some(capture(&place(&area, BOTTOM), fit, u32::MAX)?)
         } else {
             None
         };
-        if let Some(bar) = &bar {
-            let strip = bar.part(inside(GOLD, BAR));
+        if let Some(bottom) = bottom.as_ref().filter(|_| free(BAR)) {
+            let strip = bottom.part(inside(GOLD, BOTTOM));
             signs.gold = self.see_gold(&strip, height * GOLD_DIGIT, usual, &mut seen);
         }
         if free(ROUND) || free(BAR) {
@@ -800,20 +817,23 @@ impl Eyes {
         }
 
         // Behind a menu everything keeps the value it had.
-        if self.clear != Some(false) && !self.choosing {
-            if let Some(bar) = &bar {
-                let level = bar.part(inside(LEVEL.moved(shift), BAR));
+        if self.clear != Some(false)
+            && !self.choosing
+            && let Some(bottom) = &bottom
+        {
+            if free(BAR) {
+                let level = bottom.part(inside(LEVEL.moved(shift), BOTTOM));
                 self.see_level(&level, &names.xp, &mut seen)?;
             }
             if extras.bench.is_some()
                 && self.looks.is_multiple_of(REROLL_EVERY)
                 && free(REROLL.moved(shift))
             {
-                let image = capture(&place(&area, REROLL.moved(shift)), fit, u32::MAX)?;
+                let image = bottom.part(inside(REROLL.moved(shift), BOTTOM));
                 self.see_rerolls(&image, height, &mut seen);
             }
             if free(SHOP) {
-                self.see_shop(&area, shift, names, &mut seen)?;
+                self.see_shop(&area, bottom, shift, names, &mut seen)?;
             }
         }
         if self.clear != Some(false)
@@ -1027,16 +1047,17 @@ impl Eyes {
     fn see_shop(
         &mut self,
         area: &RECT,
+        bottom: &Image,
         shift: f32,
         names: &Names,
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
-        let row = place(area, SHOP.moved(shift));
-        let small = capture(&row, 1.0, self.ocr.max_side)?;
+        let small = bottom.part(inside(SHOP.moved(shift), BOTTOM));
         self.see_cards(&small, names, seen)?;
         if !self.watches.shop.is_due(small.look(6), Instant::now()) {
             return Ok(());
         }
+        let row = place(area, SHOP.moved(shift));
         let large = capture(&row, 2.0, self.ocr.max_side)?;
         let shop = self.read_shop(&large, &small, names)?;
         let whole = shop != Shop::default() && !shop.contains(&Card::Unread);
@@ -1255,8 +1276,16 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
+static COPIES: AtomicU32 = AtomicU32::new(0);
+
+/// Copies of the screen so far, for tests.
+pub fn copies() -> u32 {
+    COPIES.load(Ordering::Relaxed)
+}
+
 /// Copies a part of the screen, enlarged `scale` times, within `max_side` pixels.
 fn capture(from: &RECT, scale: f32, max_side: u32) -> Result<Image, String> {
+    COPIES.fetch_add(1, Ordering::Relaxed);
     let (w, h) = (from.right - from.left, from.bottom - from.top);
     let fit = (max_side as f32 / w.max(h) as f32).min(scale);
     let out_w = ((w as f32 * fit) as i32).max(1);

@@ -38,7 +38,8 @@ Riot does not document these files and may change or drop them in any patch. Tha
 ### Parts of the screen
 
 - A part is copied, reduced and compared with how it looked before. Only a change that has settled is read.
-- All of this happens on a thread of its own (`src/sight.rs`), so the panel answers the mouse in the meantime. While you plan, the shop and the gold are looked at about fifteen times a second, and everything else less often. In a fight this lasts only for some seconds after the shop has changed.
+- All of this happens on a thread of its own (`src/sight.rs`), so the panel answers the mouse in the meantime. During a match it looks two or three times a second. From the moment when the gold or the shop changes until three seconds after the last change, it looks at these two about eight times a second.
+- Every copy of the screen makes Windows put the picture together once more. That is work for the graphics card and does not show up as work of this program, so parts that lie side by side are copied as one, and nothing is copied more often without a reason.
 - Gold, XP and the names in the shop change from one picture of the game to the next, without steps or a fade (measured in two recordings at 60 pictures a second). So two looks in a row that agree are enough.
 - Round and gold are read by the shape of their digits. The rest goes through the text recognition of Windows.
 - Items on the bench are found by comparing them with the icons.
@@ -50,7 +51,7 @@ Riot does not document these files and may change or drop them in any patch. Tha
 
 ## What is a guess
 
-- **Bench.** Champions that were bought are remembered from the shop, and sales from the price on the screen. While you roll, the program compares the cards with your gold many times a second. One from a carousel stays unknown until it fights.
+- **Bench.** Champions that were bought are remembered from the shop, and sales from the price on the screen. While you roll, the program compares the cards with your gold several times a second. One from a carousel stays unknown until it fights.
 - **Chance to win** comes from stars, items, costs and traits of both boards. The program does not know who is next.
 - **Double Up.** The partner is recognised by the shared HP. The grade of a comp comes from its average place there, and a comp on few boards is pulled to the middle. SeeMeta counts a few thousand matches and names comps in its own way, so the program matches them by champions: two thirds of the board and the carry have to agree. About three in five guides find a counterpart, the others keep their general tier. Comps for a single augment get no grade.
 - **Who plays what.** The comp of a rival is the guide with the most champions in common, four at least and half of the board. AD or AP goes by who wears the items.

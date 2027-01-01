@@ -34,6 +34,7 @@ pub enum Switch {
     Transparency,
     Animations,
     Transitions,
+    KeepComp,
     Shots,
     Updates,
 }
@@ -45,6 +46,10 @@ pub const KEYS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 pub struct Settings {
     /// See `Comp::key`.
     pub comp: Option<String>,
+    /// A match was played with it.
+    pub is_played: bool,
+    /// It stays when the match is over.
+    pub keep_comp: bool,
     /// Keys of the comps that stay at the top of the lists.
     pub pinned: Vec<String>,
     /// Ids of locked champions to help with.
@@ -101,6 +106,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             comp: None,
+            is_played: false,
+            keep_comp: false,
             pinned: Vec::new(),
             asked: Vec::new(),
             plan: true,
@@ -188,6 +195,7 @@ impl Settings {
             Switch::Transparency => &mut self.transparency,
             Switch::Animations => &mut self.animations,
             Switch::Transitions => &mut self.transitions,
+            Switch::KeepComp => &mut self.keep_comp,
             Switch::Shots => &mut self.shots,
             Switch::Updates => &mut self.updates,
         }
@@ -239,6 +247,8 @@ impl Settings {
         let language = data["language"].as_str().unwrap_or(before);
         Self {
             comp: data["comp"].as_str().map(str::to_owned),
+            is_played: switch("is_played", default.is_played),
+            keep_comp: switch("keep_comp", default.keep_comp),
             pinned: texts(&data["pinned"]),
             asked: texts(&data["asked"]),
             plan: switch("plan", default.plan),
@@ -274,6 +284,8 @@ impl Settings {
     fn data(&self) -> Value {
         json!({
             "comp": self.comp,
+            "is_played": self.is_played,
+            "keep_comp": self.keep_comp,
             "pinned": self.pinned,
             "asked": self.asked,
             "plan": self.plan,
@@ -360,6 +372,8 @@ mod tests {
     fn settings_survive_and_gaps_are_filled() {
         let chosen = Settings {
             comp: Some("BunnyMuffins/Test".into()),
+            is_played: true,
+            keep_comp: true,
             pinned: vec!["TFTAcademy/Test".into()],
             asked: vec!["DA_Pyke19".into()],
             rivals: true,

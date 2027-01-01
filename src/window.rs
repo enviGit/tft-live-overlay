@@ -774,7 +774,7 @@ fn tick(window: HWND) {
         let covers = !app.out && !app.engine.hidden;
         // Where pictures show the panel, nobody knows where it will be.
         if covers && (app.moving || app.grip.is_some()) {
-            return (None, false);
+            return None;
         }
         let own = covers.then_some(&place);
         app.looks = app.looks.wrapping_add(1);
@@ -787,22 +787,29 @@ fn tick(window: HWND) {
             app.engine.stands_at(&place);
             app.engine.tick(own)
         };
+        Some(changed)
+    });
+    if let Some(Some(changed)) = update {
+        keep_pace(window);
+        show(window, changed);
+    }
+}
+
+/// Sets when the next look comes. What was just seen may not wait.
+fn keep_pace(window: HWND) {
+    let timer = with_app(|app| {
         let wanted = app.engine.pace();
         let timer = (app.pace != Some(wanted)).then_some(wanted.milliseconds);
         app.pace = Some(wanted);
         if timer.is_some() && app.grip.is_none() {
             app.hold(None);
         }
-        (timer, changed)
+        timer
     });
-    let Some((timer, changed)) = update else {
-        return;
-    };
-    if let Some(milliseconds) = timer {
+    if let Some(Some(milliseconds)) = timer {
         // SAFETY: the window belongs to this thread.
         unsafe { SetTimer(Some(window), LOOK, milliseconds, None) };
     }
-    show(window, changed);
 }
 
 /// Brings the panel and the drawings on the game up to date.
@@ -1079,6 +1086,7 @@ unsafe extern "system" fn procedure(
         WM_TIMER => animate(window),
         SEEN => {
             let changed = with_app(|app| app.engine.hear());
+            keep_pace(window);
             show(window, changed == Some(true));
         }
         WM_LBUTTONDOWN => button_down(window, lparam),

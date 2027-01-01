@@ -312,6 +312,7 @@ impl Pages<'_> {
             let mut rows = vec![self.chosen()];
             if engine.comp().is_some() {
                 rows.push(self.copy());
+                rows.push(self.without());
             }
             body.card(&rows);
             self.update(body);
@@ -420,6 +421,10 @@ impl Pages<'_> {
         } else {
             row.lead(Lead::Tier(comp.tier.clone()))
         }
+    }
+
+    fn without(&self) -> Row {
+        Row::new(tr("Play without a comp")).action(Action::Comp(None))
     }
 
     /// Hands the comp over to the game's own planner.
@@ -1337,6 +1342,7 @@ impl Pages<'_> {
             Row::new(tr("Region"))
                 .trail(Trail::Text(region.to_owned()))
                 .opens(Screen::Regions),
+            self.switch(tr("Keep the comp after a match"), Switch::KeepComp),
         ]);
         let views = tr(
             "Full, Compact and Bar lie on the game. Wide is a window for a second monitor, with everything side by side.",
@@ -1503,7 +1509,7 @@ impl Pages<'_> {
             body.small(&source, THIRD, Align::Center);
         }
         if engine.comp().is_some() {
-            body.card(&[Row::new(tr("Play without a comp")).action(Action::Comp(None))]);
+            body.card(&[self.without()]);
         }
     }
 

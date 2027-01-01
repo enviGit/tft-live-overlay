@@ -23,7 +23,7 @@ use crate::{
     bench::Bench,
     encounters::Encounters,
     names::Names,
-    screen::{Extras, Eyes, Seen, pointed_card},
+    screen::{Extras, Eyes, Seen, copies, pointed_card},
 };
 
 /// The names that can stand on the screen.
@@ -92,8 +92,9 @@ pub struct State {
     pub is_lost: bool,
     /// The next look had better be at everything.
     pub is_curious: bool,
-    /// Text recognitions so far, for tests.
+    /// Text recognitions and copies of the screen so far, for tests.
     pub texts: u32,
+    pub copies: u32,
 }
 
 pub struct Report {
@@ -254,6 +255,7 @@ fn look(eyes: &mut Eyes, texts: &Texts, bench: &mut Bench, row: &Bench, order: &
             is_lost: eyes.is_lost(),
             is_curious: eyes.is_curious(),
             texts: eyes.texts,
+            copies: copies(),
         },
     }
 }

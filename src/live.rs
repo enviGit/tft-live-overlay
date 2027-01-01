@@ -60,21 +60,23 @@ const WAITING: Pace = Pace {
     milliseconds: 2000,
     whole: 1,
 };
-/// A fight, or something else is in front of the game.
+/// A match runs.
 const CALM: Pace = Pace {
     milliseconds: 400,
     whole: 1,
 };
-/// The player may buy and roll at any moment. In a fight this is for those who
-/// have just done it.
-const PLANNING: Pace = Pace {
-    milliseconds: 65,
-    whole: 5,
+/// The player buys or rolls, or something has just changed. Every look makes
+/// Windows put the screen together once more, which costs the graphics card and
+/// does not show up as work of this program. So nobody looks this often for
+/// nothing.
+const BUSY: Pace = Pace {
+    milliseconds: 130,
+    whole: 3,
 };
 /// A choice of augments may come up or is there.
 const CHOOSING: Pace = Pace {
-    milliseconds: 65,
-    whole: 3,
+    milliseconds: 200,
+    whole: 1,
 };
 /// Augments come up right after a fight.
 const OFFER_COMES: Duration = Duration::from_secs(6);
@@ -631,6 +633,9 @@ impl Engine {
         change(&mut self.settings);
         if self.settings == before {
             return;
+        }
+        if self.settings.comp != before.comp {
+            self.settings.is_played = false;
         }
         self.settings.save();
         if self.settings.language != before.language {
@@ -1205,13 +1210,13 @@ impl Engine {
     pub fn pace(&self) -> Pace {
         let live = &self.live;
         let sight = self.sight.as_ref();
-        let is_busy = sight.is_some_and(|sight| sight.state.is_busy);
+        let is_busy = sight.is_some_and(|sight| sight.state.is_busy || sight.state.is_curious);
         if !live.playing {
             WAITING
         } else if self.is_offer_near() {
             CHOOSING
-        } else if live.in_front && (live.phase != Some(Phase::Combat) || is_busy) {
-            PLANNING
+        } else if live.in_front && is_busy {
+            BUSY
         } else {
             CALM
         }
@@ -1326,7 +1331,16 @@ impl Engine {
             // Nobody is remembered longer than the match.
             self.lobby.clear();
             stats.names.clear();
+            // The next match starts from nothing. A comp that was chosen for it
+            // has not been played yet.
+            if self.settings.is_played && !self.settings.keep_comp {
+                self.change(|settings| settings.comp = None);
+            }
             return;
+        }
+        if self.settings.comp.is_some() && !self.settings.is_played {
+            self.settings.is_played = true;
+            self.settings.save();
         }
         self.till.fighting = current.phase == Some(Phase::Combat);
         if self.live.phase != current.phase && current.phase == Some(Phase::Planning) {
@@ -1591,6 +1605,7 @@ impl Engine {
                 }).collect::<BTreeMap<_, _>>(),
                 "hp": live.own.as_ref().map(|own| own.hp),
                 "units": live.own.as_ref().map(|own| own.units.len()),
+                "copies": self.sight.as_ref().map(|sight| sight.state.copies),
                 "reads": self.sight.as_ref().map(|sight| sight.state.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),

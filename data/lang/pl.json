@@ -669,6 +669,7 @@
   "Comps that fit your champions show up here during a match.": "Tu pojawią się kompozycje pasujące do Twoich postaci w meczu.",
   "No answer from {source}, its last comps stay": "Brak odpowiedzi z {source}, zostają ostatnie kompozycje",
   "The list is still on its way.": "Lista jeszcze się pobiera.",
+  "Keep the comp after a match": "Zostaw kompozycję po meczu",
   "Play without a comp": "Graj bez kompozycji",
   "{new} instead of {gone}": "{new} zamiast: {gone}",
   "also {new}": "dodatkowo {new}",

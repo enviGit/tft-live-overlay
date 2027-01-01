@@ -166,15 +166,18 @@ function Expect([string]$What, [scriptblock]$Check, [int]$Seconds = 8) {
     "FAIL  ${What}: $(Get-State | ConvertTo-Json -Compress)"
     $script:failed += $What
 }
+# Every copy of the screen costs the graphics card, which no machine here has.
+function Get-Copies { $state = Get-State; if ($state.copies) { $state.copies } else { 0 } }
 function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {}) {
-    $before = [Native]::Busy($process.Handle)
+    $before = [Native]::Busy($process.Handle); $copied = Get-Copies
     $watch = [Diagnostics.Stopwatch]::StartNew()
     for ($second = 0; $second -lt $Seconds; $second++) {
         & $EverySecond $second
         Wait-Pumping ([Math]::Max(0, ($second + 1) * 1000 - $watch.ElapsedMilliseconds))
     }
     $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
-    "CPU   {0}: {1:N2}% of one core" -f $What, $percent | Tee-Object -Variable line | Out-Host
+    $copies = ((Get-Copies) - $copied) / $watch.Elapsed.TotalSeconds
+    "CPU   {0}: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $What, $percent, $copies | Tee-Object -Variable line | Out-Host
     $script:costs += $line
 }
 $costs = @()
@@ -997,7 +1000,7 @@ try {
     # Somebody who knows what to look for rolls without waiting for the program.
     $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
     foreach ($pace in 1000, 600) {
-        $skip = (Get-Item $trace).Length; $before = [Native]::Busy($process.Handle); $watch = [Diagnostics.Stopwatch]::StartNew()
+        $skip = (Get-Item $trace).Length; $before = [Native]::Busy($process.Handle); $copied = Get-Copies; $watch = [Diagnostics.Stopwatch]::StartNew()
         [Native]::StartAsking($overlay)
         $shops = foreach ($roll in 1..20) {
             Set-Gold "$((--$script:purse))"; New-Shop
@@ -1005,30 +1008,43 @@ try {
         }
         $answers = [Native]::StopAsking()
         $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
+        $copies = ((Get-Copies) - $copied) / $watch.Elapsed.TotalSeconds
         $file = [IO.File]::Open($trace, "Open", "Read", "ReadWrite"); $null = $file.Seek($skip, "Begin")
         $reader = New-Object IO.StreamReader $file; $written = $reader.ReadToEnd(); $reader.Dispose()
         $read = @($shops | Where-Object { $written -cmatch $_ }).Count
         $slow = @($answers | Where-Object { $_ -gt 16 }).Count / $answers.Count * 100
         "TIME  a roll every $pace ms: $read of $($shops.Count) shops were read" | Tee-Object -Variable line | Out-Host; $costs += $line
-        "CPU   a roll every {0} ms: {1:N2}% of one core" -f $pace, $percent | Tee-Object -Variable line | Out-Host; $costs += $line
+        "CPU   a roll every {0} ms: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $pace, $percent, $copies | Tee-Object -Variable line | Out-Host; $costs += $line
         Write-Times "an answer of the window during that, $([int]$slow)% over 16 ms" $answers
     }
     foreach ($box in $vests) { $box.Visible = $false }
 
     Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
-    Expect "the match ended" { param($s) -not $s.playing }
+    Expect "the match ended, and its comp is gone" { param($s) -not $s.playing -and -not $s.comp }
     $process.Refresh()
     "Memory: {0:N0} MB private, {1:N0} MB working set" -f ($process.PrivateMemorySize64 / 1MB), ($process.WorkingSet64 / 1MB)
     if ($process.HasExited) { $failed += "the program closed by itself" }
     Close-Program "after the match"
+    $kept = Join-Path $beside "tft-live-settings.json"
+    $chosen = Get-Content $kept -Raw | ConvertFrom-Json -AsHashtable
+    if ($chosen.comp) { $failed += "the comp is still in the settings after the match" }
+    $chosen.comp = "BunnyMuffins/Kai'Sa Draven Reroll"; $chosen.keep_comp = $true
+    $chosen | ConvertTo-Json | Set-Content $kept
     # In the middle of a match, right after reading the screen.
     Write-Log $started
     foreach ($time in 1..5) {
         $process = Start-Process $Exe -PassThru
         Set-Gold "$(60 + $time)"
-        Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time }
+        Expect "started again, gold $(60 + $time)" { param($s) $s.gold -eq 60 + $time -and $s.comp }
         Close-Program "during a match, $time"
     }
+    # Whoever wants to play the same comp again keeps it.
+    $process = Start-Process $Exe -PassThru
+    Expect "the match goes on" { param($s) $s.playing -and $s.comp }
+    Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
+    Expect "the match ended, and the comp is kept" { param($s) -not $s.playing -and $s.comp }
+    Close-Program "with the comp"
+    Write-Log $started
     # Once for real, as on a new computer: comps and grades from the web.
     Remove-Item $academy, $graded, $kinds, $bunny, $duo, $worn, (Join-Path $beside "tft-live-settings.json")
     $process = Start-Process $Exe -PassThru
