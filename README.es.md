@@ -58,7 +58,7 @@ Riot no permite que otros programas aconsejen según el estado de la partida ni 
 | | Un núcleo de CPU | |
 |---|---|---|
 | Esperando al juego | 0,01 % | |
-| Parte tranquila de una partida | 2,0 % | |
+| Parte tranquila de una partida | 2,3 % | |
 | El oro y la tienda cambian sin parar | 3,7 % | |
 | Toda la pantalla parpadea | 11 % | |
 | Memoria | | 48 MB |

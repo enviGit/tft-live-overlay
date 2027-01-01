@@ -58,7 +58,7 @@ Riot non permette ad altri programmi di dare consigli in base allo stato della p
 | | Un core della CPU | |
 |---|---|---|
 | In attesa del gioco | 0,01% | |
-| Momento tranquillo di una partita | 2,0% | |
+| Momento tranquillo di una partita | 2,3% | |
 | Oro e negozio cambiano di continuo | 3,7% | |
 | Tutto lo schermo lampeggia | 11% | |
 | Memoria | | 48 MB |
