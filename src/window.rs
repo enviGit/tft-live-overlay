@@ -1088,6 +1088,9 @@ unsafe extern "system" fn procedure(
             let changed = with_app(|app| app.engine.hear());
             keep_pace(window);
             show(window, changed == Some(true));
+            if with_app(|app| app.engine.is_trace_old()) == Some(true) {
+                write_trace();
+            }
         }
         WM_LBUTTONDOWN => button_down(window, lparam),
         WM_MOUSEMOVE => mouse_moved(window, wparam, lparam),

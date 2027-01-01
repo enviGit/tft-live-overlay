@@ -167,17 +167,17 @@ function Expect([string]$What, [scriptblock]$Check, [int]$Seconds = 8) {
     $script:failed += $What
 }
 # Every copy of the screen costs the graphics card, which no machine here has.
-function Get-Copies { $state = Get-State; if ($state.copies) { $state.copies } else { 0 } }
+function Get-Grabs { $state = Get-State; if ($state.grabs) { $state.grabs } else { 0 } }
 function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {}) {
-    $before = [Native]::Busy($process.Handle); $copied = Get-Copies
+    $before = [Native]::Busy($process.Handle); $grabbed = Get-Grabs
     $watch = [Diagnostics.Stopwatch]::StartNew()
     for ($second = 0; $second -lt $Seconds; $second++) {
         & $EverySecond $second
         Wait-Pumping ([Math]::Max(0, ($second + 1) * 1000 - $watch.ElapsedMilliseconds))
     }
     $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
-    $copies = ((Get-Copies) - $copied) / $watch.Elapsed.TotalSeconds
-    "CPU   {0}: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $What, $percent, $copies | Tee-Object -Variable line | Out-Host
+    $grabs = ((Get-Grabs) - $grabbed) / $watch.Elapsed.TotalSeconds
+    "CPU   {0}: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $What, $percent, $grabs | Tee-Object -Variable line | Out-Host
     $script:costs += $line
 }
 $costs = @()
@@ -1000,7 +1000,7 @@ try {
     # Somebody who knows what to look for rolls without waiting for the program.
     $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
     foreach ($pace in 1000, 600) {
-        $skip = (Get-Item $trace).Length; $before = [Native]::Busy($process.Handle); $copied = Get-Copies; $watch = [Diagnostics.Stopwatch]::StartNew()
+        $skip = (Get-Item $trace).Length; $before = [Native]::Busy($process.Handle); $grabbed = Get-Grabs; $watch = [Diagnostics.Stopwatch]::StartNew()
         [Native]::StartAsking($overlay)
         $shops = foreach ($roll in 1..20) {
             Set-Gold "$((--$script:purse))"; New-Shop
@@ -1008,13 +1008,13 @@ try {
         }
         $answers = [Native]::StopAsking()
         $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
-        $copies = ((Get-Copies) - $copied) / $watch.Elapsed.TotalSeconds
+        $grabs = ((Get-Grabs) - $grabbed) / $watch.Elapsed.TotalSeconds
         $file = [IO.File]::Open($trace, "Open", "Read", "ReadWrite"); $null = $file.Seek($skip, "Begin")
         $reader = New-Object IO.StreamReader $file; $written = $reader.ReadToEnd(); $reader.Dispose()
         $read = @($shops | Where-Object { $written -cmatch $_ }).Count
         $slow = @($answers | Where-Object { $_ -gt 16 }).Count / $answers.Count * 100
         "TIME  a roll every $pace ms: $read of $($shops.Count) shops were read" | Tee-Object -Variable line | Out-Host; $costs += $line
-        "CPU   a roll every {0} ms: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $pace, $percent, $copies | Tee-Object -Variable line | Out-Host; $costs += $line
+        "CPU   a roll every {0} ms: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $pace, $percent, $grabs | Tee-Object -Variable line | Out-Host; $costs += $line
         Write-Times "an answer of the window during that, $([int]$slow)% over 16 ms" $answers
     }
     foreach ($box in $vests) { $box.Visible = $false }

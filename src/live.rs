@@ -392,6 +392,8 @@ pub struct Engine {
     /// Riot has newer data than the program.
     pub is_dated: bool,
     trace: Option<PathBuf>,
+    /// Copies of the screen that the trace knows.
+    traced: u32,
 }
 
 impl Engine {
@@ -476,6 +478,7 @@ impl Engine {
             patch: None,
             is_dated: false,
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
+            traced: 0,
         };
         // A choice that says the same as the game is none.
         if engine.settings.sell_key == engine.hotkeys.code() {
@@ -1578,8 +1581,19 @@ impl Engine {
         self.trace.is_some()
     }
 
+    /// Copies of the screen so far.
+    fn grabs(&self) -> u32 {
+        self.sight.as_ref().map_or(0, |sight| sight.state.grabs)
+    }
+
+    /// The trace lags behind the looks that found nothing new.
+    pub fn is_trace_old(&self) -> bool {
+        self.is_traced() && self.grabs() >= self.traced + 5
+    }
+
     /// Everything that is known, for tests. Holds no names of players.
-    pub fn write_trace(&self, panel: &Value) {
+    pub fn write_trace(&mut self, panel: &Value) {
+        self.traced = self.grabs();
         let live = &self.live;
         if let Some(path) = &self.trace {
             let state = json!({
@@ -1605,7 +1619,7 @@ impl Engine {
                 }).collect::<BTreeMap<_, _>>(),
                 "hp": live.own.as_ref().map(|own| own.hp),
                 "units": live.own.as_ref().map(|own| own.units.len()),
-                "copies": self.sight.as_ref().map(|sight| sight.state.copies),
+                "grabs": self.grabs(),
                 "reads": self.sight.as_ref().map(|sight| sight.state.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),

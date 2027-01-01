@@ -1276,16 +1276,16 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
-static COPIES: AtomicU32 = AtomicU32::new(0);
+static GRABS: AtomicU32 = AtomicU32::new(0);
 
 /// Copies of the screen so far, for tests.
-pub fn copies() -> u32 {
-    COPIES.load(Ordering::Relaxed)
+pub fn grabs() -> u32 {
+    GRABS.load(Ordering::Relaxed)
 }
 
 /// Copies a part of the screen, enlarged `scale` times, within `max_side` pixels.
 fn capture(from: &RECT, scale: f32, max_side: u32) -> Result<Image, String> {
-    COPIES.fetch_add(1, Ordering::Relaxed);
+    GRABS.fetch_add(1, Ordering::Relaxed);
     let (w, h) = (from.right - from.left, from.bottom - from.top);
     let fit = (max_side as f32 / w.max(h) as f32).min(scale);
     let out_w = ((w as f32 * fit) as i32).max(1);
