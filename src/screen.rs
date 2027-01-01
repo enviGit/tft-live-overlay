@@ -32,7 +32,7 @@ use crate::{
     bench::Bench,
     digits,
     encounters::Encounters,
-    glance::{Bought, Glance, Glimpse, Note},
+    glance::{Bought, Glance, Glimpse, Note, SETTLES},
     names::Names,
     ocr::{Line, Ocr, Word},
 };
@@ -138,8 +138,10 @@ const ENCOUNTER_EVERY: u32 = 2;
 pub const CHEAPER: u32 = 2;
 /// All of the cards are searched after so many tries with the names alone.
 const WHOLE_EVERY: u32 = 3;
-/// Quick looks at the shop go on for so long after it changed.
+/// Quick looks at the shop go on for so long after it changed in a fight.
 const BUSY: Duration = Duration::from_secs(8);
+/// Gold that comes in is counted up step by step, and a step is not a sale.
+const COUNTS: Duration = Duration::from_millis(300);
 /// Empty space around the text. OCR misses text at the very edge.
 const PADDING: u32 = 30;
 /// Cards of the shop: where the first one starts and how wide each of them is,
@@ -342,6 +344,8 @@ pub fn overlap(a: &RECT, b: &RECT) -> bool {
 #[derive(Default)]
 struct Watch {
     last: Vec<u8>,
+    /// Since when it looks like that.
+    since: Option<Instant>,
     read: Vec<u8>,
     moving_since: Option<Instant>,
     /// Reads in a row that gave nothing.
@@ -375,7 +379,10 @@ impl Watch {
         moving: Duration,
         longest: Duration,
     ) -> bool {
-        let settled = !differ(&self.last, &look);
+        let moved = differ(&self.last, &look);
+        let since = self.since.filter(|_| !moved).unwrap_or(now);
+        self.since = Some(since);
+        let settled = !moved && now.duration_since(since) >= SETTLES;
         self.last = look;
         let rested = |wait: Duration| {
             self.last_read
@@ -439,6 +446,8 @@ pub fn differ(a: &[u8], b: &[u8]) -> bool {
 struct Steady<T> {
     known: Option<T>,
     next: Option<T>,
+    /// When the next one was seen first.
+    since: Option<Instant>,
     misses: u32,
 }
 
@@ -447,18 +456,24 @@ impl<T> Default for Steady<T> {
         Self {
             known: None,
             next: None,
+            since: None,
             misses: 0,
         }
     }
 }
 
 impl<T: Copy + PartialEq> Steady<T> {
-    /// Returns the value when it is a new one.
-    fn see(&mut self, new: Option<T>) -> Option<T> {
+    /// Returns the value when it is a new one. It has to stay for a while.
+    fn see(&mut self, new: Option<T>, now: Instant, stays: Duration) -> Option<T> {
         self.misses = if new.is_some() { 0 } else { self.misses + 1 };
         let same = new.is_some() && new == self.next;
-        self.next = new.or(self.next);
-        if same && self.known != new {
+        if new.is_some() && !same {
+            (self.next, self.since) = (new, Some(now));
+        }
+        let stayed = self
+            .since
+            .is_some_and(|since| now.duration_since(since) >= stays);
+        if same && stayed && self.known != new {
             self.known = new;
             return new;
         }
@@ -597,13 +612,12 @@ impl Eyes {
         self.raw_gold = None;
     }
 
-    /// Whether the player seems to buy or to roll, so that quick looks at the
-    /// shop are worth their price.
+    /// Whether the player seems to buy or to roll.
     pub fn is_busy(&self) -> bool {
         self.clear == Some(true) && self.away == 0 && self.glance.is_busy(Instant::now(), BUSY)
     }
 
-    /// Looks at the shop and the gold only.
+    /// Looks at the shop and the gold only. Worth it while they are in sight.
     pub fn quick_look(
         &mut self,
         game: HWND,
@@ -611,7 +625,7 @@ impl Eyes {
         names: &Names,
     ) -> Result<Vec<Seen>, String> {
         let mut seen = Vec::new();
-        if self.choosing {
+        if self.choosing || self.away > 0 || self.clear != Some(true) {
             return Ok(seen);
         }
         let Some(area) = area(game).filter(|_| in_front(game)) else {
@@ -630,9 +644,11 @@ impl Eyes {
         }
         let bright = found.filter(|found| found.bright >= BRIGHT_GOLD);
         self.raw_gold = bright.map(|found| found.value);
-        let row = place(&area, SHOP.moved(self.told));
-        let small = capture(&row, 1.0, self.ocr.max_side)?;
-        self.see_cards(&small, names, &mut seen)?;
+        // Only a look at everything decides that the gold is gone.
+        if self.raw_gold.is_some() {
+            self.believe_gold(&mut seen);
+            self.see_shop(&area, self.told, names, &mut seen)?;
+        }
         Ok(seen)
     }
 
@@ -833,7 +849,7 @@ impl Eyes {
             stage: found.stage,
             round: found.round,
         });
-        if let Some(round) = self.round.see(round) {
+        if let Some(round) = self.round.see(round, Instant::now(), SETTLES) {
             seen.push(Seen::Round(round));
         }
         found.map(|found| found.bright >= BRIGHT_ROUND)
@@ -851,9 +867,7 @@ impl Eyes {
             .find(image, |image| digits::gold(image, digit));
         let bright = found.filter(|found| found.bright >= BRIGHT_GOLD);
         self.raw_gold = bright.map(|found| found.value);
-        if let Some(gold) = self.gold.see(bright.map(|found| found.value)) {
-            seen.push(Seen::Gold(Some(gold)));
-        }
+        self.believe_gold(seen);
         if let Some(found) = bright {
             let middle = GOLD.x + found.middle / image.width as f32 * GOLD.w;
             let shift = middle - GOLD_MIDDLE;
@@ -867,6 +881,15 @@ impl Eyes {
             seen.push(Seen::Gold(None));
         }
         found.map(|_| bright.is_some())
+    }
+
+    /// Takes over the gold of the newest picture once it has stayed.
+    fn believe_gold(&mut self, seen: &mut Vec<Seen>) {
+        let rises = self.raw_gold > self.gold.known && self.gold.known.is_some();
+        let stays = if rises { COUNTS } else { SETTLES };
+        if let Some(gold) = self.gold.see(self.raw_gold, Instant::now(), stays) {
+            seen.push(Seen::Gold(Some(gold)));
+        }
     }
 
     /// How many rerolls are free. While the button cannot be read, such as under
@@ -885,7 +908,7 @@ impl Eyes {
                 .find(&count, read)
                 .map_or(1, |count| count.max(1))
         });
-        if let Some(free) = self.free.see(free) {
+        if let Some(free) = self.free.see(free, Instant::now(), SETTLES) {
             self.glance.is_free = free > 0;
             seen.push(Seen::Free(free));
         }
@@ -997,14 +1020,19 @@ impl Eyes {
 
     /// Reads all five cards. The second picture is the same row in its real size.
     fn read_shop(&mut self, large: &Image, small: &Image, names: &Names) -> Result<Shop, String> {
-        let mut lines = self.read(large)?;
-        lines.extend(self.read(small)?);
         let mut shop = [Card::Empty; CARDS];
-        for (name, left) in find_names(&lines, names) {
-            if let Some(card) = card_at(left).and_then(|at| shop.get_mut(at))
-                && *card == Card::Empty
-            {
-                *card = Card::Champion(name);
+        let has_text = std::array::from_fn(|at| small.contrast(name_on_card(at)) >= WITH_TEXT);
+        // The second picture only fills what the first one has left open.
+        for picture in [large, small] {
+            for (name, left) in find_names(&self.read(picture)?, names) {
+                if let Some(card) = card_at(left).and_then(|at| shop.get_mut(at))
+                    && *card == Card::Empty
+                {
+                    *card = Card::Champion(name);
+                }
+            }
+            if is_whole(&shop, &has_text) {
+                return Ok(shop);
             }
         }
         // Without any name the shop is closed or covered.
@@ -1013,7 +1041,7 @@ impl Eyes {
         }
         for (at, card) in shop.iter_mut().enumerate() {
             let place = name_on_card(at);
-            if *card != Card::Empty || small.contrast(place) < WITH_TEXT {
+            if *card != Card::Empty || !has_text[at] {
                 continue;
             }
             // OCR skips very short names, such as Vi, unless they are repeated.
@@ -1505,6 +1533,12 @@ fn name_on_card(at: usize) -> Part {
     part(left / SHOP.w, 0.22, 0.75 * CARD_WIDTH / SHOP.w, 0.67)
 }
 
+/// Whether every card with a text is known.
+fn is_whole(shop: &Shop, has_text: &[bool; CARDS]) -> bool {
+    let mut cards = shop.iter().zip(has_text);
+    *shop != Shop::default() && cards.all(|(card, has_text)| *card != Card::Empty || !has_text)
+}
+
 /// How the names look in a picture of `SHOP`.
 fn glimpse(row: &Image) -> Glimpse {
     let cards = std::array::from_fn(name_on_card);
@@ -1665,13 +1699,50 @@ mod tests {
             Some(1),
             Some(10),
         ];
-        let new: Vec<Option<u32>> = seen.into_iter().map(|one| gold.see(one)).collect();
+        let mut now = Instant::now();
+        let mut see = |gold: &mut Steady<u32>, one| {
+            now += Duration::from_millis(70);
+            gold.see(one, now, Duration::ZERO)
+        };
+        let new: Vec<Option<u32>> = seen.into_iter().map(|one| see(&mut gold, one)).collect();
         assert_eq!(new, [None, None, Some(11), None, None, None, None]);
-        assert_eq!((gold.see(Some(10)), gold.misses), (Some(10), 0));
-        assert_eq!((gold.see(None), gold.misses), (None, 1));
+        assert_eq!((see(&mut gold, Some(10)), gold.misses), (Some(10), 0));
+        assert_eq!((see(&mut gold, None), gold.misses), (None, 1));
         // Forgotten, then back again.
         gold.known = None;
-        assert_eq!(gold.see(Some(10)), Some(10));
+        assert_eq!(see(&mut gold, Some(10)), Some(10));
+    }
+
+    #[test]
+    fn a_number_that_counts_up_has_to_stay() {
+        let (start, mut gold) = (Instant::now(), Steady::default());
+        let see = |gold: &mut Steady<u32>, one, ms| {
+            gold.see(Some(one), start + Duration::from_millis(ms), COUNTS)
+        };
+        for (step, one) in [12, 12, 14, 14, 16, 16].into_iter().enumerate() {
+            assert_eq!(see(&mut gold, one, 65 * step as u64), None);
+        }
+        assert_eq!(see(&mut gold, 16, 500), None);
+        assert_eq!(see(&mut gold, 16, 565), Some(16));
+    }
+
+    #[test]
+    fn a_part_settles_however_often_it_is_looked_at() {
+        let (start, mut watch) = (Instant::now(), Watch::default());
+        let due = (0..10u64).map(|look| {
+            let fades = [40, 90, 140, 190][(look as usize).min(3)];
+            let now = start + Duration::from_millis(65 * look);
+            let due = watch.is_due(vec![fades; 4], now);
+            if due {
+                watch.done(true);
+            }
+            due
+        });
+        let due: Vec<u64> = (0..10)
+            .zip(due)
+            .filter_map(|(at, due)| due.then_some(at))
+            .collect();
+        assert_eq!(due, [5]);
     }
 
     #[test]
@@ -1797,6 +1868,17 @@ mod tests {
             assert_eq!(card_at(name.x + 0.01), Some(at));
             assert!(name.y + name.h <= 1.0);
         }
+    }
+
+    #[test]
+    fn a_shop_is_whole_when_every_text_is_known() {
+        let [a, b] = [1, 2].map(Card::Champion);
+        let none = Card::Empty;
+        let shop = [a, b, none, a, b];
+        assert!(is_whole(&shop, &[true, true, false, true, true]));
+        assert!(!is_whole(&shop, &[true; CARDS]));
+        // A shop without any name deserves the second picture.
+        assert!(!is_whole(&Shop::default(), &[false; CARDS]));
     }
 
     #[test]

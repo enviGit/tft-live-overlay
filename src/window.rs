@@ -56,7 +56,7 @@ use windows::{
 
 use crate::{
     lang::{LANGUAGES, tr},
-    live::{Engine, OFFER_MS, PLAYING_MS, QUICK_LOOKS, QUICK_MS, WAITING_MS},
+    live::{Engine, Pace},
     pages::titles,
     paint::{self, Layer, Surface},
     panel::{Content, Frame, Panel, Sheet},
@@ -113,7 +113,7 @@ struct App {
     engine: Engine,
     panel: Panel,
     dpi: u32,
-    timer_ms: u32,
+    pace: Option<Pace>,
     looks: u32,
     /// The mouse is on the panel, as its own messages tell.
     is_pointed: bool,
@@ -290,7 +290,7 @@ impl App {
     /// nobody waits for the program.
     fn hold(&mut self, grip: Option<Grip>) {
         self.grip = grip;
-        let waits = self.grip.is_some() || self.timer_ms == OFFER_MS;
+        let waits = self.grip.is_some() || self.engine.is_offer_near();
         let priority = if waits {
             THREAD_PRIORITY_NORMAL
         } else {
@@ -662,7 +662,7 @@ pub fn run() -> Result<()> {
             engine: Engine::new(wake(window)),
             panel: Panel::new(has_key),
             dpi: GetDpiForWindow(window).max(96),
-            timer_ms: 0,
+            pace: None,
             looks: 0,
             is_pointed: false,
             asked: false,
@@ -778,7 +778,8 @@ fn tick(window: HWND) {
         }
         let own = covers.then_some(&place);
         app.looks = app.looks.wrapping_add(1);
-        let quick = app.timer_ms == QUICK_MS && !app.looks.is_multiple_of(QUICK_LOOKS);
+        let whole = app.pace.map_or(1, |pace| pace.whole);
+        let quick = !app.looks.is_multiple_of(whole);
         let changed = if quick {
             app.engine.quick_look(own);
             false
@@ -786,18 +787,10 @@ fn tick(window: HWND) {
             app.engine.stands_at(&place);
             app.engine.tick(own)
         };
-        let wanted = if app.engine.is_offer_near() {
-            OFFER_MS
-        } else if app.engine.is_busy() {
-            QUICK_MS
-        } else if app.engine.live.playing {
-            PLAYING_MS
-        } else {
-            WAITING_MS
-        };
-        let timer = (app.timer_ms != wanted).then_some(wanted);
-        app.timer_ms = wanted;
-        if timer.is_some() {
+        let wanted = app.engine.pace();
+        let timer = (app.pace != Some(wanted)).then_some(wanted.milliseconds);
+        app.pace = Some(wanted);
+        if timer.is_some() && app.grip.is_none() {
             app.hold(None);
         }
         (timer, changed)

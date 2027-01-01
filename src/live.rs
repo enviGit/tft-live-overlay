@@ -46,17 +46,38 @@ use crate::{
     web::{BUNNY_LIST, DUO_LIST, ICON, LISTS, Look, News, Patch, Web, patch_of},
 };
 
-/// Between two looks while a match runs, and while there is nothing to see.
-pub const PLAYING_MS: u32 = 400;
-/// While the player rolls, there are quick looks at the shop. So many of them
-/// take as long as one look at everything.
-pub const QUICK_MS: u32 = 130;
-pub const QUICK_LOOKS: u32 = 3;
-/// While a choice of augments may come up or is there.
-pub const OFFER_MS: u32 = 200;
+/// How often there is a look at the game.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Pace {
+    /// Between two looks.
+    pub milliseconds: u32,
+    /// Every so many of them are looks at everything, the others at the shop.
+    pub whole: u32,
+}
+
+/// Nothing to see yet.
+const WAITING: Pace = Pace {
+    milliseconds: 2000,
+    whole: 1,
+};
+/// A fight, or something else is in front of the game.
+const CALM: Pace = Pace {
+    milliseconds: 400,
+    whole: 1,
+};
+/// The player may buy and roll at any moment. In a fight this is for those who
+/// have just done it.
+const PLANNING: Pace = Pace {
+    milliseconds: 65,
+    whole: 6,
+};
+/// A choice of augments may come up or is there.
+const CHOOSING: Pace = Pace {
+    milliseconds: 65,
+    whole: 3,
+};
 /// Augments come up right after a fight.
 const OFFER_COMES: Duration = Duration::from_secs(6);
-pub const WAITING_MS: u32 = 2000;
 const NEW_FILE_EVERY: Duration = Duration::from_secs(5);
 /// The program may stay open for days.
 const UPDATE_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
@@ -1176,16 +1197,29 @@ impl Engine {
         wanted && live.phase != Some(Phase::Combat) && (new || live.clear == Some(false))
     }
 
-    /// Whether quick looks between the others are worth it.
-    pub fn is_busy(&self) -> bool {
+    pub fn pace(&self) -> Pace {
+        let live = &self.live;
         let sight = self.sight.as_ref();
-        self.live.playing && sight.is_some_and(|sight| sight.state.is_busy)
+        let is_busy = sight.is_some_and(|sight| sight.state.is_busy);
+        if !live.playing {
+            WAITING
+        } else if self.is_offer_near() {
+            CHOOSING
+        } else if live.in_front && (live.phase != Some(Phase::Combat) || is_busy) {
+            PLANNING
+        } else {
+            CALM
+        }
     }
 
     /// Asks for a look at the shop only. A player who rolls buys a card and
     /// takes it out of sight within half a second.
     pub fn quick_look(&mut self, own_window: Option<&RECT>) {
         self.see_key(Instant::now());
+        let live = &self.live;
+        if live.clear != Some(true) || live.away || live.anvil.is_some() {
+            return;
+        }
         if let (Some(game), Some(sight)) = (screen::game_window(), &mut self.sight) {
             sight.look(self.match_number, game, own_window, What::Shop);
         }

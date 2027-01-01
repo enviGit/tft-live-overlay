@@ -16,6 +16,10 @@ const FADES: Duration = Duration::from_millis(300);
 /// Gold that went elsewhere, such as into experience, is let go after this time.
 const STRAY: Duration = Duration::from_millis(500);
 
+/// Something has to look the same for this long, however often it is looked at.
+/// The cards turn, and the gold counts up and down.
+pub const SETTLES: Duration = Duration::from_millis(120);
+
 /// How the names of the five cards look right now.
 #[derive(Clone, Debug, Default)]
 pub struct Glimpse {
@@ -70,15 +74,16 @@ pub struct Glance {
     known: Option<Known>,
     /// Cards that are not read yet.
     kept: Option<Glimpse>,
-    /// Cards that looked changed the last time, and whether they were blank.
-    open: [Option<bool>; CARDS],
+    /// Cards that looked changed the last time, and since when they are blank.
+    open: [Option<Option<Instant>>; CARDS],
     /// Gold before the open cards changed.
     calm: Option<u32>,
     /// Since when gold is missing that fits no card.
     stray: Option<Instant>,
     doubt: Option<Doubt>,
-    raw: Option<u32>,
-    /// The same in two looks in a row, as it counts up and down.
+    /// What the newest look read, and since when.
+    raw: Option<(u32, Instant)>,
+    /// The same for a while.
     gold: Option<u32>,
     moved: Option<Instant>,
 }
@@ -130,10 +135,13 @@ impl Glance {
 
     /// One look at the cards and the gold.
     pub fn see(&mut self, now: &Glimpse, gold: Option<u32>, time: Instant) -> Vec<Note> {
-        if gold.is_some() && gold == self.raw {
-            self.gold = gold;
+        let same = self.raw.filter(|(before, _)| Some(*before) == gold);
+        self.raw = same.or(gold.map(|gold| (gold, time)));
+        if let Some((gold, since)) = self.raw
+            && time.duration_since(since) >= SETTLES
+        {
+            self.gold = Some(gold);
         }
-        self.raw = gold;
         let mut notes: Vec<Note> = self.settle(time).into_iter().collect();
         if let Some(known) = &self.known {
             let names = known.iter().enumerate();
@@ -162,11 +170,15 @@ impl Glance {
         self.moved = Some(time);
         let known = self.known.as_mut()?;
         for at in changed {
-            self.open[*at] = Some(!now.text[*at]);
+            let since = before[*at].flatten().unwrap_or(time);
+            self.open[*at] = Some((!now.text[*at]).then_some(since));
         }
         let price = |at: usize| known[at].as_ref().map_or(0, |name| name.price);
-        // Blank in two looks: nothing passes over a card that long.
-        let blank = |at: &usize| self.open[*at] == Some(true) && before[*at] == Some(true);
+        // Blank for a while: nothing passes over a card that long.
+        let blank = |at: &usize| {
+            let since = self.open[*at].flatten();
+            since.is_some_and(|since| time.duration_since(since) >= SETTLES)
+        };
         let (mut sure, open): (Vec<usize>, Vec<usize>) = changed.iter().copied().partition(blank);
         let paid: u32 = sure.iter().map(|at| price(*at)).sum();
         // The mouse or its hint covers a card that was just clicked. It counts
