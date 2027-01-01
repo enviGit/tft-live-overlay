@@ -111,6 +111,13 @@ impl Patch {
         rest.filter_map(Self::read).max()
     }
 
+    /// The one that is out. The page also lists the next one, ahead of time.
+    fn latest(page: &str) -> Option<Self> {
+        let (before, _) = page.split_once(">Latest<")?;
+        let (_, link) = before.rsplit_once("/patches/")?;
+        Self::read(link)
+    }
+
     fn read(text: &str) -> Option<Self> {
         let number = |text: &str| -> Option<(u32, usize)> {
             let digits = text.bytes().take_while(u8::is_ascii_digit).count();
@@ -421,7 +428,8 @@ impl Web {
         let sender = self.sender.clone();
         spawn(move || {
             if let Some(page) = download(&fresh(PATCHES)) {
-                tell_patch(&sender, &String::from_utf8_lossy(&page), "/patches/");
+                let patch = Patch::latest(&String::from_utf8_lossy(&page));
+                let _ = patch.map(|patch| sender.send(News::Patch(patch)));
             }
             let versions = download_json(&fresh(VERSIONS));
             let newest = versions.as_ref().and_then(|all| all[0].as_str());
@@ -606,6 +614,11 @@ mod tests {
             patch.map(|patch| patch.to_string())
         };
         assert_eq!(newest(list, "/patches/").as_deref(), Some("19.2c"));
+        let page = r#"<h2>Upcoming Patches</h2><a href="/patches/19.3">Patch 19.3</a><a
+            href="/patches/19.2c">Patch 19.2c <b>Latest</b></a><a href="/patches/19.2">"#;
+        let latest = Patch::latest(page).map(|patch| patch.to_string());
+        assert_eq!(latest.as_deref(), Some("19.2c"));
+        assert_eq!(Patch::latest(list), None);
         let title = "Meta Snapshot Patch 19.2b - Patch notes";
         assert_eq!(newest(title, "Patch ").as_deref(), Some("19.2b"));
         assert_eq!(newest("Patch 19.10", "Patch ").as_deref(), Some("19.10"));

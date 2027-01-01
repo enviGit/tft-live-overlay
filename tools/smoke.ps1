@@ -815,7 +815,7 @@ try {
     # Two stars with items, and nobody else has a copy.
     $boards[4] = $big + "DA_Aurora19:DA_AdaptiveHelm,DA_AdaptiveHelm"
     Write-Stats 60 $mine $boards
-    Expect "a rival who may get there" { param($s) @($s.threats).Count -eq 2 -and $s.threats[1][0] -eq "Aurora" -and $s.threats[1][1] -eq 3 }
+    Expect "a rival who may get there" { param($s) @($s.threats).Count -eq 2 -and $s.threats[1][0] -eq "Aurora" -and $s.threats[1][1] -eq 3 } 4
     "Chase: $((Get-State).chase | ConvertTo-Json -Compress), threats: $((Get-State).threats | ConvertTo-Json -Compress -Depth 4), rivals: $((Get-State).rivals | ConvertTo-Json -Compress -Depth 4)"
     Show-InPictures $true; Save-Panel "duo"
     Push "Open(Lobby)"; Save-Panel "lobby"; Save-Scrolled "lobby-2"; Push "Back"

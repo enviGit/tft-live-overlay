@@ -366,8 +366,9 @@ pub struct Engine {
     /// What the comp is missing late in the match, and whose guide says so.
     pub late: Option<(usize, Vec<Late>)>,
     hand: Hand,
-    /// Something was bought since the last time the advice was worked out.
-    bought: bool,
+    /// Something outside of `live` has changed since the advice was worked out:
+    /// a purchase, or the boards of the others.
+    stale: bool,
     others: Vec<Player>,
     partner: Partner,
     /// Who else plays, once somebody has asked for it.
@@ -448,7 +449,7 @@ impl Engine {
             chosen: None,
             late: None,
             hand: Hand::default(),
-            bought: false,
+            stale: false,
             others: Vec::new(),
             partner: Partner::default(),
             lobby: Vec::new(),
@@ -1108,7 +1109,7 @@ impl Engine {
         }
         let is_other_key = self.live.open && self.hotkeys.follow(now);
         let sold = self.see_sale(now);
-        let bought = std::mem::take(&mut self.bought) || is_other_key;
+        let stale = std::mem::take(&mut self.stale) || is_other_key;
         if self.live.offer.is_none() {
             self.unfolded = false;
         }
@@ -1118,7 +1119,7 @@ impl Engine {
             self.copied = None;
         }
         let ended = copied != self.copied.is_some();
-        let changed = self.take_news() || self.live != before || ended || sold || bought;
+        let changed = self.take_news() || self.live != before || ended || sold || stale;
         if changed {
             self.think();
         }
@@ -1176,7 +1177,7 @@ impl Engine {
         for new in seen {
             self.take_in(new, Instant::now());
         }
-        let changed = std::mem::take(&mut self.bought) || self.live != before;
+        let changed = std::mem::take(&mut self.stale) || self.live != before;
         if changed {
             self.think();
         }
@@ -1239,6 +1240,7 @@ impl Engine {
             self.board_since = Some(now);
             self.live.own = Some(table.own);
             self.others = table.others;
+            self.stale = true;
         }
         self.meet();
         let fighting = self.live.phase == Some(Phase::Combat);
@@ -1397,7 +1399,7 @@ impl Engine {
                 self.live.shop = shop;
             }
             Seen::Bought(cards) => {
-                self.bought |= self.hand.buy(&cards);
+                self.stale |= self.hand.buy(&cards);
                 for (card, who) in self.live.shop.iter_mut().zip(cards) {
                     if who.is_some_and(|who| *card == Card::Champion(who)) {
                         *card = Card::Empty;
