@@ -23,12 +23,9 @@ use crate::{
 
 const LATEST: &str = "https://api.github.com/repos/enviGit/tft-live-overlay/releases/latest";
 const PAGES: &str = "https://github.com/";
-/// Names of the archive and of the program inside. Versions up to 0.3.0 only
-/// know the second pair, so releases have both.
-const ARCHIVES: [(&str, &str); 2] = [
-    ("TFT-Live.zip", "TFT Live.exe"),
-    ("tft-live-overlay-x64.zip", "tft-live-overlay.exe"),
-];
+const ARCHIVE: &str = "TFT-Live.zip";
+/// Name of the program inside the archive.
+const PROGRAM: &str = "TFT Live.exe";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The program to start again once this one has closed.
@@ -39,11 +36,23 @@ pub struct Release {
     pub version: String,
     /// The page for people.
     page: String,
-    archive: String,
-    /// Name of the program in the archive.
-    program: &'static str,
-    /// Lowercase hex SHA-256 of the archive.
+    /// None when this version does not know any file of the release. Then the
+    /// player gets the page.
+    archive: Option<Archive>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Archive {
+    address: String,
+    /// Lowercase hex.
     sha256: String,
+}
+
+impl Release {
+    /// Only the player can get it.
+    pub fn is_by_hand(&self) -> bool {
+        self.archive.is_none()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,20 +99,21 @@ pub fn check() -> Answer {
     }
 }
 
-/// None when the release has no archive with a checksum.
 fn read_release(answer: &Value) -> Option<Release> {
-    let assets = answer["assets"].as_array()?;
-    let (asset, program) = ARCHIVES.iter().find_map(|(archive, program)| {
-        let asset = assets.iter().find(|asset| asset["name"] == *archive)?;
-        Some((asset, *program))
-    })?;
-    let sha256 = asset["digest"].as_str()?.strip_prefix("sha256:")?;
+    let mut assets = answer["assets"].as_array()?.iter();
+    let asset = assets.find(|asset| asset["name"] == ARCHIVE);
+    // Without a checksum it is as good as missing.
+    let archive = asset.and_then(|asset| {
+        let sha256 = asset["digest"].as_str()?.strip_prefix("sha256:")?;
+        Some(Archive {
+            address: asset["browser_download_url"].as_str()?.into(),
+            sha256: sha256.to_lowercase(),
+        })
+    });
     Some(Release {
         version: answer["tag_name"].as_str()?.trim_start_matches('v').into(),
         page: answer["html_url"].as_str()?.into(),
-        archive: asset["browser_download_url"].as_str()?.into(),
-        program,
-        sha256: sha256.to_lowercase(),
+        archive,
     })
 }
 
@@ -126,22 +136,23 @@ pub fn install(release: Release) -> Update {
 }
 
 fn put_in_place(release: &Release) -> Option<()> {
+    let archive = release.archive.as_ref()?;
     let exe = std::env::current_exe().ok()?;
     // Next to the program, which also shows whether the folder can be written.
     let work = exe.with_file_name("tft-live-update");
     fs::create_dir_all(&work).ok()?;
-    let done = download(release, &work).and_then(|()| replace(&exe, &work.join(release.program)));
+    let done = download(archive, &work).and_then(|()| replace(&exe, &work.join(PROGRAM)));
     let _ = fs::remove_dir_all(&work);
     done
 }
 
-fn download(release: &Release, work: &Path) -> Option<()> {
-    let archive = get(&client().ok()?, &release.archive).ok()?;
-    if sha256(&archive).ok()? != release.sha256 {
+fn download(archive: &Archive, work: &Path) -> Option<()> {
+    let data = get(&client().ok()?, &archive.address).ok()?;
+    if sha256(&data).ok()? != archive.sha256 {
         return None;
     }
     let zip = work.join("update.zip");
-    fs::write(&zip, bytes_of(&archive).ok()?).ok()?;
+    fs::write(&zip, bytes_of(&data).ok()?).ok()?;
     // Part of Windows since 10 version 1803, so nothing is shipped to unpack.
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let status = Command::new(Path::new(&system).join("System32").join("tar.exe"))
@@ -151,7 +162,7 @@ fn download(release: &Release, work: &Path) -> Option<()> {
         .arg(work)
         .creation_flags(CREATE_NO_WINDOW)
         .status();
-    (status.ok()?.success() && work.join(release.program).is_file()).then_some(())
+    (status.ok()?.success() && work.join(PROGRAM).is_file()).then_some(())
 }
 
 /// A running program cannot be overwritten, but it can be renamed.
@@ -234,27 +245,27 @@ mod tests {
     }
 
     #[test]
-    fn a_release_needs_an_archive_with_a_checksum() {
-        let answer = |digest: Value| {
-            json!({ "tag_name": "v0.3.0", "html_url": "https://github.com/x", "assets": [
+    fn a_release_without_its_archive_is_left_to_the_player() {
+        let answer = |name: &str, digest: Value| {
+            let answer = json!({ "tag_name": "v0.3.0", "html_url": "https://github.com/x", "assets": [
                 { "name": "other.txt", "browser_download_url": "a", "digest": null },
-                { "name": ARCHIVES[1].0, "browser_download_url": "b", "digest": digest },
-            ] })
+                { "name": name, "browser_download_url": "b", "digest": digest },
+            ] });
+            read_release(&answer).unwrap()
         };
-        let release = read_release(&answer(json!("sha256:AB12"))).unwrap();
-        assert_eq!((&*release.version, &*release.archive), ("0.3.0", "b"));
-        assert_eq!(release.sha256, "ab12");
-        assert_eq!(release.program, "tft-live-overlay.exe");
-        // The new name goes first, wherever it stands.
-        let mut both = answer(json!("sha256:AB12"));
-        let new = json!({
-            "name": "TFT-Live.zip", "browser_download_url": "c", "digest": "sha256:CD"
-        });
-        both["assets"].as_array_mut().unwrap().push(new);
-        let release = read_release(&both).unwrap();
-        assert_eq!((&*release.archive, release.program), ("c", "TFT Live.exe"));
-        assert_eq!(read_release(&answer(json!(null))), None);
-        assert_eq!(read_release(&answer(json!("md5:1"))), None);
+        let release = answer(ARCHIVE, json!("sha256:AB12"));
+        assert_eq!(release.version, "0.3.0");
+        let archive = release.archive.unwrap();
+        assert_eq!((&*archive.address, &*archive.sha256), ("b", "ab12"));
+        for release in [
+            answer(ARCHIVE, json!(null)),
+            answer(ARCHIVE, json!("md5:1")),
+            answer("a-later-name.zip", json!("sha256:AB12")),
+        ] {
+            assert!(release.is_by_hand());
+            // Nothing is touched, and the next click opens the page.
+            assert_eq!(install(release.clone()), Update::Failed(release));
+        }
         assert_eq!(read_release(&json!({ "message": "API rate limit" })), None);
     }
 

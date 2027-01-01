@@ -1,6 +1,6 @@
-//! How comps do in Double Up. DoubleUpBuddy counts the matches of the last days
-//! and shows every comp with its champions, the average place of the team and
-//! how often it wins. Its comps have other names, so champions tell which of our
+//! How comps do in Double Up. SeeMeta counts the matches of the patch and shows
+//! every comp with its champions, the average place of the team and how often it
+//! wins. Its comps have other names, so champions tell which of our
 //! guides is meant.
 
 use serde_json::{Value, json};
@@ -11,9 +11,8 @@ use crate::{
     names::Names,
 };
 
-pub const SITE: &str = "DoubleUpBuddy";
+pub const SITE: &str = "SeeMeta";
 
-const PICTURE: &str = "/Assets/Champions/";
 /// Four teams play, so this is the place of an average one.
 const MIDDLE: f32 = 2.5;
 /// Percent of all boards. A comp that is played this often has a place that is
@@ -28,7 +27,7 @@ const GRADES: [(f32, &str); 3] = [(2.32, "S"), (2.41, "A"), (2.46, "B")];
 /// A comp as it is on the page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Team {
-    /// Who may be meant with each picture. Two champions can share a name.
+    /// Who may be meant with each name. Two champions can share one.
     who: Vec<Vec<usize>>,
     place: f32,
     wins: f32,
@@ -91,19 +90,20 @@ impl Team {
 
 /// All comps on the page.
 pub fn teams(page: &str, set: u64, names: &Names) -> Vec<Team> {
+    let link = format!("/tft/set-{set}/champions/");
     // Every comp has a heading with its name.
     page.split("<h3")
         .skip(1)
         .filter_map(|html| {
             let who: Vec<Vec<usize>> = html
-                .split(PICTURE)
+                .split(link.as_str())
                 .skip(1)
-                .filter_map(|rest| champion(rest.split_once(".png")?.0, set, names))
+                .filter_map(|rest| champion(rest.split_once('"')?.0, set, names))
                 .collect();
             let team = Team {
                 who,
-                place: number(html, "Avg place")?,
-                wins: number(html, "Win rate")?,
+                place: number(html, "Team place")?,
+                wins: number(html, "Team win")?,
                 picks: number(html, "Pick rate")?,
             };
             (team.who.len() > 3).then_some(team)
@@ -111,9 +111,9 @@ pub fn teams(page: &str, set: u64, names: &Names) -> Vec<Team> {
         .collect()
 }
 
-/// Who a picture such as "tft19_akali" may show.
-fn champion(file: &str, set: u64, names: &Names) -> Option<Vec<usize>> {
-    let wanted = file.strip_prefix(&format!("tft{set}_"))?;
+/// Who a link to "TwistedFate" may be about.
+fn champion(name: &str, set: u64, names: &Names) -> Option<Vec<usize>> {
+    let wanted = bare(name, set);
     if wanted.is_empty() {
         return None;
     }
@@ -122,15 +122,16 @@ fn champion(file: &str, set: u64, names: &Names) -> Option<Vec<usize>> {
         return Some(vec![at]);
     }
     let longer = known().enumerate();
-    let longer = longer.filter(|(_, name)| name.starts_with(wanted));
+    let longer = longer.filter(|(_, name)| name.starts_with(&wanted));
     let found: Vec<usize> = longer.map(|(at, _)| at).collect();
     (!found.is_empty()).then_some(found)
 }
 
-/// The number that stands below a label.
+/// The number in the element after a label.
 fn number(html: &str, label: &str) -> Option<f32> {
     let (_, rest) = html.split_once(label)?;
-    let text = plain(rest.split_once("</dd")?.0);
+    let (_, rest) = rest.split_once("</span>")?;
+    let text = plain(rest.split_once("</span")?.0);
     text.trim_end_matches('%').trim().parse().ok()
 }
 
@@ -164,31 +165,32 @@ mod tests {
     use super::*;
     use crate::guide::Spot;
 
-    fn page(name: &str, champions: &[&str], numbers: [&str; 3]) -> String {
-        let one = |file: &&str| format!("<li><img src=\"/Assets/Champions/{file}.png\"></li>");
+    fn page(name: &str, champions: &[String], numbers: [&str; 3]) -> String {
+        let one = |path: &String| format!("<a href=\"/en/tft/{path}\"><img alt></a>");
         let champions: String = champions.iter().map(one).collect();
-        let labels = ["Avg place", "Win rate", "Pick rate"].iter().zip(numbers);
+        let labels = ["Team place", "Team win", "Pick rate"].iter().zip(numbers);
         let numbers = labels.map(|(label, number)| {
-            format!("<div> <dt class=\"a\">{label}</dt> <dd class=\"b\">{number}</dd> </div>")
+            format!("<span><span class=\"a\">{label}</span><span ct=\"b\">{number}</span></span>")
         });
         let numbers: String = numbers.collect();
-        format!("<li><h3 class=\"c\">{name}</h3><ul>{champions}</ul><dl>{numbers}</dl></li>")
+        format!("<h3 class=\"c\">{name}</h3><div>{champions}</div><div>{numbers}</div>")
     }
 
     #[test]
     fn a_guide_gets_the_numbers_of_the_same_board() {
         let names = Names::embedded();
+        let now = |name: &str| format!("set-19/champions/{name}");
         let text = page(
             "Akali &amp; friends",
-            &["tft19_akali", "tft19_vi", "tft19_jax", "tft19_ahri"],
+            &["Akali", "Vi", "Jax", "Ahri"].map(now),
             ["2.20", "33.4%", "9.0"],
         );
         let rare = page(
             "Lucky",
-            &["tft19_kayle", "tft19_jax", "tft19_ahri", "tft19_vi"],
+            &["Kayle", "Jax", "Ahri", "Vi"].map(now),
             ["1.50", "80%", "0.1"],
         );
-        let old = page("Old", &["tft18_ahri"; 4], ["2.0", "1%", "1.0"]);
+        let old = page("Old", &["set-18/champions/Ahri"; 4].map(String::from), ["2.0", "1%", "1.0"]);
         let whole = format!("<h2>x</h2>{text}{rare}{old}<h3>End</h3>");
         let found = teams(&whole, 19, &names);
         assert_eq!(found.len(), 2);

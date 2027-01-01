@@ -112,6 +112,9 @@ fn tempo(comp: &Comp) -> &'static str {
     }
 }
 
+/// Riot wants these words in every product, as they are.
+const NOTICE: &str = "TFT Live isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
+
 fn place_in_duo(duo: &Duo) -> String {
     let place = format!("{:.2}", duo.place);
     fill("Average place {place} of 4", &[("place", &place)])
@@ -1253,7 +1256,9 @@ impl Pages<'_> {
             }
             rows.push(row);
         }
+        let license = tr("Free and open source, under the MIT license.");
         let program = Row::new(format!("TFT Live {}", env!("CARGO_PKG_VERSION")))
+            .tip(format!("{license}\n\n{NOTICE}"))
             .lead(Lead::Sign(sign::ROLL, BLUE));
         rows.push(if engine.update.is_some() {
             program

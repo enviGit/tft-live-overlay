@@ -63,6 +63,7 @@ jobs:
       - run: |
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item "target/$env:TARGET/release/tft-live-overlay.exe" "dist/TFT Live.exe"
+          Get-Content LICENSE, THIRD-PARTY.md | Set-Content dist/LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
           name: tft-live-overlay-x64

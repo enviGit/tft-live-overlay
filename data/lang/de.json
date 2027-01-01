@@ -1220,6 +1220,7 @@
   "Checking": "Wird geprüft",
   "No answer, try again later": "Keine Antwort, versuche es später",
   "Up to date": "Aktuell",
+  "Free and open source, under the MIT license.": "Kostenlos und quelloffen, unter der MIT-Lizenz.",
   "checked just now": "gerade geprüft",
   "checked {count} min ago": "vor {count} Min. geprüft",
   "checked {count} h ago": "vor {count} Std. geprüft",

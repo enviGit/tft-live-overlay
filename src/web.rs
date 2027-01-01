@@ -1,5 +1,5 @@
 //! Comps from BunnyMuffins and TFTAcademy, which also grades augments and items,
-//! numbers from DoubleUpBuddy and tactics.tools, icons from Riot's Data Dragon,
+//! numbers from SeeMeta and tactics.tools, icons from Riot's Data Dragon,
 //! the name of the newest patch from TFTips.
 //! Everything runs on background threads, once: what was downloaded stays on
 //! disk. New versions of the program come from GitHub. Nothing about the player
@@ -49,9 +49,9 @@ const COMPS: &str = "https://tftacademy.com/api/tierlist/comps";
 const AUGMENTS: &str = "https://tftacademy.com/api/tierlist/augments";
 const ITEMS: &str = "https://tftacademy.com/api/tierlist/items";
 /// Files of an older shape are downloaded again.
-const SHAPE: u64 = 6;
+const SHAPE: u64 = 7;
 const BUNNY: &str = "https://bunnymuffins.lol/meta/";
-const DUO: &str = "https://doubleupbuddy.com/builds/";
+const DUO: &str = "https://seemeta.com/en/tft/double-up";
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
 /// Riot's list counts the patches of League of Legends. TFT has its own names.
 const PATCHES: &str = "https://tftips.app/en/patches";
@@ -146,7 +146,7 @@ impl fmt::Display for Patch {
 }
 
 /// Files of the lists from TFTAcademy, of the comps from BunnyMuffins, and of
-/// the numbers from DoubleUpBuddy.
+/// the numbers from SeeMeta.
 pub const LISTS: [&str; 5] = [
     "comps.json",
     "augments.json",
@@ -273,11 +273,9 @@ impl Web {
 
     /// The same for how comps do in Double Up.
     pub fn teams(&self, set: u64, forced: bool) -> Vec<Team> {
-        let sender = self.sender.clone();
         let kept = self.list(DUO_LIST, set, DUO, forced, move |answer| {
             let names = Names::embedded();
             let page = String::from_utf8_lossy(answer);
-            tell_patch(&sender, &page, "Patch ");
             let teams = duo::teams(&page, set, &names);
             let data = teams.iter().map(|team| team.save(&names)).collect();
             (!teams.is_empty()).then_some((data, News::Teams(teams)))
@@ -413,7 +411,9 @@ impl Web {
         let _ = sender.send(News::Version(Look::Now));
         spawn(move || {
             let news = match update::check() {
-                Answer::Newer(release) if install => News::Update(update::install(release)),
+                Answer::Newer(release) if install || release.is_by_hand() => {
+                    News::Update(update::install(release))
+                }
                 Answer::Newer(release) => News::Update(Update::Found(release)),
                 Answer::Newest => News::Version(Look::Done(now())),
                 Answer::None => News::Version(Look::Failed),

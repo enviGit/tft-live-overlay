@@ -100,6 +100,10 @@ cargo test
 
 Nowy język: skopiuj plik z [data/lang](data/lang), przetłumacz go i dopisz linię do `LANGUAGES` w `src/lang.rs`. `python tools/check_texts.py` pokaże, czego brakuje.
 
-## Zastrzeżenie
+## Licencja i zastrzeżenie
 
-To nieoficjalny projekt fanowski. Nie jest powiązany z Riot Games ani z żadnym ze źródeł danych, zatwierdzony przez nie ani sponsorowany.
+Kod jest na [licencji MIT](LICENSE). Nazwy, obrazki i liczby z gry oraz wskazówki z poradników należą do innych i licencja ich nie obejmuje: [co należy do innych](THIRD-PARTY.md) (po angielsku).
+
+To nieoficjalny projekt fanowski. Nie jest też powiązany z żadnym ze źródeł danych, zatwierdzony przez nie ani sponsorowany.
+
+TFT Live isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

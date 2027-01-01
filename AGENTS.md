@@ -14,6 +14,7 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 - Live data and advice are separate modules. Showing data must work with advice switched off.
 - Tips and rivals go beyond Riot's policy for third-party tools. The owner wants them; each keeps its own switch in the settings, and both are off until the player switches them on.
 - Nothing is collected: no reports, no logs of matches, no statistics.
+- Read the terms of a site before the program downloads from it. A site that forbids automated access is out, however good its data is. What is copied into the repository is listed in `THIRD-PARTY.md`, and so is every library.
 
 ## Performance
 
@@ -33,5 +34,6 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 - The target is always `x86_64-pc-windows-msvc`. Prefer pure Rust or `windows` crate APIs over C and C++ dependencies.
 - CI runs fmt, clippy, tests and `tools/smoke.ps1`, which starts the real `.exe` against a simulated match and saves screenshots. It runs on Windows Server 2025, which is close to Windows 11, and on 2022, which behaves like Windows 10.
 - `data/game.json` is made by `tools/make_data.py` from the data of [tft-lite-overlay](https://github.com/enviGit/tft-lite-overlay). Never edit it by hand.
+- A release has one file, `TFT-Live.zip` with `TFT Live.exe` and `LICENSE.txt`. The updater looks for these names.
 - Places on the screen come from recorded games at 1920x1080 and are fractions of the window.
 - The icon is drawn in `assets/icon.svg` (`icon-small.svg` for small sizes). `tools/make_icon.py` renders the rest.

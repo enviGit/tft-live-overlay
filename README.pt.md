@@ -100,6 +100,10 @@ cargo test
 
 Para adicionar um idioma, copie um arquivo de [data/lang](data/lang), traduza e adicione uma linha a `LANGUAGES` em `src/lang.rs`. `python tools/check_texts.py` mostra o que falta.
 
-## Aviso
+## Licença e aviso
 
-Projeto de fã, não oficial. Não é afiliado, aprovado nem patrocinado pela Riot Games ou pelas fontes dos dados que usa.
+O código está sob a [licença MIT](LICENSE). Nomes, imagens e números do jogo e as dicas dos guias são de outros, e a licença não os inclui: [o que é de outros](THIRD-PARTY.md) (em inglês).
+
+Projeto de fã, não oficial. Também não é afiliado, aprovado nem patrocinado pelas fontes dos dados que usa.
+
+TFT Live isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

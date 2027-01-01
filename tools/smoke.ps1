@@ -161,22 +161,22 @@ $twin.name = "Kai'Sa Draven Flex"; $twin.tier = "B"; $twin.tips = @(); $twin.boa
 $late = @(@{ id = "DA_Rell19"; level = 9; instead = @(); items = @() }, @{ id = "DA_Yorick19"; level = $null; instead = @("DA_Illaoi19"); items = @() })
 $twin | Add-Member -NotePropertyName late -NotePropertyValue $late
 $twin.early = @(@{ id = "DA_Olaf19"; items = @() }, @{ id = "DA_Sett19"; items = @() }, @{ id = "DA_Zoe19"; items = @() }, @{ id = "DA_Draven19"; items = @("DA_InfinityEdge", "DA_RedBuff") })
-@{ shape = 6; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
+@{ shape = 7; set = 19; fetched = $now; list = @($twin) } | ConvertTo-Json -Depth 9 | Set-Content $academy
 $grades = @{ DA_TradeSector = 5.0; DA_SoloPlate = 4.3; DA_CommerceCore = 2.0 }
-@{ shape = 6; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
+@{ shape = 7; set = 19; fetched = $now; list = $grades } | ConvertTo-Json | Set-Content $graded
 $kinds = Join-Path $data "items.json"
-@{ shape = 6; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A"; DA_Artifact_TitanicHydra = "S"; DA_Artifact_Fishbones = "B"; DA_Artifact_Mittens = "A"; DA_Artifact_GoldCollector = "S" } } | ConvertTo-Json | Set-Content $kinds
+@{ shape = 7; set = 19; fetched = $now; list = @{ DA_IllBeats19_Emblem = "A"; DA_Artifact_TitanicHydra = "S"; DA_Artifact_Fishbones = "B"; DA_Artifact_Mittens = "A"; DA_Artifact_GoldCollector = "S" } } | ConvertTo-Json | Set-Content $kinds
 # Nothing new from BunnyMuffins, so the comps of the program stay.
 $bunny = Join-Path $data "bunny.json"
-@{ shape = 6; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $bunny
+@{ shape = 7; set = 19; fetched = $now; list = @() } | ConvertTo-Json | Set-Content $bunny
 # How the chosen comp does in Double Up, and an artifact that helps its second carry.
 $plan = $game.comps | Where-Object name -eq "Kai'Sa Draven Reroll"
 $duo = Join-Path $data "duo.json"; $worn = Join-Path $data "worn.json"
 $team = @{ who = @($plan.board | ForEach-Object { , @($_.id) }); place = 2.2; wins = 31.5; picks = 3.4 }
-@{ shape = 6; set = 19; fetched = $now; list = @($team) } | ConvertTo-Json -Depth 9 | Set-Content $duo
+@{ shape = 7; set = 19; fetched = $now; list = @($team) } | ConvertTo-Json -Depth 9 | Set-Content $duo
 $known = @{}; foreach ($one in $game.champions) { $known[$one.id] = @{ fetched = $now; items = @{} } }
 $known["DA_Draven19"].items = @{ DA_Artifact_Fishbones = @(9000, 0.1) }
-@{ shape = 6; set = 19; champions = $known } | ConvertTo-Json -Depth 9 | Set-Content $worn
+@{ shape = 7; set = 19; champions = $known } | ConvertTo-Json -Depth 9 | Set-Content $worn
 # Public profiles of three rivals. They never leave this machine.
 $profiles = Join-Path $env:TEMP "tft-live-profiles"; New-Item -ItemType Directory -Force $profiles | Out-Null
 function Write-Profile([string]$Name, [string]$Rank, [string]$Carry) {
@@ -893,7 +893,7 @@ try {
     }
     "Comps: $((Get-State).comps), ideas: $((Get-State).groups)"
     Expect "an answer about Double Up" { param($s) $s.duo_look -match "Done|Failed" } 30
-    if ((Get-State).duo_look -eq "Failed") { "SKIP  numbers from DoubleUpBuddy: no answer to this machine" }
+    if ((Get-State).duo_look -eq "Failed") { "SKIP  numbers from SeeMeta: no answer to this machine" }
     else {
         Expect "comps in Double Up" { param($s) @($s.duo.PSObject.Properties).Count -gt 10 }
         "Double Up: $((Get-State).duo | ConvertTo-Json -Compress)"
@@ -913,7 +913,7 @@ try {
     Push "CheckLists"; Expect "the lists again" { param($s) Test-Since $s.lists $since } 20
     Push "CheckVersion"; Expect "the version again" { param($s) (Test-Since $s.version $since) -or $s.version -eq "Failed" -or $s.update } 20
     "Version: $((Get-State).version)"
-    Save-Scrolled "updates"; Push "Back"
+    Save-Scrolled "updates"; Save-Panel "tip-license" "Explain(2)"; Push "Back"
     Close-Program "after the download"
     if (Test-Path (Join-Path $beside "tft-live-report.txt")) { $failed += "a report was written" }
 

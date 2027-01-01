@@ -100,6 +100,10 @@ cargo test
 
 Für eine neue Sprache kopierst du eine Datei in [data/lang](data/lang), übersetzt sie und ergänzt eine Zeile in `LANGUAGES` in `src/lang.rs`. `python tools/check_texts.py` zeigt, was fehlt.
 
-## Hinweis
+## Lizenz und Hinweis
 
-Ein inoffizielles Fanprojekt. Es ist weder mit Riot Games noch mit einer der Datenquellen verbunden, von ihnen gebilligt oder gesponsert.
+Der Code steht unter der [MIT-Lizenz](LICENSE). Namen, Bilder und Zahlen des Spiels und die Hinweise aus den Guides gehören anderen und fallen nicht darunter: [was anderen gehört](THIRD-PARTY.md) (auf Englisch).
+
+Ein inoffizielles Fanprojekt. Es ist auch mit keiner der Datenquellen verbunden, von ihnen gebilligt oder gesponsert.
+
+TFT Live isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

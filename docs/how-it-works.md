@@ -13,7 +13,7 @@ As of 2027-01-01, set 19. Since November 2026 TFT has its own client on Unreal E
 | Champions that were sold | gold that comes in, the price at the shop while one is dragged there, the key that sells (as in the hotkeys of the game, or chosen in the settings; no other key is looked at) | at once with the key or by dragging, else after 3 seconds |
 | Comps | [BunnyMuffins](https://bunnymuffins.lol/meta/) and [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
 | Grades of augments | [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
-| Comps in Double Up | [DoubleUpBuddy](https://doubleupbuddy.com/builds/) | twice a day at most, or when the player asks |
+| Comps in Double Up | [SeeMeta](https://seemeta.com/en/tft/double-up) | twice a day at most, or when the player asks |
 | Artifacts and radiant items on each champion | [tactics.tools](https://tactics.tools/units), for the champions of the chosen comp | every three days at most |
 | Players in the lobby, only when switched on | statistics file of the TFT client for the names, public profiles on [tactics.tools](https://tactics.tools/) for the rest | once in a match |
 | New versions | releases of this repository | twice a day at most, or when the player asks |
@@ -50,7 +50,7 @@ Riot does not document these files and may change or drop them in any patch. Tha
 
 - **Bench.** Champions that were bought are remembered from the shop, and sales from the price on the screen. While you roll, the program looks at the cards about eight times a second and compares them with your gold. One from a carousel stays unknown until it fights.
 - **Chance to win** comes from stars, items, costs and traits of both boards. The program does not know who is next.
-- **Double Up.** The partner is recognised by the shared HP. The grade of a comp comes from its average place there, and a comp on few boards is pulled to the middle. DoubleUpBuddy names comps in its own way, so the program matches them by champions: two thirds of the board and the carry have to agree. About half of the guides find a counterpart, the others keep their general tier. Comps for a single augment get no grade.
+- **Double Up.** The partner is recognised by the shared HP. The grade of a comp comes from its average place there, and a comp on few boards is pulled to the middle. SeeMeta counts a few thousand matches and names comps in its own way, so the program matches them by champions: two thirds of the board and the carry have to agree. About three in five guides find a counterpart, the others keep their general tier. Comps for a single augment get no grade.
 - **Who plays what.** The comp of a rival is the guide with the most champions in common, four at least and half of the board. AD or AP goes by who wears the items.
 - **The lobby.** A one-trick has the same carry in more than half of the last matches, about ten of them. The site renews a profile only when somebody opens it, so it may be old. Players without matches in this set say nothing.
 - **Effects.** Less healing, armor and magic resist do not add up, so the program knows which items and champions cause them. It cannot see effects from augments.
@@ -80,7 +80,7 @@ English stands in the code. Every other language is a file in `data/lang` that i
 
 ## Updates
 
-The program asks GitHub for the newest release at the start and every 12 hours outside of a match. It compares the SHA-256 of the download with the one that GitHub gives, then puts the new file in place of its own. The running version goes on until the next start. "Update by itself" in the settings turns that into a click.
+The program asks GitHub for the newest release at the start and every 12 hours outside of a match. It compares the SHA-256 of the download with the one that GitHub gives, then puts the new file in place of its own. The running version goes on until the next start. "Update by itself" in the settings turns that into a click. A release without `TFT-Live.zip` is not installed: a click opens its page instead. Versions up to 0.3.0 look for a file with another name and do not find releases after 0.6.0, so they have to be replaced by hand once.
 
 ## Why not something else
 

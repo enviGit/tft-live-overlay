@@ -232,8 +232,10 @@ impl Names {
         self.champions[champion].cost.into()
     }
 
+    /// However the letters are written: sites do not agree on KaiSa.
     pub fn by_id(&self, id: &str) -> Option<usize> {
-        self.champions.iter().position(|champion| champion.id == id)
+        let mut all = self.champions.iter();
+        all.position(|champion| champion.id.eq_ignore_ascii_case(id))
     }
 
     pub fn trait_name<'a>(&'a self, id: &'a str) -> &'a str {

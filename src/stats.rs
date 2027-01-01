@@ -67,7 +67,9 @@ pub fn champion_page(id: &str) -> String {
 /// others are in the guides.
 pub fn worn(page: &str, champion: &str) -> Option<Kit> {
     let data = data(page)?;
-    if data["unitId"].as_str() != Some(champion) {
+    // The site writes some names in its own way, such as KaiSa.
+    let shown = data["unitId"].as_str()?;
+    if !shown.eq_ignore_ascii_case(champion) {
         return None;
     }
     let items = data["unitData"]["items"].as_array()?.iter();
