@@ -733,7 +733,7 @@ fn is_pressed() -> bool {
 fn button_down(window: HWND, lparam: LPARAM) {
     with_app(|app| {
         let point = app.point(lparam);
-        let action = app.panel.action_at(point, Instant::now());
+        let action = app.panel.click_at(point, Instant::now());
         app.panel.press(action);
         app.grip = Some(Grip {
             is_head: point[1] < 50.0,
@@ -814,7 +814,7 @@ fn button_up(window: HWND, lparam: LPARAM) {
             }
             Drag::Scroll(_) => return Then::Refresh,
         }
-        let action = app.panel.action_at(point, now);
+        let action = app.panel.click_at(point, now);
         match action.filter(|action| Some(*action) == grip.action) {
             Some(action) => app.act(window, action, now),
             None => Then::Nothing,

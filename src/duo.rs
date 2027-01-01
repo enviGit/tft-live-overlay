@@ -190,7 +190,11 @@ mod tests {
             &["Kayle", "Jax", "Ahri", "Vi"].map(now),
             ["1.50", "80%", "0.1"],
         );
-        let old = page("Old", &["set-18/champions/Ahri"; 4].map(String::from), ["2.0", "1%", "1.0"]);
+        let old = page(
+            "Old",
+            &["set-18/champions/Ahri"; 4].map(String::from),
+            ["2.0", "1%", "1.0"],
+        );
         let whole = format!("<h2>x</h2>{text}{rare}{old}<h3>End</h3>");
         let found = teams(&whole, 19, &names);
         assert_eq!(found.len(), 2);

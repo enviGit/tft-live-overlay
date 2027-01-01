@@ -194,25 +194,30 @@ impl Panel {
 
     // ------------------------------------------------------------- the mouse
 
-    /// The zone at a point of the panel.
-    fn zone(&self, [x, y]: [f32; 2], now: Instant) -> Option<Zone> {
-        let find = |zones: &[Zone], y: f32| {
-            // Those on top come last.
-            zones
-                .iter()
-                .rev()
-                .find(|zone| zone.at.contains(x, y))
-                .copied()
-        };
+    /// The actions at a point of the panel, the one on top first.
+    fn actions_at(&self, [x, y]: [f32; 2], now: Instant) -> impl Iterator<Item = Action> {
         let head = self.scene.head.height;
-        if y < head {
-            return find(&self.scene.head.zones, y);
-        }
-        find(&self.scene.body.zones, y - head + self.scrolled(now))
+        let (zones, y) = if y < head {
+            (&self.scene.head.zones, y)
+        } else {
+            (&self.scene.body.zones, y - head + self.scrolled(now))
+        };
+        let zones = zones.iter().rev();
+        zones
+            .filter(move |zone| zone.at.contains(x, y))
+            .map(|zone| zone.action)
     }
 
+    /// What lights up at a point.
     pub fn action_at(&self, point: [f32; 2], now: Instant) -> Option<Action> {
-        self.zone(point, now).map(|zone| zone.action)
+        self.actions_at(point, now).next()
+    }
+
+    /// What a click at a point does. The sign of a tip only shows something, so
+    /// the click goes to the row below it.
+    pub fn click_at(&self, point: [f32; 2], now: Instant) -> Option<Action> {
+        let mut actions = self.actions_at(point, now);
+        actions.find(|action| !matches!(action, Action::Explain(_)))
     }
 
     /// Lights up what is under the mouse. None when the mouse went away.
@@ -647,6 +652,9 @@ mod tests {
             let (text, y) = shown(&panel).unwrap();
             assert!(text == words && y > sign[1]);
         }
+        // A click on the sign is one on its row. A heading does nothing.
+        let click = |at| panel.click_at(place(Action::Explain(at)), now);
+        assert_eq!([click(0), click(1)], [None, Some(Action::Fold)]);
         // At the lower edge there is room only above.
         panel.scene.body.height -= 60.0;
         let sign = place(Action::Explain(1));

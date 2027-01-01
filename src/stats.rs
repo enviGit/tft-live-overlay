@@ -342,6 +342,20 @@ mod tests {
     }
 
     #[test]
+    fn names_may_be_written_in_another_way() {
+        let text = page(&json!({
+            "unitId": "DA_KaiSa19",
+            "unitData": { "items": [
+                { "items": "DA_Artifact_TitanicHydra", "count": 14_000, "adjDelta": -0.56 },
+            ] },
+        }));
+        assert_eq!(worn(&text, "DA_Kaisa19").unwrap().len(), 1);
+        let names = Names::embedded();
+        assert!(names.by_id("DA_KaiSa19").is_some());
+        assert_eq!(names.by_id("DA_KaiSa19"), names.by_id("DA_Kaisa19"));
+    }
+
+    #[test]
     fn a_profile_tells_what_somebody_likes() {
         let names = Names::embedded();
         let game = |queue: u64, carry: &str| {
