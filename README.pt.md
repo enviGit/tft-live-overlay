@@ -6,7 +6,7 @@ Um companheiro para Teamfight Tactics que acompanha a partida sozinho. Um único
 
 ![Plano de uma composição no tabuleiro, dicas na loja e o painel](docs/plan.png)
 
-![Os três visuais do painel e o guia de uma composição](docs/panels.png)
+![Três visuais do painel e o guia de uma composição](docs/panels.png)
 
 <sub>Imagens do teste automático, que joga uma partida simulada sobre um fundo vazio.</sub>
 
@@ -23,7 +23,7 @@ Um companheiro para Teamfight Tactics que acompanha a partida sozinho. Um único
 - **Team Planner** - o código da composição é copiado quando você a escolhe, pronto para colar no jogo
 - **Double Up** - uma lista própria de composições, pela posição média nesse modo. Durante uma partida assim, as notas também seguem isso
 - **Guias rápidos** - chances da loja, mãos do Twisted Fate, orbes, truques escondidos e histórico da partida, em abas e com imagens
-- **Três visuais** - Completo com todos os motivos, Compacto com os próximos três passos e o seu plano, ou uma Barra que só diz o próximo passo. A seta no canto recolhe o painel na barra e o abre de novo
+- **Quatro visuais** - três que ficam sobre o jogo: Completo com todos os motivos, Compacto com os próximos três passos e o seu plano, ou uma Barra que só diz o próximo passo. Amplo é uma janela para um segundo monitor, com tudo lado a lado. A seta no canto recolhe o painel na barra e o abre de novo
 - **Atualizações** - uma versão nova se instala sozinha e abre na próxima vez
 
 Inglês, alemão, espanhol, francês, italiano, polonês e português do Brasil. Feito para Tocker's Trials, ranqueadas e Double Up.
@@ -71,7 +71,7 @@ Medido no teste automático em uma máquina do GitHub, em 1920x1080. O programa 
 1. Baixe `TFT-Live.zip` em [Releases](https://github.com/enviGit/tft-live-overlay/releases) e extraia.
 2. Deixe o jogo em **janela sem borda**.
 3. Abra `TFT Live.exe`. Ele não é assinado, então o Windows pode avisar. Deixe-o em uma pasta só dele: configurações, imagens e atualizações ficam ali.
-4. Escolha uma composição no painel e jogue. Coloque o painel onde quiser: o programa lê o jogo que está atrás dele.
+4. Escolha uma composição no painel e jogue. Arraste o painel pela parte de cima para onde quiser: o programa lê o jogo que está atrás dele.
 
 Precisa do Windows 10 ou 11 de 64 bits; para ler atrás do painel, versão 2004 ou mais nova. Imagens e composições são baixadas na primeira vez. As atualizações vêm das versões deste repositório e podem ser desligadas. O português é escolhido nas configurações.
 

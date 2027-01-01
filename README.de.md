@@ -6,7 +6,7 @@ Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine nativ
 
 ![Plan einer Aufstellung auf dem Feld, Tipps im Shop und das Fenster](docs/plan.png)
 
-![Die drei Ansichten des Fensters und der Guide einer Aufstellung](docs/panels.png)
+![Drei Ansichten des Fensters und der Guide einer Aufstellung](docs/panels.png)
 
 <sub>Bilder aus dem automatischen Test, der ein simuliertes Match auf leerem Hintergrund spielt.</sub>
 
@@ -23,7 +23,7 @@ Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine nativ
 - **Team Planner** - der Code deiner Aufstellung wird bei der Wahl kopiert, du fügst ihn nur noch im Spiel ein
 - **Double Up** - eine eigene Liste der Aufstellungen, nach dem durchschnittlichen Platz dort. In so einem Spiel richten sich auch die Noten danach
 - **Spickzettel** - Chancen im Shop, Hände von Twisted Fate, Beutekugeln, Geheimnisse und der Verlauf des Matches, in Tabs und mit Bildern
-- **Drei Ansichten** - Voll mit allen Gründen, Kompakt mit den nächsten drei Schritten und deinem Plan oder eine Leiste, die nur den nächsten Schritt nennt. Der Pfeil in der Ecke klappt das Fenster zur Leiste ein und wieder auf
+- **Vier Ansichten** - drei, die auf dem Spiel liegen: Voll mit allen Gründen, Kompakt mit den nächsten drei Schritten und deinem Plan oder eine Leiste, die nur den nächsten Schritt nennt. Breit ist ein Fenster für einen zweiten Monitor, mit allem nebeneinander. Der Pfeil in der Ecke klappt das Fenster zur Leiste ein und wieder auf
 - **Updates** - eine neue Version installiert sich selbst und startet beim nächsten Mal
 
 Englisch, Deutsch, Spanisch, Französisch, Italienisch, Polnisch und brasilianisches Portugiesisch. Gemacht für Tocker's Trials, Rangspiele und Double Up.
@@ -71,7 +71,7 @@ Gemessen im automatischen Test auf einem Rechner von GitHub, bei 1920x1080. Das 
 1. Lade `TFT-Live.zip` von [Releases](https://github.com/enviGit/tft-live-overlay/releases) und entpacke sie.
 2. Stelle das Spiel auf **Randlos**.
 3. Starte `TFT Live.exe`. Die Datei ist nicht signiert, Windows warnt also vielleicht. Gib ihr einen eigenen Ordner: Einstellungen, Bilder und Updates landen dort.
-4. Wähle eine Aufstellung im Fenster und spiel. Das Fenster darf überall liegen: Das Programm liest das Spiel dahinter.
+4. Wähle eine Aufstellung im Fenster und spiel. Zieh das Fenster am oberen Teil, wohin du willst: Das Programm liest das Spiel dahinter.
 
 Braucht 64-Bit-Windows 10 oder 11, zum Lesen hinter dem Fenster mindestens Version 2004. Bilder und Aufstellungen werden beim ersten Start geladen. Updates kommen aus den Releases dieses Repositorys und lassen sich ausschalten. Deutsch wählst du in den Einstellungen.
 

@@ -6,7 +6,7 @@ Un compañero para Teamfight Tactics que sigue la partida por sí solo. Un únic
 
 ![Plan de una composición sobre el tablero, consejos en la tienda y el panel](docs/plan.png)
 
-![Las tres vistas del panel y la guía de una composición](docs/panels.png)
+![Tres vistas del panel y la guía de una composición](docs/panels.png)
 
 <sub>Imágenes de la prueba automática, que juega una partida simulada sobre un fondo vacío.</sub>
 
@@ -23,7 +23,7 @@ Un compañero para Teamfight Tactics que sigue la partida por sí solo. Un únic
 - **Team Planner** - el código de tu composición se copia al elegirla, listo para pegarlo en el juego
 - **Double Up** - una lista propia de composiciones, según el puesto medio en ese modo. Durante una partida así, las notas también lo siguen
 - **Chuletas** - probabilidades de la tienda, manos de Twisted Fate, orbes, trucos ocultos e historial de la partida, en pestañas y con imágenes
-- **Tres vistas** - Completa con todos los motivos, Compacta con los tres próximos pasos y tu plan, o una Barra que solo dice el próximo paso. La flecha de la esquina pliega el panel en la barra y lo despliega
+- **Cuatro vistas** - tres que van sobre el juego: Completa con todos los motivos, Compacta con los tres próximos pasos y tu plan, o una Barra que solo dice el próximo paso. Ancha es una ventana para un segundo monitor, con todo lado a lado. La flecha de la esquina pliega el panel en la barra y lo despliega
 - **Actualizaciones** - la nueva versión se instala sola y se abre la próxima vez
 
 Inglés, alemán, español, francés, italiano, polaco y portugués de Brasil. Pensado para Tocker's Trials, clasificatorias y Double Up.
@@ -71,7 +71,7 @@ Medido en la prueba automática en una máquina de GitHub, a 1920x1080. El progr
 1. Descarga `TFT-Live.zip` de [Releases](https://github.com/enviGit/tft-live-overlay/releases) y descomprímelo.
 2. Pon el juego en **ventana sin bordes**.
 3. Abre `TFT Live.exe`. No está firmado, así que Windows puede avisarte. Déjalo en una carpeta propia: ahí van los ajustes, las imágenes y las actualizaciones.
-4. Elige una composición en el panel y juega. Puedes dejar el panel donde quieras: el programa lee el juego que hay detrás.
+4. Elige una composición en el panel y juega. Arrastra el panel por su parte superior adonde quieras: el programa lee el juego que hay detrás.
 
 Necesita Windows 10 u 11 de 64 bits; para leer detrás del panel, la versión 2004 o posterior. Las imágenes y las composiciones se descargan la primera vez. Las actualizaciones salen de este repositorio y se pueden desactivar. El español se elige en los ajustes.
 

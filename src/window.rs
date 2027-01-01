@@ -109,6 +109,8 @@ struct App {
     dpi: u32,
     timer_ms: u32,
     looks: u32,
+    /// The mouse is on the panel, as its own messages tell.
+    is_pointed: bool,
     /// Whether this window was to be taken out of screenshots.
     asked: bool,
     /// The program sees the game behind this window.
@@ -551,10 +553,6 @@ fn fit([x, y]: [i32; 2], [width, height]: [i32; 2], monitor: &RECT) -> [i32; 2] 
     ]
 }
 
-fn is_inside([x, y]: [i32; 2], place: &RECT) -> bool {
-    (place.left..place.right).contains(&x) && (place.top..place.bottom).contains(&y)
-}
-
 /// Beside the board, left of the other players.
 fn first_place(monitor: &RECT, width: f32) -> [i32; 2] {
     let part = |start: i32, end: i32, part: f32| start + ((end - start) as f32 * part) as i32;
@@ -658,6 +656,7 @@ pub fn run() -> Result<()> {
             dpi: GetDpiForWindow(window).max(96),
             timer_ms: 0,
             looks: 0,
+            is_pointed: false,
             asked: false,
             out: false,
             in_menu: false,
@@ -745,7 +744,7 @@ fn tick(window: HWND) {
         app.looks = app.looks.wrapping_add(1);
         app.engine.stands_at(&place);
         let quick = app.timer_ms == QUICK_MS && !app.looks.is_multiple_of(QUICK_LOOKS);
-        let changed = if quick && !app.engine.hidden && is_inside(mouse(), &place) {
+        let changed = if quick && app.is_pointed {
             // Nobody buys a card with the mouse on the panel, and the mouse would
             // have to wait for the look.
             false
@@ -846,6 +845,7 @@ fn paint(window: HWND, fresh: bool) {
 fn hide_or_show(window: HWND) {
     let hidden = with_app(|app| {
         app.engine.hidden ^= true;
+        app.is_pointed = false;
         app.engine.hidden
     });
     let Some(hidden) = hidden else { return };
@@ -903,6 +903,7 @@ fn button_down(window: HWND, lparam: LPARAM) {
 fn mouse_moved(window: HWND, wparam: WPARAM, lparam: LPARAM) {
     let now = Instant::now();
     with_app(|app| {
+        app.is_pointed = true;
         // Nobody told when the button went up.
         if app.grip.is_some() && wparam.0 & MK_LBUTTON == 0 {
             app.hold(None);
@@ -1064,6 +1065,7 @@ unsafe extern "system" fn procedure(
         WM_CAPTURECHANGED => {}
         WM_MOUSELEAVE => {
             with_app(|app| {
+                app.is_pointed = false;
                 if app.grip.is_none() {
                     let now = Instant::now();
                     app.panel.point(None, &app.engine.settings, now);

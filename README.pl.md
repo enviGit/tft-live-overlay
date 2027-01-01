@@ -23,7 +23,7 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 - **Team Planner** - kod kompozycji kopiuje się po jej wybraniu, wystarczy wkleić go w grze
 - **Double Up** - osobna lista kompozycji według średniego miejsca w tym trybie. W trakcie takiego meczu oceny też się do niego dopasowują
 - **Ściągi** - szanse w sklepie, układy Twisted Fate, kule z łupem, sekrety i historia meczu, w zakładkach i z obrazkami
-- **Trzy widoki** - Pełny ze wszystkimi powodami, Zwarty z trzema najbliższymi krokami i planem albo Pasek, który podaje tylko następny krok. Strzałka w rogu zwija panel do paska i rozwija go z powrotem
+- **Cztery widoki** - trzy leżą na grze: Pełny ze wszystkimi powodami, Zwarty z trzema najbliższymi krokami i planem albo Pasek, który podaje tylko następny krok. Szeroki to okno na drugi monitor, ze wszystkim obok siebie. Strzałka w rogu zwija panel do paska i rozwija go z powrotem
 - **Aktualizacje** - nowa wersja instaluje się sama i włącza przy następnym uruchomieniu
 
 Angielski, niemiecki, hiszpański, francuski, włoski, polski i brazylijski portugalski. Zrobiona pod Tocker's Trials, rankedy i Double Up.
@@ -71,7 +71,7 @@ Zmierzone w automatycznym teście na maszynie GitHuba, w 1920x1080. Program patr
 1. Pobierz `TFT-Live.zip` z [Releases](https://github.com/enviGit/tft-live-overlay/releases) i rozpakuj.
 2. Ustaw w grze **okno bez ramki**.
 3. Uruchom `TFT Live.exe`. Plik nie jest podpisany, więc Windows może ostrzec. Trzymaj go w osobnym folderze: trafiają tam ustawienia, ikony i aktualizacje.
-4. Wybierz kompozycję w okienku i graj. Okienko możesz położyć gdziekolwiek: program czyta grę pod nim.
+4. Wybierz kompozycję w okienku i graj. Okienko przeciągniesz za górną część, gdzie chcesz: program czyta grę pod nim.
 
 Wymaga 64-bitowego Windows 10 lub 11, a czytanie pod okienkiem wersji 2004 lub nowszej. Ikony i kompozycje pobierają się przy pierwszym uruchomieniu. Aktualizacje pochodzą z wydań w tym repozytorium i można je wyłączyć. Polski włączysz w ustawieniach.
 

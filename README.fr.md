@@ -6,7 +6,7 @@ Un compagnon pour Teamfight Tactics qui suit la partie tout seul. Un seul `.exe`
 
 ![Plan d'une composition sur le plateau, conseils dans la boutique et le panneau](docs/plan.png)
 
-![Les trois affichages du panneau et le guide d'une composition](docs/panels.png)
+![Trois affichages du panneau et le guide d'une composition](docs/panels.png)
 
 <sub>Images du test automatique, qui joue une partie simulée sur un fond vide.</sub>
 
@@ -23,7 +23,7 @@ Un compagnon pour Teamfight Tactics qui suit la partie tout seul. Un seul `.exe`
 - **Team Planner** - le code de la composition est copié dès que vous la choisissez, prêt à coller dans le jeu
 - **Double Up** - une liste de compositions à part, selon la place moyenne dans ce mode. Pendant une telle partie, les notes la suivent aussi
 - **Antisèches** - chances de la boutique, mains de Twisted Fate, orbes, astuces cachées et historique de la partie, en onglets et en images
-- **Trois affichages** - Complet avec toutes les raisons, Compact avec les trois prochaines étapes et votre plan, ou une Barre qui ne donne que la prochaine étape. La flèche dans le coin replie le panneau en barre et le rouvre
+- **Quatre affichages** - trois qui se placent sur le jeu : Complet avec toutes les raisons, Compact avec les trois prochaines étapes et votre plan, ou une Barre qui ne donne que la prochaine étape. Large est une fenêtre pour un second écran, avec tout côte à côte. La flèche dans le coin replie le panneau en barre et le rouvre
 - **Mises à jour** - une nouvelle version s'installe seule et démarre la fois suivante
 
 Anglais, allemand, espagnol, français, italien, polonais et portugais du Brésil. Fait pour Tocker's Trials, les parties classées et Double Up.
@@ -71,7 +71,7 @@ Mesuré par le test automatique sur une machine de GitHub, en 1920x1080. Le prog
 1. Téléchargez `TFT-Live.zip` depuis [Releases](https://github.com/enviGit/tft-live-overlay/releases) et décompressez-le.
 2. Réglez le jeu en **fenêtré sans bordure**.
 3. Lancez `TFT Live.exe`. Il n'est pas signé, Windows peut donc vous avertir. Gardez-le dans son propre dossier : réglages, images et mises à jour y sont rangés.
-4. Choisissez une composition dans le panneau et jouez. Placez le panneau où vous voulez : le programme lit le jeu derrière lui.
+4. Choisissez une composition dans le panneau et jouez. Tirez le panneau par sa partie supérieure où vous voulez : le programme lit le jeu derrière lui.
 
 Nécessite Windows 10 ou 11 en 64 bits ; pour lire derrière le panneau, la version 2004 ou plus récente. Images et compositions sont téléchargées au premier lancement. Les mises à jour viennent des versions de ce dépôt et peuvent être désactivées. Le français se choisit dans les réglages.
 

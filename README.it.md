@@ -6,7 +6,7 @@ Un compagno per Teamfight Tactics che segue la partita da solo. Un unico `.exe` 
 
 ![Piano di una composizione sulla scacchiera, consigli nel negozio e il pannello](docs/plan.png)
 
-![Le tre viste del pannello e la guida di una composizione](docs/panels.png)
+![Tre viste del pannello e la guida di una composizione](docs/panels.png)
 
 <sub>Immagini del test automatico, che gioca una partita simulata su uno sfondo vuoto.</sub>
 
@@ -23,7 +23,7 @@ Un compagno per Teamfight Tactics che segue la partita da solo. Un unico `.exe` 
 - **Team Planner** - il codice della composizione viene copiato quando la scegli, pronto da incollare nel gioco
 - **Double Up** - una lista di composizioni a parte, secondo la posizione media in quella modalità. Durante una partita così anche i voti la seguono
 - **Schede rapide** - probabilità del negozio, mani di Twisted Fate, sfere, trucchi nascosti e cronologia della partita, in schede e con immagini
-- **Tre viste** - Completa con tutti i motivi, Compatta con i prossimi tre passi e il tuo piano, o una Barra che dice solo il prossimo passo. La freccia nell'angolo riduce il pannello a barra e lo riapre
+- **Quattro viste** - tre che stanno sopra il gioco: Completa con tutti i motivi, Compatta con i prossimi tre passi e il tuo piano, o una Barra che dice solo il prossimo passo. Larga è una finestra per un secondo monitor, con tutto fianco a fianco. La freccia nell'angolo riduce il pannello a barra e lo riapre
 - **Aggiornamenti** - una nuova versione si installa da sola e parte la volta dopo
 
 Inglese, tedesco, spagnolo, francese, italiano, polacco e portoghese brasiliano. Fatto per Tocker's Trials, classificate e Double Up.
@@ -71,7 +71,7 @@ Misurato nel test automatico su una macchina di GitHub, a 1920x1080. Il programm
 1. Scarica `TFT-Live.zip` da [Releases](https://github.com/enviGit/tft-live-overlay/releases) ed estrailo.
 2. Imposta il gioco su **finestra senza bordi**.
 3. Avvia `TFT Live.exe`. Non è firmato, quindi Windows potrebbe avvisarti. Tienilo in una cartella tutta sua: lì finiscono impostazioni, immagini e aggiornamenti.
-4. Scegli una composizione nel pannello e gioca. Metti il pannello dove vuoi: il programma legge il gioco che c'è dietro.
+4. Scegli una composizione nel pannello e gioca. Trascina il pannello dalla parte superiore dove vuoi: il programma legge il gioco che c'è dietro.
 
 Richiede Windows 10 o 11 a 64 bit; per leggere dietro il pannello serve la versione 2004 o successiva. Immagini e composizioni vengono scaricate al primo avvio. Gli aggiornamenti arrivano da questo repository e si possono disattivare. L'italiano si sceglie nelle impostazioni.
 

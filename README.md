@@ -6,7 +6,7 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 
 ![Plan of a comp drawn on the board, shop tips and the panel](docs/plan.png)
 
-![The three views of the panel and the guide of a comp](docs/panels.png)
+![Three views of the panel and the guide of a comp](docs/panels.png)
 
 <sub>Pictures from the automated test, which plays a simulated match on an empty background.</sub>
 
@@ -23,7 +23,7 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 - **Team Planner** - the code of your comp is copied when you choose it, ready to paste into the game
 - **Double Up** - its own list of comps, sorted by the average place there. During such a match the grades follow it as well
 - **Cheat sheets** - shop odds, Twisted Fate hands, loot orbs, hidden tricks and the history of the match, on tabs and with pictures
-- **Three views** - Full with every reason, Compact with the next three steps and your plan, or a Bar that only names the next step. The arrow in the corner folds the panel into the bar and back
+- **Four views** - three that lie on the game: Full with every reason, Compact with the next three steps and your plan, or a Bar that only names the next step. Wide is a window for a second monitor, with everything side by side. The arrow in the corner folds the panel into the bar and back
 - **Updates** - a new version installs itself and starts the next time
 
 English, German, Spanish, French, Italian, Polish and Brazilian Portuguese. Made for Tocker's Trials, Ranked and Double Up.
@@ -71,7 +71,7 @@ Measured in the automated test on a GitHub machine at 1920x1080. The program loo
 1. Download `TFT-Live.zip` from [Releases](https://github.com/enviGit/tft-live-overlay/releases) and unpack it.
 2. Set the game to **Borderless**.
 3. Run `TFT Live.exe`. It is not signed, so Windows may warn you. Keep it in a folder of its own: settings, icons and updates go there.
-4. Choose a comp in the panel and play. Drag the panel anywhere: the program reads the game behind it.
+4. Choose a comp in the panel and play. Drag the panel anywhere by its upper part: the program reads the game behind it.
 
 Needs 64-bit Windows 10 or 11; reading behind the panel needs version 2004 or newer. Icons and comps are downloaded on the first start. Updates come from the releases of this repository and can be switched off in the settings.
 
