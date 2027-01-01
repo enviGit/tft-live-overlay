@@ -187,8 +187,14 @@ function Write-Screen {
 }
 # Every copy of the screen costs the graphics card, which no machine here has.
 function Get-Grabs { $state = Get-State; if ($state.grabs) { $state.grabs } else { 0 } }
+# Without a graphics card the window manager draws the screen with the
+# processor, so its time tells what each copy of the screen costs Windows.
+function Get-Drawing {
+    try { (Get-Process dwm -ErrorAction Stop | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum }
+    catch { 0 }
+}
 function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {}) {
-    $before = [Native]::Busy($process.Handle); $grabbed = Get-Grabs
+    $before = [Native]::Busy($process.Handle); $grabbed = Get-Grabs; $drawn = Get-Drawing
     $watch = [Diagnostics.Stopwatch]::StartNew()
     for ($second = 0; $second -lt $Seconds; $second++) {
         & $EverySecond $second
@@ -196,7 +202,8 @@ function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {
     }
     $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
     $grabs = ((Get-Grabs) - $grabbed) / $watch.Elapsed.TotalSeconds
-    "CPU   {0}: {1:N2}% of one core, {2:N1} copies of the screen a second{3}" -f $What, $percent, $grabs, $(if ((Get-State).quick) { ", by duplication" }) | Tee-Object -Variable line | Out-Host
+    $drawn = ((Get-Drawing) - $drawn) / $watch.ElapsedMilliseconds * 100
+    "CPU   {0}: {1:N2}% of one core, window manager {2:N1}%, {3:N1} copies of the screen a second{4}" -f $What, $percent, $drawn, $grabs, $(if ((Get-State).quick) { ", by duplication" }) | Tee-Object -Variable line | Out-Host
     $script:costs += $line
 }
 $costs = @()
@@ -1019,7 +1026,7 @@ try {
     # Somebody who knows what to look for rolls without waiting for the program.
     $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
     foreach ($pace in 1000, 600) {
-        $skip = (Get-Item $trace).Length; $before = [Native]::Busy($process.Handle); $grabbed = Get-Grabs; $watch = [Diagnostics.Stopwatch]::StartNew()
+        $skip = (Get-Item $trace).Length; $before = [Native]::Busy($process.Handle); $grabbed = Get-Grabs; $drawn = Get-Drawing; $watch = [Diagnostics.Stopwatch]::StartNew()
         [Native]::StartAsking($overlay)
         $shops = foreach ($roll in 1..20) {
             Set-Gold "$((--$script:purse))"; New-Shop
@@ -1028,12 +1035,13 @@ try {
         $answers = [Native]::StopAsking()
         $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
         $grabs = ((Get-Grabs) - $grabbed) / $watch.Elapsed.TotalSeconds
+        $drawn = ((Get-Drawing) - $drawn) / $watch.ElapsedMilliseconds * 100
         $file = [IO.File]::Open($trace, "Open", "Read", "ReadWrite"); $null = $file.Seek($skip, "Begin")
         $reader = New-Object IO.StreamReader $file; $written = $reader.ReadToEnd(); $reader.Dispose()
         $read = @($shops | Where-Object { $written -cmatch $_ }).Count
         $slow = @($answers | Where-Object { $_ -gt 16 }).Count / $answers.Count * 100
         "TIME  a roll every $pace ms: $read of $($shops.Count) shops were read" | Tee-Object -Variable line | Out-Host; $costs += $line
-        "CPU   a roll every {0} ms: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $pace, $percent, $grabs | Tee-Object -Variable line | Out-Host; $costs += $line
+        "CPU   a roll every {0} ms: {1:N2}% of one core, window manager {2:N1}%, {3:N1} copies of the screen a second" -f $pace, $percent, $drawn, $grabs | Tee-Object -Variable line | Out-Host; $costs += $line
         Write-Times "an answer of the window during that, $([int]$slow)% over 16 ms" $answers
     }
     foreach ($box in $vests) { $box.Visible = $false }

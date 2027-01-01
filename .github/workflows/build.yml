@@ -10,6 +10,9 @@ on:
         description: Also make a draft of a release, which is published by hand
         type: boolean
         default: false
+      compare:
+        description: Measure this released version on the same machine, such as v0.6.2
+        default: ""
 
 permissions:
   contents: read
@@ -94,6 +97,38 @@ jobs:
         with:
           name: smoke-${{ matrix.os }}
           path: smoke/
+
+  # The machines differ in speed, so both versions take turns on one of them.
+  # What the older one cannot do yet counts as failed checks.
+  compare:
+    if: ${{ inputs.compare }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: tft-live-overlay-x64
+          path: new/
+      - run: |
+          gh release download $env:OLD --pattern TFT-Live.zip
+          Expand-Archive TFT-Live.zip old
+          foreach ($version in "old", "new") {
+            "VERSION $version"
+            pwsh -File tools/smoke.ps1 -Exe "$version/TFT Live.exe" -Out "smoke-$version" *>&1 | Tee-Object "$version.txt"
+          }
+          foreach ($version in "old", "new") {
+            $lines = Get-Content "$version.txt"
+            "RESULT ${version}: $(@($lines -match '^OK ').Count) checks passed, $(@($lines -match '^FAIL ').Count) failed"
+          }
+          exit 0
+        env:
+          OLD: ${{ inputs.compare }}
+          GH_TOKEN: ${{ github.token }}
 
   # The updater looks for these names. Players get nothing before the draft is
   # published.
