@@ -5,12 +5,13 @@
 use std::time::{Duration, Instant};
 
 use crate::{
+    client::Phase,
     live::Engine,
     motion::{Key, Motions},
     pages::Pages,
     paint::{Layer, Op, Rect},
     settings::Settings,
-    ui::{Action, PANEL, PILL, Scene, Screen, Tab, WHITE, WIDTH, Zone, bubble},
+    ui::{Action, PANEL, PILL, Scene, Screen, Tab, WHITE, Zone, bubble},
 };
 
 const PAGE_TIME: Duration = Duration::from_millis(240);
@@ -88,6 +89,7 @@ pub struct Panel {
     pressed: Option<Action>,
     /// Whether the last picture was the narrow bar.
     small: Option<bool>,
+    phase: Option<Phase>,
     /// Another program may already use the key that hides everything.
     pub has_key: bool,
     /// Windows shows the panel in screenshots although it should not.
@@ -110,6 +112,7 @@ impl Panel {
             hover: None,
             pressed: None,
             small: None,
+            phase: None,
             has_key,
             is_seen: false,
             room: 1080.0,
@@ -125,6 +128,14 @@ impl Panel {
             .is_some_and(|before| before != small);
         if turned && self.screen == Screen::Main {
             self.leave(0.0, &engine.settings, now);
+        }
+        // A new round begins with the next step, unless the player is reading.
+        let phase = engine.live.phase;
+        let begins = std::mem::replace(&mut self.phase, phase) != phase;
+        let is_idle = self.screen == Screen::Main && self.hover.is_none();
+        if begins && phase == Some(Phase::Planning) && is_idle {
+            self.motions.stop(Key::Scroll);
+            self.scroll = 0.0;
         }
         let knob = |which, on| {
             let rest = f32::from(u8::from(on));
@@ -462,13 +473,13 @@ impl Panel {
         let long = (track * seen / (seen + longest)).max(28.0);
         let y = head + 3.0 + (track - long) * scroll / longest;
         let mut ops = vec![Op::Box {
-            at: Rect::new(WIDTH - 6.5, y, 3.0, long),
+            at: Rect::new(self.scene.width - 6.5, y, 3.0, long),
             radius: 1.5,
             color: WHITE.fade(0.30),
         }];
         if scroll > 0.5 {
             ops.push(Op::Box {
-                at: Rect::new(1.0, head - 1.0, WIDTH - 2.0, 1.0),
+                at: Rect::new(1.0, head - 1.0, self.scene.width - 2.0, 1.0),
                 radius: 0.0,
                 color: WHITE.fade(0.10),
             });
@@ -497,6 +508,7 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::WIDTH;
     use crate::{
         settings::Switch,
         ui::{Part, Row},

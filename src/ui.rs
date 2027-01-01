@@ -7,6 +7,8 @@ use crate::{
 };
 
 pub const WIDTH: f32 = 320.0;
+/// The panel of the compact view.
+pub const SLIM: f32 = 264.0;
 const EDGE: f32 = 12.0;
 const CARD_WIDTH: f32 = WIDTH - 2.0 * EDGE;
 const CARD_RADIUS: f32 = 13.0;
@@ -15,7 +17,10 @@ const PAD: f32 = 12.0;
 const GAP: f32 = 10.0;
 /// Pictures at the start of a row.
 const LEAD: f32 = 30.0;
+const SLIM_LEAD: f32 = 24.0;
 pub const PILL: f32 = 40.0;
+/// Room for a step in the bar.
+const LONGEST: f32 = 190.0;
 
 pub const PANEL: Color = rgb(0x1C_1C1E);
 pub const WHITE: Color = rgb(0xFF_FFFF);
@@ -95,6 +100,8 @@ pub enum Action {
     Back,
     /// Folds the panel into a bar, or unfolds it.
     Fold,
+    /// A place in `VIEWS`.
+    View(usize),
     EveryRival,
     Toggle(Switch),
     Size(usize),
@@ -225,6 +232,8 @@ pub enum Trail {
     Switch(f32),
     Tier(String),
     Items(Vec<String>),
+    /// A portrait with the price and how clear it is.
+    Champion(String, u8, f32),
     /// Whether a comp is pinned, and its place in the guide.
     Pin(bool, usize),
     Choice(Vec<(&'static str, bool, Action)>),
@@ -244,7 +253,7 @@ impl Trail {
             Self::Sign(_) => 12.0,
             Self::Check => 14.0,
             Self::Switch(_) => 40.0,
-            Self::Tier(_) | Self::Pin(..) => 22.0,
+            Self::Tier(_) | Self::Pin(..) | Self::Champion(..) => 22.0,
             Self::Items(items) => items.len() as f32 * (ITEM + 3.0) - 3.0,
             Self::Choice(all) => {
                 let widths = all.iter().map(|(text, ..)| choice_width(text));
@@ -280,6 +289,8 @@ pub struct Row {
     title: String,
     color: Color,
     strong: bool,
+    /// The one to look at before all others.
+    first: bool,
     sub: String,
     /// Small signs below the text, as many as fit in one line.
     marks: Vec<Mark>,
@@ -296,6 +307,7 @@ impl Row {
             title: title.into(),
             color: WHITE,
             strong: false,
+            first: false,
             sub: String::new(),
             marks: Vec::new(),
             tip: String::new(),
@@ -313,6 +325,28 @@ impl Row {
         self.sub = sub.into();
         self.strong = !self.sub.is_empty();
         self
+    }
+
+    /// The same in one line.
+    pub fn brief(mut self) -> Self {
+        self.strong = false;
+        self.sub.clear();
+        self.marks.clear();
+        self
+    }
+
+    /// Stands out from the other rows.
+    pub fn first(mut self) -> Self {
+        (self.strong, self.first) = (true, true);
+        self
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn picture(&self) -> &Lead {
+        &self.lead
     }
 
     pub fn marks(mut self, marks: Vec<Mark>) -> Self {
@@ -357,6 +391,8 @@ pub struct Part {
     /// Words that show up with the mouse on their sign.
     pub tips: Vec<String>,
     pub height: f32,
+    /// Narrow, with low rows, for the compact view.
+    pub slim: bool,
 }
 
 /// Room around the words of a tip.
@@ -413,6 +449,14 @@ pub struct Card {
 }
 
 impl Part {
+    pub fn width(&self) -> f32 {
+        if self.slim { SLIM } else { WIDTH }
+    }
+
+    fn card_width(&self) -> f32 {
+        self.width() - 2.0 * EDGE
+    }
+
     pub fn fill(&mut self, at: Rect, radius: f32, color: Color) {
         self.ops.push(Op::Box { at, radius, color });
     }
@@ -501,14 +545,36 @@ impl Part {
         });
     }
 
-    /// The head of the first screen, with buttons from right to left.
-    pub fn title(&mut self, app: bool, title: &str, sub: &str, buttons: &[(char, Action)]) {
-        let mut right = WIDTH - EDGE;
+    /// Buttons from right to left. Returns where they begin.
+    fn buttons(&mut self, y: f32, gap: f32, buttons: &[(char, Action)]) -> f32 {
+        let mut right = self.width() - EDGE;
         for (sign, action) in buttons {
             right -= 28.0;
-            self.button(right, 16.0, *sign, *action);
-            right -= 7.0;
+            self.button(right, y, *sign, *action);
+            right -= gap;
         }
+        right
+    }
+
+    /// The head of the compact view: as many words as there is room for.
+    pub fn slim_head(&mut self, words: &[(String, Font, Color)], buttons: &[(char, Action)]) {
+        let right = self.buttons(8.0, 4.0, buttons);
+        let mut x = EDGE + 4.0;
+        for (text, font, color) in words {
+            let [width, _] = measure(text, *font, None);
+            if x + width > right {
+                break;
+            }
+            let at = Rect::new(x, 8.0, width + 1.0, 28.0);
+            self.text(at, text, *font, *color, Align::Left);
+            x += width + 9.0;
+        }
+        self.height = 44.0;
+    }
+
+    /// The head of the first screen.
+    pub fn title(&mut self, app: bool, title: &str, sub: &str, buttons: &[(char, Action)]) {
+        let right = self.buttons(16.0, 7.0, buttons);
         let mut left = EDGE + 4.0;
         if app {
             let at = Rect::new(EDGE + 2.0, 13.0, 34.0, 34.0);
@@ -533,13 +599,13 @@ impl Part {
     pub fn bar(&mut self, title: &str) {
         self.button(EDGE, 12.0, sign::BACK, Action::Back);
         let side = EDGE + 28.0 + 8.0;
-        let at = Rect::new(side, 12.0, WIDTH - 2.0 * side, 28.0);
+        let at = Rect::new(side, 12.0, self.width() - 2.0 * side, 28.0);
         self.text(at, title, Font::Title, WHITE, Align::Center);
         self.height = 50.0;
     }
 
     pub fn heading(&mut self, text: &str) {
-        let at = Rect::new(EDGE + PAD, self.height + 2.0, CARD_WIDTH - 2.0 * PAD, 16.0);
+        let at = Rect::new(EDGE + PAD, self.height + 2.0, self.card_width() - 2.0 * PAD, 16.0);
         self.text(at, text, Font::SmallStrong, SECOND, Align::Left);
         self.height += 23.0;
     }
@@ -567,7 +633,7 @@ impl Part {
 
     /// A heading that matters as much as what follows, such as a price.
     pub fn step(&mut self, text: &str) {
-        let width = CARD_WIDTH - 2.0 * PAD;
+        let width = self.card_width() - 2.0 * PAD;
         let [_, height] = measure(text, Font::Strong, Some(width));
         let at = Rect::new(EDGE + PAD, self.height + 3.0, width, height);
         self.words(at, text, Font::Strong, WHITE, Align::Left, true);
@@ -580,7 +646,7 @@ impl Part {
     }
 
     pub fn small(&mut self, text: &str, color: Color, align: Align) {
-        let width = CARD_WIDTH - 2.0 * PAD;
+        let width = self.card_width() - 2.0 * PAD;
         let [_, height] = measure(text, Font::Small, Some(width));
         let at = Rect::new(EDGE + PAD, self.height - 4.0, width, height);
         self.words(at, text, Font::Small, color, align, true);
@@ -616,7 +682,7 @@ impl Part {
     pub fn close_card(&mut self, card: Card) {
         let height = self.height - card.top;
         self.ops[card.op] = Op::Box {
-            at: Rect::new(EDGE, card.top, CARD_WIDTH, height),
+            at: Rect::new(EDGE, card.top, self.card_width(), height),
             radius: CARD_RADIUS,
             color: CARD,
         };
@@ -625,10 +691,15 @@ impl Part {
 
     pub fn row(&mut self, card: &mut Card, row: &Row) {
         let top = self.height;
-        let (left, right) = (EDGE, EDGE + CARD_WIDTH);
+        let (left, right) = (EDGE, EDGE + self.card_width());
+        let (size, pad, low) = if self.slim {
+            (SLIM_LEAD, 10.0, [32.0, 34.0])
+        } else {
+            (LEAD, 14.0, [38.0, 46.0])
+        };
         let mut start = left + PAD;
         if row.lead != Lead::None {
-            start += LEAD + 10.0 - 2.0;
+            start += size + 10.0 - 2.0;
         }
         let trail: f32 = row.trail.iter().map(|one| one.width() + BETWEEN).sum();
         let room = right - PAD - trail - start;
@@ -640,18 +711,18 @@ impl Part {
             measure(text, font, Some(room))[1]
         };
         let (title, sub) = (lines(&row.title, font), lines(&row.sub, Font::Small));
-        let least = if row.sub.is_empty() && row.lead == Lead::None {
-            38.0
-        } else {
-            46.0
-        };
+        let is_plain = row.sub.is_empty() && row.lead == Lead::None;
+        let least = low[usize::from(!is_plain)];
         let marks = if row.marks.is_empty() {
             0.0
         } else {
             Mark::HEIGHT + 5.0
         };
-        let height = (title + sub + marks + 14.0).max(least);
-        if !card.empty {
+        let height = (title + sub + marks + pad).max(least);
+        if row.first {
+            let at = Rect::new(left, top, right - left, height);
+            self.fill(at.inset(3.0), CARD_RADIUS - 3.0, BLUE.fade(0.24));
+        } else if !card.empty {
             let line = Rect::new(start, top, right - start, 1.0);
             self.fill(line, 0.0, LINE);
         }
@@ -660,22 +731,8 @@ impl Part {
         let middle = top + height / 2.0;
         // Beside many lines the picture stays with the first ones.
         let lead_middle = if height > 70.0 { top + 26.0 } else { middle };
-        let at = Rect::new(left + PAD - 2.0, lead_middle - LEAD / 2.0, LEAD, LEAD);
-        match &row.lead {
-            Lead::None => {}
-            Lead::Champion { id, cost } => self.champion(at, id, *cost, 1.0),
-            Lead::Item(id) => self.item(at, id),
-            Lead::Sign(sign, color) => {
-                self.fill(at, 8.0, *color);
-                self.sign(at, *sign, 15, WHITE);
-            }
-            Lead::Tier(tier) => self.tier(at.inset(4.0), tier),
-            Lead::Coin(text, color) => {
-                self.fill(at.inset(1.0), LEAD / 2.0, *color);
-                self.text(at, text, Font::Bold(12), DARK, Align::Center);
-            }
-            Lead::Cost(cost) => self.cost(at.inset(2.0), *cost),
-        }
+        let at = Rect::new(left + PAD - 2.0, lead_middle - size / 2.0, size, size);
+        self.lead(at, &row.lead);
         let y = middle - (title + sub + marks) / 2.0;
         let at = Rect::new(start, y, room, title);
         self.words(at, &row.title, font, row.color, Align::Left, true);
@@ -692,7 +749,7 @@ impl Part {
         }
         // The light goes below the parts that have their own.
         if let Some(action) = row.action {
-            let at = Rect::new(left, top, CARD_WIDTH, height);
+            let at = Rect::new(left, top, self.card_width(), height);
             self.zones.push(Zone {
                 at,
                 action,
@@ -714,6 +771,25 @@ impl Part {
         self.height += height;
     }
 
+    /// The picture at the start of a row.
+    fn lead(&mut self, at: Rect, lead: &Lead) {
+        match lead {
+            Lead::None => {}
+            Lead::Champion { id, cost } => self.champion(at, id, *cost, 1.0),
+            Lead::Item(id) => self.item(at, id),
+            Lead::Sign(sign, color) => {
+                self.fill(at, at.w * 0.27, *color);
+                self.sign(at, *sign, (at.w / 2.0) as u16, WHITE);
+            }
+            Lead::Tier(tier) => self.tier(at.inset((at.w - 22.0) / 2.0), tier),
+            Lead::Coin(text, color) => {
+                self.fill(at.inset(1.0), at.w / 2.0, *color);
+                self.text(at, text, Font::Bold(12), DARK, Align::Center);
+            }
+            Lead::Cost(cost) => self.cost(at.inset(2.0), *cost),
+        }
+    }
+
     fn trail(&mut self, trail: &Trail, at: Rect) {
         let middle = at.y + at.h / 2.0;
         let square = |size: f32| Rect::new(at.x, middle - size / 2.0, size, size);
@@ -730,6 +806,7 @@ impl Part {
                 self.fill(knob, 10.0, WHITE);
             }
             Trail::Tier(tier) => self.tier(square(22.0), tier),
+            Trail::Champion(id, cost, alpha) => self.champion(square(ITEM), id, *cost, *alpha),
             Trail::Items(items) => {
                 for (place, id) in items.iter().enumerate() {
                     let x = place as f32 * (ITEM + 3.0);
@@ -781,8 +858,8 @@ impl Part {
 
     /// A choice as wide as the cards.
     pub fn tabs(&mut self, all: &[(&'static str, bool, Action)]) {
-        let at = Rect::new(EDGE, self.height, CARD_WIDTH, 32.0);
-        let width = (CARD_WIDTH - 4.0) / all.len() as f32;
+        let at = Rect::new(EDGE, self.height, self.card_width(), 32.0);
+        let width = (self.card_width() - 4.0) / all.len() as f32;
         self.choice(at, all, &vec![width; all.len()]);
         self.height += 32.0 + GAP;
     }
@@ -790,7 +867,7 @@ impl Part {
     /// Tabs that take as many lines as they need.
     pub fn chips(&mut self, all: &[(&str, bool, Action)]) {
         const HEIGHT: f32 = 26.0;
-        let (left, right) = (EDGE, EDGE + CARD_WIDTH);
+        let (left, right) = (EDGE, EDGE + self.card_width());
         let mut x = left;
         for (text, chosen, action) in all {
             let width = measure(text, Font::SmallStrong, None)[0] + 20.0;
@@ -835,7 +912,7 @@ impl Part {
     pub fn marks(&mut self, all: &[Mark]) {
         let mut card = self.open_card();
         card.empty = false;
-        let (left, right) = (EDGE + PAD, EDGE + CARD_WIDTH - PAD);
+        let (left, right) = (EDGE + PAD, EDGE + self.card_width() - PAD);
         let (mut x, mut y) = (left, self.height + 11.0);
         for one in all {
             if x > left && x + one.width() > right {
@@ -850,7 +927,7 @@ impl Part {
     /// Places for a number of each price, next to the name of the line.
     fn columns(&self, height: f32) -> [Rect; PRICES] {
         const NAME: f32 = 84.0;
-        let width = (CARD_WIDTH - 2.0 * PAD - NAME) / PRICES as f32;
+        let width = (self.card_width() - 2.0 * PAD - NAME) / PRICES as f32;
         let left = EDGE + PAD + NAME;
         std::array::from_fn(|at| {
             let x = left + width * at as f32;
@@ -861,7 +938,7 @@ impl Part {
     fn line_name(&mut self, card: &mut Card, name: &str, height: f32, color: Color) {
         let at = Rect::new(EDGE + PAD, self.height, 84.0, height);
         if !card.empty {
-            let line = Rect::new(at.x, at.y, CARD_WIDTH - PAD, 1.0);
+            let line = Rect::new(at.x, at.y, self.card_width() - PAD, 1.0);
             self.fill(line, 0.0, LINE);
         }
         card.empty = false;
@@ -888,7 +965,7 @@ impl Part {
             let at = Rect::new(
                 EDGE + 3.0,
                 self.height + 2.0,
-                CARD_WIDTH - 6.0,
+                self.card_width() - 6.0,
                 HEIGHT - 3.0,
             );
             self.fill(at, 8.0, BLUE.fade(0.32));
@@ -914,7 +991,7 @@ impl Part {
     pub fn numbers(&mut self, all: [Number; 3]) {
         let card = self.open_card();
         let top = self.height;
-        let width = (CARD_WIDTH - 2.0 * PAD) / 3.0;
+        let width = (self.card_width() - 2.0 * PAD) / 3.0;
         for (place, number) in all.into_iter().enumerate() {
             let x = EDGE + PAD + width * place as f32;
             let at = Rect::new(x, top + 8.0, width, 15.0);
@@ -944,7 +1021,7 @@ impl Part {
 
     /// Portraits next to each other, as large as they fit into a card.
     pub fn strip(&mut self, all: &[Face]) {
-        let width = CARD_WIDTH - 2.0 * PAD;
+        let width = self.card_width() - 2.0 * PAD;
         let count = all.len().max(1) as f32;
         let size = ((width - (count - 1.0) * 4.0) / count).min(30.0);
         // Spread over the whole card, but never far apart.
@@ -981,7 +1058,7 @@ impl Part {
             zone.at.h = height;
             zone.light.h = height - 6.0;
         }
-        let bar = Rect::new(EDGE + PAD, top + 37.0, CARD_WIDTH - 2.0 * PAD - trail, 5.0);
+        let bar = Rect::new(EDGE + PAD, top + 37.0, self.card_width() - 2.0 * PAD - trail, 5.0);
         self.fill(bar, 2.5, WHITE.fade(0.14));
         let at = |percent: u8| bar.x + bar.w * f32::from(percent.min(100)) / 100.0;
         let wide = (at(high) - at(low)).max(5.0);
@@ -1034,10 +1111,20 @@ impl Pill {
         self.x += width;
     }
 
-    pub fn champion(&mut self, id: &str, cost: u8) {
-        self.x += 7.0;
+    /// A step, cut off where it would make the bar too long.
+    pub fn title(&mut self, text: &str) {
+        self.x += 8.0;
+        let [width, _] = measure(text, Font::Strong, None);
+        let width = (width + 1.0).min(LONGEST);
+        let at = Rect::new(self.x, 0.0, width, PILL - 1.0);
         self.part
-            .champion(Rect::new(self.x, 8.0, 24.0, 24.0), id, cost, 1.0);
+            .text(at, text, Font::Strong, WHITE, Align::Left);
+        self.x += width;
+    }
+
+    pub fn lead(&mut self, lead: &Lead) {
+        self.x += 8.0;
+        self.part.lead(Rect::new(self.x, 8.0, 24.0, 24.0), lead);
         self.x += 24.0;
     }
 

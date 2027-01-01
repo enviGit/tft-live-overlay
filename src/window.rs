@@ -55,11 +55,12 @@ use windows::{
 use crate::{
     lang::{LANGUAGES, tr},
     live::{Engine, OFFER_MS, PLAYING_MS, QUICK_LOOKS, QUICK_MS, WAITING_MS},
+    pages::titles,
     paint::{self, Layer, Surface},
     panel::{Content, Frame, Panel, Sheet},
     screen::{game_window, keep_out},
     stats::REGIONS,
-    ui::{Action, Screen},
+    ui::{Action, Screen, WIDTH},
 };
 
 const TITLE: PCWSTR = w!("TFT Live");
@@ -111,8 +112,10 @@ struct App {
     out: bool,
     /// The menu lies on this window as long as it is open.
     in_menu: bool,
-    /// The upper left corner, as the player wants it.
+    /// The upper left corner of the whole panel, as the player wants it.
     place: [i32; 2],
+    /// Narrow views keep the right edge instead of the left one.
+    is_right: bool,
     /// Where the window is, which can be further up to fit on the monitor.
     shown: [i32; 2],
     grip: Option<Grip>,
@@ -188,6 +191,21 @@ impl App {
         self.dpi as f32 / 96.0 * self.engine.settings.scale()
     }
 
+    /// How far a narrow view stands to the right of where the whole panel would
+    /// begin. Right of the middle it keeps the right edge.
+    fn lean(&self, width: i32) -> i32 {
+        if self.is_right { in_pixels([WIDTH, 0.0], self.scale())[0] - width } else { 0 }
+    }
+
+    /// Takes the place where the panel stands now for the one it belongs to.
+    fn settle(&mut self) {
+        let width = in_pixels(self.panel.size(), self.scale())[0];
+        let monitor = monitor(self.shown);
+        let [x, y] = self.shown;
+        self.is_right = x + width / 2 > i32::midpoint(monitor.left, monitor.right);
+        self.place = [x - self.lean(width), y];
+    }
+
     /// A point of the window in the units of the panel.
     fn point(&self, lparam: LPARAM) -> [f32; 2] {
         let scale = self.scale();
@@ -205,7 +223,8 @@ impl App {
         let turning = self.panel.moving(now);
         let frame = self.panel.frame(&self.engine.settings, now);
         let size = in_pixels(frame.size, scale);
-        self.shown = fit(self.place, size, &monitor);
+        let [x, y] = self.place;
+        self.shown = fit([x + self.lean(size[0]), y], size, &monitor);
         let new = (frame, self.shown, scale);
         if self.painted.as_ref() != Some(&new) && self.put(window, &new.0, size, scale).is_some() {
             self.painted = Some(new);
@@ -266,6 +285,7 @@ impl App {
                 let on = *engine.settings.switch(which);
                 panel.turn(which, on, &engine.settings, now);
             }
+            Action::View(view) => engine.change(|settings| settings.set_view(view)),
             Action::Size(size) => engine.change(|settings| settings.size = size),
             Action::Language(at) => {
                 engine.change(|settings| settings.language = LANGUAGES[at].code);
@@ -346,6 +366,7 @@ impl App {
             "place": self.shown,
             "scrolls": self.panel.can_scroll(),
             "seen": self.panel.is_seen,
+            "steps": titles(&self.engine),
             "zones": zones.collect::<Vec<_>>(),
         })
     }
@@ -482,6 +503,7 @@ pub fn run() -> Result<()> {
             out: false,
             in_menu: false,
             place: [0; 2],
+            is_right: false,
             shown: [0; 2],
             grip: None,
             surface: None,
@@ -490,8 +512,12 @@ pub fn run() -> Result<()> {
             moving: false,
             icon,
         };
-        app.place =
-            place.unwrap_or_else(|| first_place(&monitor([0; 2]), crate::ui::WIDTH * app.scale()));
+        let width = WIDTH * app.scale();
+        app.place = place.unwrap_or_else(|| first_place(&monitor([0; 2]), width));
+        let side = monitor(app.place);
+        let middle = i32::midpoint(side.left, side.right);
+        let right = app.engine.settings.right;
+        app.is_right = right.unwrap_or(app.place[0] + width as i32 / 2 > middle);
         APP.with(|known| *known.borrow_mut() = Some(app));
         tick(window);
         refresh(window);
@@ -733,7 +759,11 @@ fn mouse_moved(window: HWND, lparam: LPARAM) {
         }
         match &mut grip.drag {
             Drag::No => {}
-            Drag::Window => app.place = [grip.window[0] + far[0], grip.window[1] + far[1]],
+            Drag::Window => {
+                let to = [grip.window[0] + far[0], grip.window[1] + far[1]];
+                let width = in_pixels(app.panel.size(), scale)[0];
+                app.place = [to[0] - app.lean(width), to[1]];
+            }
             Drag::Scroll(last) => {
                 let by = (*last - at[1]) as f32 / scale;
                 *last = at[1];
@@ -763,9 +793,12 @@ fn button_up(window: HWND, lparam: LPARAM) {
         match grip.drag {
             Drag::No => {}
             Drag::Window => {
-                app.place = app.shown;
-                let place = Some(app.place);
-                app.engine.change(|settings| settings.place = place);
+                app.settle();
+                let (place, right) = (Some(app.place), Some(app.is_right));
+                app.engine.change(|settings| {
+                    settings.place = place;
+                    settings.right = right;
+                });
                 return Then::Refresh;
             }
             Drag::Scroll(_) => return Then::Refresh,

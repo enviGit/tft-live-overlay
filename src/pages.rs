@@ -11,21 +11,24 @@ use crate::{
     lang::{LANGUAGES, fill, place, tr},
     live::{Engine, Guest, mode, phase_name},
     names::{Effect, Kind},
-    paint::{Align, Font},
+    paint::{Align, Color},
+    rivals::Threat,
     screen::Round,
     settings::{KEYS, Switch},
     stats::{Profile, REGIONS},
     ui::{
-        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Pill,
-        RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, WIDTH, YELLOW, chance_color,
+        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part,
+        RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, YELLOW, chance_color,
         look_color, share_color, sign,
     },
     update::{self, Update},
     web::{Look, now},
 };
 
-/// The shop itself is marked as well, so a few rows are enough.
-const BUYS: usize = 3;
+mod steps;
+
+pub use steps::titles;
+
 /// Champions of the late game on the first page. The guide has all of them.
 const LATE_ROWS: usize = 4;
 /// Traits of a comp in a list. Its guide has all of them.
@@ -133,6 +136,15 @@ fn others_hold(chase: &Chase) -> String {
     }
 }
 
+/// How close somebody is to three stars, in a few words and a colour.
+fn star_warning(threat: &Threat) -> (String, Color) {
+    if threat.copies >= copies_for(3) {
+        return (tr("too late").into(), RED);
+    }
+    let color = if threat.is_early() { YELLOW } else { ORANGE };
+    (fill("Hold {stops}", &[("stops", &threat.stops)]), color)
+}
+
 /// Somebody has the effect already, so a second item with it would be wasted.
 fn is_done(effect: Effect) -> &'static str {
     match effect {
@@ -167,10 +179,7 @@ impl Pages<'_> {
         if self.screen == Screen::Main && self.engine.is_small() {
             return self.pill();
         }
-        let mut scene = Scene {
-            width: WIDTH,
-            ..Scene::default()
-        };
+        let mut scene = Scene::default();
         let (head, body) = (&mut scene.head, &mut scene.body);
         match self.screen {
             Screen::Main => self.main(head, body),
@@ -186,6 +195,7 @@ impl Pages<'_> {
             Screen::Augments => self.augments(head, body),
         }
         body.height += 2.0;
+        scene.width = scene.body.width();
         scene
     }
 
@@ -219,46 +229,13 @@ impl Pages<'_> {
         format!("{} ({})", one.name, traits.join(", "))
     }
 
-    fn pill(&self) -> Scene {
-        let (engine, live) = (self.engine, &self.engine.live);
-        let mut pill = Pill::default();
-        if !live.playing {
-            pill.app();
-            let text = if live.open {
-                tr("No match")
-            } else {
-                tr("Waiting for TFT")
-            };
-            pill.text(text, Font::Strong, WHITE);
-            return pill.finish();
-        }
-        let round = number(live.round).unwrap_or_else(|| tr("Match").into());
-        pill.text(&round, Font::Title, WHITE);
-        if let Some(gold) = live.gold {
-            pill.text(&gold.to_string(), Font::Title, YELLOW);
-        }
-        if let Some(level) = live.level {
-            pill.text(
-                &fill("Lvl {level}", &[("level", &level)]),
-                Font::Body,
-                SECOND,
-            );
-        }
-        for buy in engine.view.buy.iter().filter(|buy| buy.affordable).take(3) {
-            let champion = &engine.names.champions[buy.champion];
-            pill.champion(&champion.id, champion.cost);
-        }
-        if let Some((mean, ..)) = engine.view.chance {
-            pill.text(&format!("{mean}%"), Font::Strong, chance_color(mean));
-        }
-        pill.finish()
-    }
-
     // ------------------------------------------------------------- the match
 
     fn main(&self, head: &mut Part, body: &mut Part) {
         let (engine, live) = (self.engine, &self.engine.live);
-        if live.playing {
+        if live.playing && engine.settings.compact {
+            self.compact(head, body);
+        } else if live.playing {
             let round = number(live.round).unwrap_or_else(|| tr("Match").into());
             let mode = live.queue.map(mode);
             let phase = live.phase.map(|phase| phase_name(phase).to_owned());
@@ -273,10 +250,20 @@ impl Pages<'_> {
             head.title(false, &round, &sub, &buttons);
             self.numbers(body);
             self.news(body);
+            // They change the plan, so somebody has to say which ones it were.
+            let is_asked = live.augments.is_empty();
+            if is_asked {
+                self.taken(body);
+            }
             if engine.settings.advice {
                 self.now(body);
             }
             self.threats(body);
+            // During a fight there is time to see how it may end.
+            let is_fight = self.is_fight();
+            if is_fight {
+                self.chance(body);
+            }
             // Who the others are matters most before the first decisions.
             let is_new = engine.live.round.is_none_or(|round| round < NEWS);
             if is_new {
@@ -293,9 +280,14 @@ impl Pages<'_> {
                 }
             }
             self.locked(body);
-            self.chance(body);
+            if !is_fight {
+                self.chance(body);
+            }
             if !is_new {
                 self.table(body);
+            }
+            if !is_asked {
+                self.taken(body);
             }
         } else {
             let sub = if live.open {
@@ -420,7 +412,11 @@ impl Pages<'_> {
                 .lead(Lead::Sign(sign::STAR, PURPLE))
                 .opens(Screen::Encounters)]);
         }
-        // They change the plan, so they have to be right.
+    }
+
+    /// The augments of the player, as far as the program knows them.
+    fn taken(&self, body: &mut Part) {
+        let live = &self.engine.live;
         if self.engine.settings.augments && live.offer.is_none() && !live.offered.is_empty() {
             let names = live.augments.iter();
             let names: Vec<&str> = names.map(|at| self.engine.augments.name(*at)).collect();
@@ -448,162 +444,6 @@ impl Pages<'_> {
                 .lead(Lead::Sign(sign::ROLL, GREEN))
                 .action(Action::Update),
         }]);
-    }
-
-    /// What to do now, the most urgent first.
-    fn now(&self, body: &mut Part) {
-        let (engine, view) = (self.engine, &self.engine.view);
-        let mut rows = Vec::new();
-        if let Some((name, reward)) = &view.hand {
-            rows.push(
-                Row::new(tr("Keep this shop until combat"))
-                    .sub(fill(
-                        "{name}. Likely reward: {reward}",
-                        &[("name", &name), ("reward", &reward)],
-                    ))
-                    .lead(Lead::Sign(sign::STAR, PURPLE)),
-            );
-        }
-        // One that goes straight to the board has a row of its own below.
-        let fights = |champion: usize| {
-            let mut bought = view.swaps.iter().filter(|swap| swap.price.is_some());
-            bought.any(|swap| swap.new == champion)
-        };
-        let buys = view.buy.iter().filter(|buy| buy.affordable);
-        for buy in buys.filter(|buy| !fights(buy.champion)).take(BUYS) {
-            let cost = engine.names.champions[buy.champion].cost;
-            let reason = match buy.why {
-                Why::Copy => tr("another copy").into(),
-                why => engine.reason(why),
-            };
-            rows.push(
-                Row::new(self.name(buy.champion))
-                    .sub(format!("{} \u{b7} {reason}", tr("Buy")))
-                    .lead(self.champion(buy.champion))
-                    .trail(Trail::Value(gold(cost), WHITE)),
-            );
-        }
-        rows.extend(view.swaps.iter().map(|one| self.swap(one)));
-        if let Some((level, price)) = view.level {
-            let sub = match engine.live.gold {
-                Some(have) if have < price => {
-                    fill("{missing} gold missing", &[("missing", &(price - have))])
-                }
-                _ => tr("As planned").into(),
-            };
-            rows.push(
-                Row::new(fill("Go to level {level}", &[("level", &level)]))
-                    .sub(sub)
-                    .lead(Lead::Sign(sign::LEVEL, BLUE))
-                    .trail(Trail::Value(gold(price), WHITE)),
-            );
-        }
-        match &view.money {
-            // New cards would take the hand away.
-            Some(Money::Roll { .. }) if view.hand.is_some() => {}
-            Some(money) => self.money(money, &mut rows),
-            None => {}
-        }
-        rows.extend(self.chase());
-        rows.extend(view.items.builds.iter().map(|one| self.to_build(one)));
-        rows.extend(view.items.gives.iter().filter_map(|one| self.to_give(one)));
-        rows.extend(view.misplaced.as_ref().map(|one| self.to_move(one)));
-        // It has been done once somebody better is there instead.
-        let spare = view.spare.as_ref().filter(|one| {
-            engine.has(one.champion) || !one.instead.iter().any(|at| engine.has(*at))
-        });
-        if let Some(one) = spare {
-            let emblem = engine.names.item(&one.emblem);
-            let given = engine.names.trait_of(&one.emblem).unwrap_or_default();
-            let who: Vec<&str> = one.instead.iter().map(|at| self.name(*at)).collect();
-            let sub = fill(
-                "{name} is not needed for {trait} any more. Better: {who}",
-                &[
-                    ("name", &self.name(one.champion)),
-                    ("trait", &engine.names.trait_name(given)),
-                    ("who", &who.join(", ")),
-                ],
-            );
-            rows.push(
-                Row::new(fill("{item} frees a place", &[("item", &emblem)]))
-                    .sub(sub)
-                    .lead(Lead::Item(one.emblem.clone())),
-            );
-        }
-        if let Some((part, champion)) = &view.keep {
-            let rest = tr("What stays on the bench changes every round.");
-            let sub = match champion {
-                Some(at) => {
-                    let on = fill("Put it on {name}.", &[("name", &self.name(*at))]);
-                    format!("{on} {rest}")
-                }
-                None => rest.to_owned(),
-            };
-            let name = engine.names.item(part);
-            rows.push(
-                Row::new(fill("Hold on to {item}", &[("item", &name)]))
-                    .sub(sub)
-                    .lead(Lead::Item(part.clone())),
-            );
-        }
-        if !view.items.next.is_empty() {
-            rows.push(
-                Row::new(tr("Components to look for")).trail(Trail::Items(view.items.next.clone())),
-            );
-        }
-        if rows.is_empty() {
-            rows.push(Row::new(tr("Nothing urgent")).color(SECOND));
-        }
-        body.heading(tr("Now"));
-        body.card(&rows);
-    }
-
-    /// What the gold is for.
-    fn money(&self, money: &Money, rows: &mut Vec<Row>) {
-        let Money::Roll {
-            aims,
-            any,
-            rolls,
-            spend,
-            keep,
-            free,
-            level,
-        } = money
-        else {
-            rows.extend(self.saving(money));
-            return;
-        };
-        if let Some((price, chance)) = level {
-            rows.push(
-                Row::new(tr("Level up first, then roll"))
-                    .sub(fill(
-                        "The chance grows to {chance}",
-                        &[("chance", &percent(*chance))],
-                    ))
-                    .lead(Lead::Sign(sign::LEVEL, BLUE))
-                    .trail(Trail::Value(gold(price), WHITE)),
-            );
-        }
-        let mut sub = Vec::new();
-        if aims.len() > 1 {
-            let any = percent(*any);
-            sub.push(fill("{chance} to find one of them", &[("chance", &any)]));
-        }
-        if *free > 0 {
-            sub.push(fill("free rolls: {free}", &[("free", free)]));
-        }
-        if *keep > 0 {
-            sub.push(fill("keep {keep} gold", &[("keep", keep)]));
-        }
-        let head = Row::new(fill("Roll: {count}x", &[("count", rolls)]))
-            .sub(first_up(&sub.join(", ")))
-            .lead(Lead::Sign(sign::ROLL, GREEN));
-        rows.push(if *spend > 0 {
-            head.trail(Trail::Value(gold(spend), WHITE))
-        } else {
-            head
-        });
-        rows.extend(aims.iter().map(|aim| self.aim(aim)));
     }
 
     /// A champion to roll for. The number at the end is for the next copy.
@@ -678,24 +518,23 @@ impl Pages<'_> {
         let threats = self.engine.view.threats.iter();
         let rows = threats.map(|one| {
             let whole = copies_for(3);
-            let (sub, color) = if one.copies >= whole {
-                (tr("Has three stars already").to_owned(), RED)
+            let (_, color) = star_warning(one);
+            let sub = if one.copies >= whole {
+                tr("Has three stars already").to_owned()
             } else if one.is_early() {
-                let sub = fill(
+                fill(
                     "Has two stars, and three are still possible. Look at the bench there, and hold {stops} yourself to stop it",
                     &[("stops", &one.stops)],
-                );
-                (sub, YELLOW)
+                )
             } else {
-                let sub = fill(
+                fill(
                     "{count} of {whole} copies are on the board. Hold {stops} yourself to stop it",
                     &[
                         ("count", &one.copies),
                         ("whole", &whole),
                         ("stops", &one.stops),
                     ],
-                );
-                (sub, ORANGE)
+                )
             };
             Row::new(format!("{}: {}", one.name, self.name(one.champion)))
                 .sub(sub)
@@ -1344,6 +1183,10 @@ impl Pages<'_> {
         ]);
         body.heading(tr("Appearance"));
         let language = &LANGUAGES[place(engine.settings.language)];
+        let views = [tr("Full"), tr("Compact"), tr("Bar")];
+        let view = engine.settings.view();
+        let views = views.into_iter().enumerate();
+        let views = views.map(|(at, name)| (name, view == at, Action::View(at)));
         let sizes = [tr("Small"), tr("Medium"), tr("Large")];
         let sizes = sizes.into_iter().enumerate();
         let sizes = sizes.map(|(at, name)| (name, engine.settings.size == at, Action::Size(at)));
@@ -1351,6 +1194,7 @@ impl Pages<'_> {
             self.switch(tr("Transparency"), Switch::Transparency),
             self.switch(tr("Animations"), Switch::Animations),
             self.switch(tr("Transitions"), Switch::Transitions),
+            Row::new(tr("View")).trail(Trail::Choice(views.collect())),
             Row::new(tr("Size")).trail(Trail::Choice(sizes.collect())),
             Row::new(tr("Language"))
                 .trail(Trail::Text(language.name.to_owned()))
@@ -2083,7 +1927,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{client::RiotId, duo::Team, lang::choose, rivals::Threat};
+    use crate::{
+        client::RiotId,
+        duo::Team,
+        lang::choose,
+        ui::{PILL, SLIM, WIDTH},
+    };
 
     #[test]
     fn a_chance_is_never_told_as_nothing() {
@@ -2235,6 +2084,22 @@ mod tests {
                 );
             }
         }
+        // The narrow views have room for every language as well.
+        for (at, language) in LANGUAGES.iter().flat_map(|one| [(1, one), (2, one)]) {
+            choose(language.code);
+            engine.settings.set_view(at);
+            let scene = pages(&engine, Screen::Main, 0, &knob).build();
+            for zone in scene.head.zones.iter().chain(&scene.body.zones) {
+                assert!(zone.at.x >= 0.0 && zone.at.x + zone.at.w <= scene.width);
+            }
+            if at == 1 {
+                assert_eq!(scene.width, SLIM);
+                assert!(scene.head.height + scene.body.height < 420.0);
+            } else {
+                assert!(scene.head.height == PILL && scene.width < WIDTH + 100.0);
+            }
+        }
+        engine.settings.set_view(0);
         choose(LANGUAGES[0].code);
         // Comps for Double Up have a list of their own.
         let mut duo = pages(&engine, Screen::Comps, 0, &knob);

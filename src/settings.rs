@@ -77,6 +77,8 @@ pub struct Settings {
     pub language: &'static str,
     /// Place in `SCALES`.
     pub size: usize,
+    /// The first steps and the plan in one line each.
+    pub compact: bool,
     /// Only a narrow bar with the most important numbers.
     pub small: bool,
     /// Every rival with the chance to win, not only the average.
@@ -86,6 +88,8 @@ pub struct Settings {
     pub sell_key: Option<u8>,
     /// Where the window was dragged to.
     pub place: Option<[i32; 2]>,
+    /// Whether narrow views keep the right edge of the panel in its place.
+    pub right: Option<bool>,
 }
 
 /// Tips and rivals go against Riot's rules for other programs, so they wait
@@ -109,10 +113,12 @@ impl Default for Settings {
             transitions: true,
             language: LANGUAGES[0].code,
             size: 1,
+            compact: false,
             small: false,
             every_rival: false,
             sell_key: None,
             place: None,
+            right: None,
         }
     }
 }
@@ -160,6 +166,20 @@ impl Settings {
         }
     }
 
+    /// How much of the match is on show: 0 for everything, 1 for the compact
+    /// view and 2 for the bar.
+    pub fn view(&self) -> usize {
+        if self.small { 2 } else { usize::from(self.compact) }
+    }
+
+    /// The bar remembers what it unfolds to.
+    pub fn set_view(&mut self, view: usize) {
+        self.small = view == 2;
+        if !self.small {
+            self.compact = view == 1;
+        }
+    }
+
     pub fn scale(&self) -> f32 {
         SCALES[self.size.min(SCALES.len() - 1)]
     }
@@ -196,6 +216,7 @@ impl Settings {
             size: data["size"]
                 .as_u64()
                 .map_or(default.size, |size| size as usize),
+            compact: switch("compact", default.compact),
             small: switch("small", default.small),
             every_rival: switch("every_rival", default.every_rival),
             sell_key: match data.get("sells_with") {
@@ -204,6 +225,7 @@ impl Settings {
                 None => key(&data["sell_key"]).filter(|key| *key != b'E'),
             },
             place: corner(0).zip(corner(1)).map(<[i32; 2]>::from),
+            right: data["right"].as_bool(),
         }
     }
 
@@ -225,10 +247,12 @@ impl Settings {
             "transitions": self.transitions,
             "language": self.language,
             "size": self.size,
+            "compact": self.compact,
             "small": self.small,
             "every_rival": self.every_rival,
             "sells_with": self.sell_key.map(|key| char::from(key).to_string()),
             "place": self.place,
+            "right": self.right,
         })
     }
 
@@ -244,6 +268,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_bar_unfolds_to_the_view_before_it() {
+        let mut settings = Settings::default();
+        for before in [1, 0] {
+            settings.set_view(before);
+            assert_eq!(settings.view(), before);
+            settings.set_view(2);
+            assert_eq!(settings.view(), 2);
+            settings.small = false;
+            assert_eq!(settings.view(), before);
+        }
+    }
+
+    #[test]
     fn settings_survive_and_gaps_are_filled() {
         let chosen = Settings {
             comp: Some("BunnyMuffins/Test".into()),
@@ -255,8 +292,10 @@ mod tests {
             transitions: false,
             language: "pl",
             size: 2,
+            compact: true,
             small: true,
             place: Some([-1200, 40]),
+            right: Some(true),
             sell_key: Some(b'E'),
             ..Settings::default()
         };

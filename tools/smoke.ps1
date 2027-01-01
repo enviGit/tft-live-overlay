@@ -469,7 +469,8 @@ try {
     Expect "the panel makes way for the cards" { param($s) $s.panel.size[1] -eq 40 }
     Push "Fold"; Expect "the panel stays open on demand" { param($s) $s.panel.size[1] -gt 200 }
     Show-InPictures $true
-    Push "Fold"; Save-Screen "augments"; Push "Fold"
+    Expect "the best augment is the first step" { param($s) $s.panel.steps[0] -eq "Take Trade Sector" }
+    Push "Fold"; Save-Screen "augments"; Save-Panel "bar-augments"; Push "Fold"
     Show-InPictures $false
     $cards[0].Text = "Cooking Pot"; Expect "a new augment" { param($s) $s.offer -and $s.offer[0] -and $null -eq $s.offer[0][1] -and $s.best -eq 2 }
     # Whatever card the pointer was on has been taken.
@@ -671,6 +672,17 @@ try {
     Save-Scrolled "guide-2"; Save-Scrolled "guide-3"; Push "Back"
     Push "Fold"; Expect "a narrow bar" { param($s) $s.panel.size[1] -eq 40 }
     Save-Panel "bar"; Push "Fold"; Expect "the whole panel" { param($s) $s.panel.size[1] -gt 200 }
+    # The same match in the other views. Each keeps its edge of the screen.
+    Expect "steps to take" { param($s) @($s.panel.steps).Count -gt 0 }
+    $whole = (Get-State).panel
+    Push "Open(Settings)"; Push "View(1)"; Push "Back"
+    Expect "the compact view" { param($s) $s.panel.size[0] -lt $whole.size[0] -and $s.panel.size[1] -lt $whole.size[1] -and $s.panel.size[1] -gt 100 }
+    Expect "it stays at the same edge" { param($s) [Math]::Abs($s.panel.place[0] + $s.panel.size[0] - $whole.place[0] - $whole.size[0]) -le 2 -or $s.panel.place[0] -eq $whole.place[0] }
+    Save-Panel "compact"
+    Push "Fold"; Expect "a bar instead of the compact view" { param($s) $s.panel.size[1] -eq 40 }
+    Push "Fold"; Expect "the compact view again" { param($s) $s.panel.size[1] -gt 100 -and $s.panel.size[0] -lt $whole.size[0] }
+    Push "Open(Settings)"; Save-Panel "settings-view"; Push "View(0)"; Push "Back"
+    Expect "everything again" { param($s) $s.panel.size[0] -eq $whole.size[0] }
 
     # A player who rolls does not wait until the shop was read.
     function Set-Shop([string[]]$Names) { foreach ($at in 0..4) { $shop[$at].Text = $Names[$at] } }

@@ -1265,6 +1265,16 @@
   "Not found on this computer": "Introuvable sur cet ordinateur",
   "As in the Riot Client": "Comme dans le client Riot",
   "Who is in the lobby": "Qui est dans le lobby",
-  "For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent.": "Pour le lobby, les noms des autres joueurs vont à tactics.tools, qui a leurs profils publics. Rien d’autre sur une partie n’est jamais envoyé."
+  "For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent.": "Pour le lobby, les noms des autres joueurs vont à tactics.tools, qui a leurs profils publics. Rien d’autre sur une partie n’est jamais envoyé.",
+  "too late": "trop tard",
+  "Hold {stops}": "Gardez-en {stops}",
+  "Full": "Complet",
+  "Compact": "Compact",
+  "Bar": "Barre",
+  "View": "Affichage",
+  "For the next round": "Pour la manche suivante",
+  "From the next carousel": "Au prochain carrousel",
+  "Take {name}": "Prenez : {name}",
+  "The best of these": "Le meilleur choix ici"
  }
 }

@@ -27,7 +27,7 @@ def unique(found: list[str]) -> list[str]:
 
 def of_program() -> list[str]:
     found = []
-    for path in sorted((ROOT / "src").glob("*.rs")):
+    for path in sorted((ROOT / "src").rglob("*.rs")):
         code = path.read_text(encoding="utf-8").split("#[cfg(test)]\nmod tests")[0]
         found += [plain(literal) for literal in CALL.findall(code)]
     return unique(found)
