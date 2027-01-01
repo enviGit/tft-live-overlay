@@ -779,7 +779,6 @@
   "Twisted Fate hands": "Układy Twisted Fate",
   "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them.": "Na początku walki liczy się 5 postaci w sklepie, o ile sklep odświeżył się w tej rundzie. Nie trzeba ich kupować.",
   "# Fewer than 3 of the same cost": "# Mniej niż 3 o tym samym koszcie",
-  "A 3-star Twisted Fate gives 100 gold": "Twisted Fate na 3* daje 100 golda",
   "# 3 of the same cost": "# 3 o tym samym koszcie",
   "Three different 4-costs, for example": "Np. trzy różne postacie za 4 golda",
   "75%: random 3-cost": "75%: losowa postać za 3",
@@ -1100,7 +1099,6 @@
   "Add at level {level}": "Dołóż na poziomie {level}",
   "Instead of {who}": "Zamiast: {who}",
   "Fits as well": "Też pasuje",
-  "Late game from {name}": "Późna gra z: {name}",
   "Pinned": "Przypięte",
   "All": "Wszystkie",
   "other comp": "inna kompozycja",
@@ -1227,6 +1225,8 @@
   "For the next round": "Na następną rundę",
   "From the next carousel": "Z następnej karuzeli",
   "Take {name}": "Weź: {name}",
-  "The best of these": "Najlepszy wybór z tych"
+  "The best of these": "Najlepszy wybór z tych",
+  "? A 3-star Twisted Fate gives 100 gold": "? Twisted Fate na 3* daje 100 golda",
+  "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? Tempo jest w plikach gry. Sam sposób znamy tylko od graczy, Riot go nie potwierdził."
  }
 }

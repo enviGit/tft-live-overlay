@@ -650,7 +650,8 @@
   "Egg": "Huevo",
   "Augments": "Aumentos",
   "Secrets": "Secretos",
-  "Twisted Fate": "Twisted Fate"
+  "Twisted Fate": "Twisted Fate",
+  "The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "La velocidad está en los archivos del juego. Cómo conseguirla solo se sabe por jugadores, Riot no lo ha confirmado."
  },
  "texts": {
   "you have {gold} gold, keep it until combat ends": "tienes {gold} de oro, guárdalo hasta que acabe el combate",
@@ -954,7 +955,6 @@
   "Twisted Fate hands": "Manos de Twisted Fate",
   "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them.": "Al empezar el combate cuentan los 5 campeones de la tienda, si la tienda se ha cambiado en esta ronda. No hace falta comprarlos.",
   "# Fewer than 3 of the same cost": "# Menos de 3 del mismo coste",
-  "A 3-star Twisted Fate gives 100 gold": "Un Twisted Fate de 3 estrellas da 100 de oro",
   "# 3 of the same cost": "# 3 del mismo coste",
   "Three different 4-costs, for example": "Tres de coste 4 distintos, por ejemplo",
   "75%: random 3-cost": "75%: coste 3 al azar",
@@ -1162,7 +1162,6 @@
   "Add at level {level}": "Añadir a nivel {level}",
   "Instead of {who}": "En lugar de {who}",
   "Fits as well": "También encaja",
-  "Late game from {name}": "Late game de {name}",
   "Pinned": "Fijadas",
   "All": "Todas",
   "other comp": "otra compo",
@@ -1289,6 +1288,8 @@
   "For the next round": "Para la próxima ronda",
   "From the next carousel": "Del próximo carrusel",
   "Take {name}": "Elige: {name}",
-  "The best of these": "La mejor de estas opciones"
+  "The best of these": "La mejor de estas opciones",
+  "? A 3-star Twisted Fate gives 100 gold": "? Un Twisted Fate de 3 estrellas da 100 de oro",
+  "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? La velocidad está en los archivos del juego. Cómo conseguirla solo se sabe por jugadores, Riot no lo ha confirmado."
  }
 }

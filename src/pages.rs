@@ -11,7 +11,7 @@ use crate::{
     lang::{LANGUAGES, fill, place, tr},
     live::{Engine, Guest, mode, phase_name},
     names::{Effect, Kind},
-    paint::{Align, Color},
+    paint::{Align, Color, with_icons},
     rivals::Threat,
     screen::Round,
     settings::{KEYS, Switch},
@@ -44,6 +44,10 @@ const NEWS: Round = Round { stage: 2, round: 1 };
 /// What somebody in the lobby likes to play most, and the main champions on the
 /// board of a rival. About as many as fit in one line.
 const PORTRAITS: usize = 7;
+/// How many good items to name besides the best ones, as they share one line.
+const REPLACEMENTS: usize = 6;
+/// A line of a sheet that explains the one before it.
+const TIP: &str = "? ";
 /// The last matches of somebody, with their places.
 const MATCHES: usize = 9;
 
@@ -1260,6 +1264,17 @@ impl Pages<'_> {
         let view = engine.settings.view();
         let views = views.into_iter().enumerate();
         let views = views.map(|(at, name)| (name, view == at, Action::View(at)));
+        let shots = self.switch(tr("Visible in screenshots"), Switch::Shots);
+        // In colour when something is wrong.
+        let shots = if self.is_seen {
+            shots.color(ORANGE).tip(tr(
+                "Windows does not keep the panel out of screenshots on this computer. The program cannot read what lies under it.",
+            ))
+        } else {
+            shots.tip(tr(
+                "While screenshots show the panel, the program cannot read what lies under it.",
+            ))
+        };
         let sizes = [tr("Small"), tr("Medium"), tr("Large")];
         let sizes = sizes.into_iter().enumerate();
         let sizes = sizes.map(|(at, name)| (name, engine.settings.size == at, Action::Size(at)));
@@ -1272,16 +1287,8 @@ impl Pages<'_> {
             Row::new(tr("Language"))
                 .trail(Trail::Text(language.name.to_owned()))
                 .opens(Screen::Languages),
-            self.switch(tr("Visible in screenshots"), Switch::Shots),
+            shots,
         ]);
-        let note = if self.is_seen {
-            tr(
-                "Windows does not keep the panel out of screenshots on this computer. The program cannot read what lies under it.",
-            )
-        } else {
-            tr("While screenshots show the panel, the program cannot read what lies under it.")
-        };
-        body.note(note, if self.is_seen { ORANGE } else { THIRD });
         body.heading(tr("Updates"));
         self.update(body);
         body.card(&self.checks());
@@ -1506,7 +1513,6 @@ impl Pages<'_> {
             } else {
                 self.difference(comp, other)
             };
-            let sub = format!("{}\n{sub}", other.source);
             self.comp_row(at, other).sub(sub)
         });
         body.heading(tr("Variants"));
@@ -1568,14 +1574,20 @@ impl Pages<'_> {
     }
 
     /// The champion of a kit, its items in words and in pictures.
+    /// Names of the items that have no picture yet. The others speak for
+    /// themselves.
+    fn without_icon(&self, items: &[String]) -> String {
+        let missing = with_icons(|icons| {
+            let missing = items.iter().filter(|id| !icons.contains_key(*id));
+            missing.map(|id| self.engine.names.item(id)).collect()
+        });
+        let missing: Vec<String> = missing;
+        missing.join(", ")
+    }
+
     fn kit(&self, kit: &Kit) -> Row {
-        let names: Vec<String> = kit
-            .items
-            .iter()
-            .map(|id| self.engine.names.item(id))
-            .collect();
         Row::new(self.name(kit.champion))
-            .sub(names.join(", "))
+            .sub(self.without_icon(&kit.items))
             .lead(self.champion(kit.champion))
             .trail(Trail::Items(kit.items.clone()))
     }
@@ -1618,16 +1630,16 @@ impl Pages<'_> {
         let instead: Vec<Kit> = best
             .iter()
             .take(3)
-            .map(|kit| Kit {
-                champion: kit.champion,
-                items: items::replacements(&engine.names, Some(comp), kit.champion),
+            .map(|kit| {
+                let mut items = items::replacements(&engine.names, Some(comp), kit.champion);
+                items.truncate(REPLACEMENTS);
+                Kit {
+                    champion: kit.champion,
+                    items,
+                }
             })
             .filter(|kit| !kit.items.is_empty())
             .collect();
-        let carousel = comp
-            .carousel
-            .iter()
-            .map(|id| Row::new(engine.names.item(id)).lead(Lead::Item(id.clone())));
         // An ordinary item stands with its champion below.
         let core = comp.core.iter().filter(|id| {
             let kind = engine.names.kind(id);
@@ -1653,7 +1665,15 @@ impl Pages<'_> {
                 .lead(Lead::Tier(duo.tier.into()))]);
         }
         self.variants(body);
-        let parts = [
+        let list = |body: &mut Part, parts: Vec<(&str, Vec<Row>)>| {
+            for (title, rows) in parts {
+                if !rows.is_empty() {
+                    body.heading(title);
+                    body.card(&rows);
+                }
+            }
+        };
+        let first = vec![
             (tr("The comp needs"), core.collect()),
             (tr("Stages"), text(engine.guide.hints(comp))),
             (tr("Hints"), text(&comp.tips)),
@@ -1663,32 +1683,31 @@ impl Pages<'_> {
             (tr("Weaken the enemy"), self.against(comp)),
             (tr("Early game"), kits(&comp.early)),
             (tr("Late game"), self.late()),
-            (tr("From the carousel"), carousel.collect()),
+        ];
+        list(body, first);
+        // The pictures need a single row, which is its own heading.
+        if !comp.carousel.is_empty() {
+            body.card(&[Row::new(tr("From the carousel"))
+                .sub(self.without_icon(&comp.carousel))
+                .trail(Trail::Items(comp.carousel.clone()))]);
+        }
+        let last = vec![
             (tr("Best augments"), augments(&comp.augments)),
             (tr("Good augments"), augments(&comp.good_augments)),
         ];
-        for (title, rows) in parts {
-            if !rows.is_empty() {
-                body.heading(title);
-                body.card(&rows);
+        list(body, last);
+        // The early and the late game may be from another guide.
+        let mut sources = vec![comp.source];
+        let late = engine.late.as_ref();
+        let late = late.map(|(from, _)| engine.guide.comps[*from].source);
+        let early = (comp.source == guide::OWN && !comp.early.is_empty()).then_some(ACADEMY);
+        for source in early.into_iter().chain(late) {
+            if !sources.contains(&source) {
+                sources.push(source);
             }
         }
-        let late = engine.late.as_ref().map(|(from, _)| *from);
-        if let Some(from) = late.filter(|from| Some(*from) != engine.chosen()) {
-            let name = engine.guide.comps[from].key();
-            let text = fill("Late game from {name}", &[("name", &name)]);
-            body.small(&text, THIRD, Align::Center);
-        }
-        // Its early game is not from there.
-        let also = match comp.source {
-            guide::OWN if !comp.early.is_empty() => format!(", {ACADEMY}"),
-            _ => String::new(),
-        };
-        body.small(
-            &format!("{}: {}{also}", tr("Source"), comp.source),
-            THIRD,
-            Align::Center,
-        );
+        let sources = format!("{}: {}", tr("Source"), sources.join(", "));
+        body.small(&sources, THIRD, Align::Center);
     }
 
     fn encounters(&self, head: &mut Part, body: &mut Part) {
@@ -1836,8 +1855,8 @@ impl Pages<'_> {
     /// The numbers behind every reroll, with the player's level in the light.
     fn odds(&self, sheet: &Sheet, body: &mut Part) {
         let guide = &self.engine.guide;
-        let mut notes = sheet.lines.iter();
-        body.step(tr("Shop odds"));
+        let note = |at: usize| sheet.lines.get(at).map_or("", |line| line);
+        body.step_with(tr("Shop odds"), note(1));
         let mut card = body.open_card();
         body.prices(&mut card, tr("Level"));
         for level in 1_u8.. {
@@ -1851,25 +1870,23 @@ impl Pages<'_> {
             body.line(&mut card, &level.to_string(), all, "%", lit);
         }
         body.close_card(card);
-        let pool = notes.next();
-        for note in notes {
-            body.note(note, SECOND);
-        }
-        body.step(tr("Copies of each champion"));
+        body.step_with(tr("Copies of each champion"), note(0));
         let mut card = body.open_card();
         body.prices(&mut card, tr("Cost"));
         let copies = std::array::from_fn(|at| guide.copies(at as u8 + 1));
         body.line(&mut card, tr("Copies"), copies, "", false);
         body.close_card(card);
-        if let Some(note) = pool {
-            body.note(note, SECOND);
-        }
     }
 
     fn sheet(&self, sheet: &Sheet, body: &mut Part) {
         let mut rows: Vec<Row> = Vec::new();
-        let mut lines = sheet.lines.iter().zip(&sheet.marks);
+        let mut lines = sheet.lines.iter().zip(&sheet.marks).peekable();
         while let Some((line, marks)) = lines.next() {
+            if let Some(tip) = line.strip_prefix(TIP) {
+                let row = rows.pop().map(|row| row.tip(tip));
+                rows.extend(row);
+                continue;
+            }
             match line.strip_prefix("# ") {
                 // One with a picture has a single text, right after it.
                 Some(heading) if !marks.is_empty() => {
@@ -1880,7 +1897,11 @@ impl Pages<'_> {
                 Some(heading) => {
                     body.card(&rows);
                     rows.clear();
-                    body.step(heading);
+                    let tip = lines.next_if(|(line, _)| line.starts_with(TIP));
+                    match tip.and_then(|(line, _)| line.strip_prefix(TIP)) {
+                        Some(tip) => body.step_with(heading, tip),
+                        None => body.step(heading),
+                    }
                 }
                 None if marks.is_empty() => rows.push(Row::new(line).color(SECOND)),
                 None => rows.push(self.reward(line, marks)),

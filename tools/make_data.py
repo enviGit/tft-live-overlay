@@ -52,8 +52,8 @@ FOUR = [
 # Hands of Twisted Fate: name, what has to be in the shop. English, Polish.
 HANDS = {
     "pair": (
-        ("Fewer than 3 of the same cost", "A 3-star Twisted Fate gives 100 gold"),
-        ("Mniej niż 3 o tym samym koszcie", "Twisted Fate na 3* daje 100 golda"),
+        ("Fewer than 3 of the same cost", "? A 3-star Twisted Fate gives 100 gold"),
+        ("Mniej niż 3 o tym samym koszcie", "? Twisted Fate na 3* daje 100 golda"),
     ),
     "three": (
         ("3 of the same cost", "Three different 4-costs, for example"),
@@ -163,6 +163,7 @@ SECRETS = (
     [
         "# Three crowns", "Put the crown, the cape and the shield on one champion. Gold keeps coming for as long as it lives, even outside of combat.",
         "# A spark in a spark", "Have 10 Ionic Spark active and build the item Ionic Spark on each of these champions. Presents from fans then come every second instead of every 4 seconds.",
+        "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.",
         "# Gloves grow with the stage", "The best pool of items from Thief's Gloves: 0% up to stage 3, 10% in stage 4, 40% in stage 5 and 60% in stage 6.",
         "# Unlocked, but not bought", "An unlocked champion that you have no copy of shows up less and less, down to 20% of the usual chance. Buy one if you want to collect it.",
         "# The Baron's orchestra", "The instruments of Baron Nashor have a pool of their own: 30 drums, 25 accordions, 18 cellos, 10 trumpets, 9 Rift Heralds.",
@@ -170,6 +171,7 @@ SECRETS = (
     [
         "# Trzy korony", "Załóż koronę, pelerynę i tarczę na jedną postać. Złoto leci bez końca, dopóki ta postać żyje, także poza walką.",
         "# Iskra w iskrze", "Miej aktywne 10 Ionic Spark i zbuduj item Ionic Spark na każdej z tych postaci. Prezenty od fanów lecą wtedy co sekundę zamiast co 4 sekundy.",
+        "? Tempo jest w plikach gry. Sam sposób znamy tylko od graczy, Riot go nie potwierdził.",
         "# Rękawice rosną z etapem", "Najlepsza pula itemów z rękawic złodzieja: 0% do etapu 3, 10% w etapie 4, 40% w etapie 5 i 60% w etapie 6.",
         "# Odblokowany, ale niekupiony", "Odblokowana postać, której nie masz ani jednej kopii, pojawia się w sklepie coraz rzadziej, nawet do 20% zwykłej szansy. Kup jedną, jeśli chcesz ją zbierać.",
         "# Orkiestra Barona", "Instrumenty Barona Nashora mają własną pulę: bęben 30 sztuk, akordeon 25, wiolonczela 18, trąbka 10, Riff Herald 9.",
@@ -294,7 +296,8 @@ def both(english, polish):
 def translate(value, words: dict[str, str]):
     """Each text in the value by the words of a language."""
     if isinstance(value, str):
-        head = "# " if value.startswith("# ") else ""
+        # A heading, or a line that explains the one before it.
+        head = value[:2] if value.startswith(("# ", "? ")) else ""
         return head + words.get(value.removeprefix(head), value.removeprefix(head))
     return type(value)(translate(inner, words) for inner in value)
 
@@ -378,8 +381,9 @@ def sheets(source: dict, names: dict[str, str], language) -> list[dict]:
             marks += [[mark(drop) for drop in option["loot"]] for option in step["options"]]
         found.append(page(key, title, lines, marks))
     title = pick(("Secrets and tricks", "Sekrety i triki"), language)
-    marks = [marks for one in SECRET_MARKS for marks in ([one], [])]
-    found.append(page("secrets", title, pick(SECRETS, language), marks))
+    lines, pictures = pick(SECRETS, language), iter(SECRET_MARKS)
+    marks = [[next(pictures)] if line.startswith("# ") else [] for line in lines]
+    found.append(page("secrets", title, lines, marks))
     return found
 
 

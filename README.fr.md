@@ -46,12 +46,12 @@ Riot n'autorise pas d'autres programmes à conseiller selon l'état de la partie
 
 **Adversaires et chances**
 
-- La chance de battre chaque adversaire, ce qu'il joue, AD ou AP, et qui détient vos champions
+- La chance de battre chaque adversaire, ce qu'il joue, avec portraits et étoiles, AD ou AP, et qui détient vos champions
 - Un avertissement quand quelqu'un est proche des trois étoiles sur un champion à 4 ou 5 PO, et combien de copies garder pour l'en empêcher
 
 **Qui est dans le lobby**
 
-- Rang, place moyenne, carrys préférés et one-tricks parmi les autres joueurs au début de la partie, et qui voudra sans doute vos champions. Pour cela, les noms des autres joueurs vont à [tactics.tools](https://tactics.tools/), qui a leurs profils publics
+- Rang, place moyenne et dernières places, carrys préférés avec portraits, one-tricks et leur place avec ce champion, le tout au début de la partie, et qui voudra sans doute vos champions. Pour cela, les noms des autres joueurs vont à [tactics.tools](https://tactics.tools/), qui a leurs profils publics
 
 ## Très léger
 

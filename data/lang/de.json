@@ -642,7 +642,8 @@
   "Egg": "Ei",
   "Augments": "Augmentierungen",
   "Secrets": "Geheimnisse",
-  "Twisted Fate": "Twisted Fate"
+  "Twisted Fate": "Twisted Fate",
+  "The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "Das Tempo steht in den Dateien des Spiels. Den Weg dahin kennt man nur von Spielern, Riot hat ihn nicht bestätigt."
  },
  "texts": {
   "you have {gold} gold, keep it until combat ends": "du hast {gold} Gold, halte es bis Kampfende",
@@ -946,7 +947,6 @@
   "Twisted Fate hands": "Twisted-Fate-Blätter",
   "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them.": "Bei Kampfbeginn zählen die 5 Champions im Shop, wenn du den Shop in dieser Runde neu geladen hast. Kaufen musst du sie nicht.",
   "# Fewer than 3 of the same cost": "# Weniger als 3 mit gleichen Kosten",
-  "A 3-star Twisted Fate gives 100 gold": "Ein Twisted Fate 3* gibt 100 Gold",
   "# 3 of the same cost": "# 3 mit gleichen Kosten",
   "Three different 4-costs, for example": "Drei verschiedene 4-Coster, zum Beispiel",
   "75%: random 3-cost": "75%: zufälliger 3-Coster",
@@ -1154,7 +1154,6 @@
   "Add at level {level}": "Auf Level {level} dazu",
   "Instead of {who}": "Statt {who}",
   "Fits as well": "Passt auch",
-  "Late game from {name}": "Late Game aus {name}",
   "Pinned": "Angeheftet",
   "All": "Alle",
   "other comp": "andere Comp",
@@ -1281,6 +1280,8 @@
   "For the next round": "Für die nächste Runde",
   "From the next carousel": "Vom nächsten Karussell",
   "Take {name}": "Nimm: {name}",
-  "The best of these": "Das Beste davon"
+  "The best of these": "Das Beste davon",
+  "? A 3-star Twisted Fate gives 100 gold": "? Ein Twisted Fate 3* gibt 100 Gold",
+  "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? Das Tempo steht in den Dateien des Spiels. Den Weg dahin kennt man nur von Spielern, Riot hat ihn nicht bestätigt."
  }
 }

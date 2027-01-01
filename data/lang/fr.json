@@ -638,7 +638,8 @@
   "Egg": "Œuf",
   "Augments": "Optimisations",
   "Secrets": "Secrets",
-  "Twisted Fate": "Twisted Fate"
+  "Twisted Fate": "Twisted Fate",
+  "The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "La vitesse est dans les fichiers du jeu. La manière de l'obtenir n'est connue que par des joueurs, Riot ne l'a pas confirmée."
  },
  "texts": {
   "you have {gold} gold, keep it until combat ends": "vous avez {gold} PO, gardez-les jusqu'à la fin du combat",
@@ -942,7 +943,6 @@
   "Twisted Fate hands": "Mains de Twisted Fate",
   "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them.": "Au début du combat, les 5 champions de la boutique comptent, si elle a été relancée ce tour. Pas besoin de les acheter.",
   "# Fewer than 3 of the same cost": "# Moins de 3 du même coût",
-  "A 3-star Twisted Fate gives 100 gold": "Un Twisted Fate 3* donne 100 PO",
   "# 3 of the same cost": "# 3 du même coût",
   "Three different 4-costs, for example": "Trois 4 PO différents, par exemple",
   "75%: random 3-cost": "75%: 3 PO au hasard",
@@ -1150,7 +1150,6 @@
   "Add at level {level}": "À ajouter au niveau {level}",
   "Instead of {who}": "À la place de {who}",
   "Fits as well": "Convient aussi",
-  "Late game from {name}": "Late game de {name}",
   "Pinned": "Épinglées",
   "All": "Toutes",
   "other comp": "autre compo",
@@ -1277,6 +1276,8 @@
   "For the next round": "Pour la manche suivante",
   "From the next carousel": "Au prochain carrousel",
   "Take {name}": "Prenez : {name}",
-  "The best of these": "Le meilleur choix ici"
+  "The best of these": "Le meilleur choix ici",
+  "? A 3-star Twisted Fate gives 100 gold": "? Un Twisted Fate 3* donne 100 PO",
+  "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? La vitesse est dans les fichiers du jeu. La manière de l'obtenir n'est connue que par des joueurs, Riot ne l'a pas confirmée."
  }
 }

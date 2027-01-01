@@ -944,10 +944,8 @@ impl Engine {
             view.chance = rivals::overall(&view.rivals);
             if self.hunts() {
                 // The partner holds copies back as well.
-                let mate = self.mate.as_ref().map_or(&[][..], std::slice::from_ref);
-                let own = |at: usize| {
-                    self.hand.copies(at) + rivals::copies(mate, at, &self.names)
-                };
+                let mate = self.mate.as_slice();
+                let own = |at: usize| self.hand.copies(at) + rivals::copies(mate, at, &self.names);
                 view.threats = rivals::threats(&self.others, own, &self.guide, &self.names);
             }
             if let Some(comp) = comp {

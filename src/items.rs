@@ -1025,13 +1025,7 @@ impl<'a> Facts<'a> {
         found
     }
 
-    fn give(
-        &self,
-        comp: Option<&Comp>,
-        id: &str,
-        stock: &Stock,
-        room: &mut Room,
-    ) -> Option<Use> {
+    fn give(&self, comp: Option<&Comp>, id: &str, stock: &Stock, room: &mut Room) -> Option<Use> {
         let found = |champion, cause, worth| Use {
             item: id.to_owned(),
             champion: Some(champion),
@@ -1203,7 +1197,9 @@ impl<'a> Facts<'a> {
         // Nobody can wear two emblems of a trait.
         let given = self.names.trait_of(id);
         let wears = |at: usize| {
-            let mut worn = self.here().filter(|unit| self.names.by_id(&unit.id) == Some(at));
+            let mut worn = self
+                .here()
+                .filter(|unit| self.names.by_id(&unit.id) == Some(at));
             let same = |item: &String| self.names.trait_of(item) == given;
             given.is_some() && worn.any(|unit| unit.items.iter().any(same))
         };
@@ -1597,7 +1593,7 @@ mod tests {
         let mut game = Game::new();
         let (sword, gloves) = ("DA_Component_BFSword", "DA_ThiefsGloves");
         let edge = "DA_InfinityEdge";
-        let ahri = game.names.by_id("DA_Ahri19").unwrap();
+        let ahri = game.names.by_id("DA_19_Ahri").unwrap();
         let takes = |game: &Game, id: &str| game.facts().can_take(None, ahri, id);
         assert!(takes(&game, edge) && takes(&game, gloves));
         game.field(ahri, 2, &[sword]);

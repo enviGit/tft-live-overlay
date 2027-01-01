@@ -46,12 +46,12 @@ Riot non permette ad altri programmi di dare consigli in base allo stato della p
 
 **Avversari e probabilità**
 
-- La probabilità di battere ogni avversario, cosa gioca, AD o AP, e chi ha i tuoi campioni
+- La probabilità di battere ogni avversario, cosa gioca, con ritratti e stelle, AD o AP, e chi ha i tuoi campioni
 - Un avviso quando qualcuno è vicino alle tre stelle su un campione da 4 o 5, e quante copie devi tenere per impedirlo
 
 **Chi c'è nella lobby**
 
-- Rango, posizione media, carry preferiti e one-trick tra gli altri giocatori all'inizio della partita, e chi vorrà probabilmente i tuoi campioni. Per questo i nomi degli altri giocatori vanno a [tactics.tools](https://tactics.tools/), che ha i loro profili pubblici
+- Rango, posizione media e ultime posizioni, carry preferiti con ritratti, one-trick e la loro posizione con quel campione, tutto all'inizio della partita, e chi vorrà probabilmente i tuoi campioni. Per questo i nomi degli altri giocatori vanno a [tactics.tools](https://tactics.tools/), che ha i loro profili pubblici
 
 ## Leggero
 

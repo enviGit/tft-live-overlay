@@ -593,8 +593,8 @@ impl Facts<'_> {
                 };
                 let stars = stars_of(self.hand.copies(to));
                 let items = found.entry(to).or_default();
-                let fits = items.len() < self.room(Some(comp), to)
-                    && self.can_take(Some(comp), to, item);
+                let fits =
+                    items.len() < self.room(Some(comp), to) && self.can_take(Some(comp), to, item);
                 if fits && bare(to, stars) >= EQUAL * bare(from, unit.stars) {
                     items.push(item.clone());
                 }

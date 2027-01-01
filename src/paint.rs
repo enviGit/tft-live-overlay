@@ -2,7 +2,11 @@
 //! all of it, so the graphics card is left to the game, and nothing runs
 //! between two pictures.
 
-use std::{cell::{Cell, RefCell}, collections::HashMap, ffi::c_void};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ffi::c_void,
+};
 
 use windows::{
     Foundation::Numerics::{Matrix3x2, Vector2},

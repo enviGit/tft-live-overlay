@@ -46,12 +46,12 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 
 **Rywale i szansa**
 
-- Szansa na wygraną z każdym przeciwnikiem, co gra, AD czy AP, i kto trzyma Twoje postacie
+- Szansa na wygraną z każdym przeciwnikiem, co gra, z portretami i gwiazdkami, AD czy AP, i kto trzyma Twoje postacie
 - Ostrzeżenie, gdy ktoś jest blisko trzech gwiazdek na 4- lub 5-coście, i ile kopii musisz trzymać, żeby go zablokować
 
 **Kto jest w lobby**
 
-- Ranga, średnie miejsce, ulubione carry i to, kto gra w kółko to samo, od początku meczu, oraz kto pewnie sięgnie po Twoje postacie. Nicki pozostałych graczy trafiają w tym celu do [tactics.tools](https://tactics.tools/), gdzie są ich publiczne profile
+- Ranga, średnie i ostatnie miejsca, ulubione carry z portretami, OTP i ich miejsce na tej postaci, wszystko od początku meczu, oraz kto pewnie sięgnie po Twoje postacie. Nicki pozostałych graczy trafiają w tym celu do [tactics.tools](https://tactics.tools/), gdzie są ich publiczne profile
 
 ## Ile zużywa
 

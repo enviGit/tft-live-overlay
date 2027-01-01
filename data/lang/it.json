@@ -640,7 +640,8 @@
   "Egg": "Uovo",
   "Augments": "Impianti",
   "Secrets": "Segreti",
-  "Twisted Fate": "Twisted Fate"
+  "Twisted Fate": "Twisted Fate",
+  "The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "La velocità è nei file del gioco. Come ottenerla si sa solo dai giocatori, Riot non l'ha confermato."
  },
  "texts": {
   "you have {gold} gold, keep it until combat ends": "hai {gold} oro, tienilo fino a fine scontro",
@@ -944,7 +945,6 @@
   "Twisted Fate hands": "Mani di Twisted Fate",
   "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them.": "All'inizio del combattimento contano i 5 campioni nel negozio, se l'hai aggiornato in questo round. Non serve comprarli.",
   "# Fewer than 3 of the same cost": "# Meno di 3 dello stesso costo",
-  "A 3-star Twisted Fate gives 100 gold": "Un Twisted Fate 3 stelle dà 100 oro",
   "# 3 of the same cost": "# 3 dello stesso costo",
   "Three different 4-costs, for example": "Tre da 4 diversi, per esempio",
   "75%: random 3-cost": "75%: campione da 3 a caso",
@@ -1152,7 +1152,6 @@
   "Add at level {level}": "Aggiungi al livello {level}",
   "Instead of {who}": "Al posto di {who}",
   "Fits as well": "Va bene anche",
-  "Late game from {name}": "Late game da {name}",
   "Pinned": "Fissate",
   "All": "Tutte",
   "other comp": "altra comp",
@@ -1279,6 +1278,8 @@
   "For the next round": "Per il prossimo round",
   "From the next carousel": "Dal prossimo carosello",
   "Take {name}": "Prendi: {name}",
-  "The best of these": "La scelta migliore qui"
+  "The best of these": "La scelta migliore qui",
+  "? A 3-star Twisted Fate gives 100 gold": "? Un Twisted Fate 3 stelle dà 100 oro",
+  "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? La velocità è nei file del gioco. Come ottenerla si sa solo dai giocatori, Riot non l'ha confermato."
  }
 }

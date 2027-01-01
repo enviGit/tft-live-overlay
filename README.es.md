@@ -46,12 +46,12 @@ Riot no permite que otros programas aconsejen según el estado de la partida ni 
 
 **Rivales y probabilidad**
 
-- La probabilidad de ganar a cada rival, qué juega, AD o AP, y quién tiene tus campeones
+- La probabilidad de ganar a cada rival, qué juega, con retratos y estrellas, AD o AP, y quién tiene tus campeones
 - Un aviso cuando alguien está cerca de tres estrellas en un campeón de 4 o 5 de oro, y cuántas copias debes guardar para impedirlo
 
 **Quién está en la sala**
 
-- Rango, puesto medio, carries favoritos y one-tricks entre los otros jugadores al empezar la partida, y quién querrá seguramente tus campeones. Para ello, los nombres de los otros jugadores van a [tactics.tools](https://tactics.tools/), que tiene sus perfiles públicos
+- Rango, puesto medio y últimos puestos, carries favoritos con retratos, one-tricks y su puesto con ese campeón, todo al empezar la partida, y quién querrá seguramente tus campeones. Para ello, los nombres de los otros jugadores van a [tactics.tools](https://tactics.tools/), que tiene sus perfiles públicos
 
 ## Consumo mínimo
 

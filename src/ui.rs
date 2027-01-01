@@ -670,6 +670,15 @@ impl Part {
         self.tips.push(tip);
     }
 
+    /// The same for a heading that matters as much as what follows.
+    pub fn step_with(&mut self, text: &str, tip: &str) {
+        let [width, _] = measure(text, Font::Strong, None);
+        let middle = self.height + 12.0;
+        self.step(text);
+        let most = self.card_width() - 2.0 * PAD - 22.0;
+        self.info(EDGE + PAD + width.min(most), middle, tip.to_owned());
+    }
+
     /// A heading that matters as much as what follows, such as a price.
     pub fn step(&mut self, text: &str) {
         let width = self.card_width() - 2.0 * PAD;

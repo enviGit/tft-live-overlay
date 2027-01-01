@@ -46,12 +46,12 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 
 **Gegner und Chance**
 
-- Die Chance gegen jeden Gegner, was er spielt, AD oder AP, und wer deine Champions hält
+- Die Chance gegen jeden Gegner, was er spielt, mit Porträts und Sternen, AD oder AP, und wer deine Champions hält
 - Eine Warnung, wenn jemand bei einem Champion für 4 oder 5 Gold kurz vor drei Sternen steht, und wie viele Kopien du halten musst, um es zu verhindern
 
 **Wer in der Lobby ist**
 
-- Rang, durchschnittlicher Platz, liebste Carrys und One-Tricks unter den anderen Spielern am Anfang eines Spiels, und wer wohl deine Champions will. Dafür gehen die Namen der anderen Spieler an [tactics.tools](https://tactics.tools/), wo ihre öffentlichen Profile stehen
+- Rang, durchschnittlicher Platz und letzte Plätze, liebste Carrys mit Porträts, One-Tricks und ihr Platz mit diesem Champion, alles am Anfang eines Spiels, und wer wohl deine Champions will. Dafür gehen die Namen der anderen Spieler an [tactics.tools](https://tactics.tools/), wo ihre öffentlichen Profile stehen
 
 ## Schont den PC
 

@@ -978,7 +978,8 @@ mod tests {
             items: Vec::new(),
         };
         for _ in 0..2 {
-            game.hand.see_board(std::slice::from_ref(&unit), &game.names);
+            game.hand
+                .see_board(std::slice::from_ref(&unit), &game.names);
             let copies = forms.iter().map(|at| game.hand.copies(*at));
             assert_eq!(copies.collect::<Vec<_>>(), [0, 1]);
         }

@@ -46,12 +46,12 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 
 **Adversários e chance**
 
-- A chance de vencer cada adversário, o que ele joga, AD ou AP, e quem está com os seus campeões
+- A chance de vencer cada adversário, o que ele joga, com retratos e estrelas, AD ou AP, e quem está com os seus campeões
 - Um aviso quando alguém está perto de três estrelas em um campeão de 4 ou 5 de ouro, e quantas cópias você precisa segurar para impedir
 
 **Quem está no lobby**
 
-- Elo, posição média, carries favoritos e one-tricks entre os outros jogadores no início da partida, e quem deve querer os seus campeões. Para isso, os nomes dos outros jogadores vão para o [tactics.tools](https://tactics.tools/), que tem os perfis públicos deles
+- Elo, posição média e últimas posições, carries favoritos com retratos, one-tricks e a posição deles com esse campeão, tudo no início da partida, e quem deve querer os seus campeões. Para isso, os nomes dos outros jogadores vão para o [tactics.tools](https://tactics.tools/), que tem os perfis públicos deles
 
 ## Bem leve
 

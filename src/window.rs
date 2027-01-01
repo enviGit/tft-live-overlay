@@ -34,9 +34,9 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos, GetForegroundWindow, GetMessageW,
-                GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
-                IsWindowVisible, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW,
+                DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos, GetForegroundWindow,
+                GetMessageW, GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST, IDC_ARROW,
+                IMAGE_ICON, IsWindowVisible, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW,
                 MA_NOACTIVATE, MB_ICONERROR, MF_STRING, MSG, MessageBoxW, PostMessageW,
                 PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
                 SM_SWAPBUTTON, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
