@@ -26,8 +26,9 @@ use windows::{
                 SetProcessDpiAwarenessContext,
             },
             Input::KeyboardAndMouse::{
-                GetAsyncKeyState, MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetCapture,
-                TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_F8, VK_LBUTTON, VK_RBUTTON,
+                GetAsyncKeyState, GetCapture, MOD_NOREPEAT, RegisterHotKey, ReleaseCapture,
+                SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_F8, VK_LBUTTON,
+                VK_RBUTTON,
             },
             Shell::{
                 NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -92,6 +93,9 @@ struct Grip {
     window: [i32; 2],
     action: Option<Action>,
     drag: Drag,
+    /// Windows has said that the button is down. It never does while a program
+    /// with more rights is in front, and then its answer means nothing.
+    is_sure: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -726,7 +730,13 @@ fn tick(window: HWND) {
     // The game may take the mouse away, and then nobody says that the button is
     // up again.
     let busy = with_app(|app| {
-        if app.grip.is_some() && !is_pressed() {
+        let is_over = app.grip.as_mut().is_some_and(|grip| {
+            let pressed = is_pressed();
+            grip.is_sure |= pressed;
+            // SAFETY: a plain call.
+            !pressed && (grip.is_sure || unsafe { GetCapture() } != window)
+        });
+        if is_over {
             app.hold(None);
             app.panel.press(None);
         }
@@ -742,7 +752,6 @@ fn tick(window: HWND) {
         let covers = !app.out && !app.engine.hidden;
         let own = covers.then_some(&place);
         app.looks = app.looks.wrapping_add(1);
-        app.engine.stands_at(&place);
         let quick = app.timer_ms == QUICK_MS && !app.looks.is_multiple_of(QUICK_LOOKS);
         let changed = if quick && app.is_pointed {
             // Nobody buys a card with the mouse on the panel, and the mouse would
@@ -751,6 +760,7 @@ fn tick(window: HWND) {
         } else if quick {
             app.engine.quick_look(own)
         } else {
+            app.engine.stands_at(&place);
             app.engine.tick(own)
         };
         let wanted = if app.engine.is_offer_near() {
@@ -893,6 +903,7 @@ fn button_down(window: HWND, lparam: LPARAM) {
             window: app.shown,
             action,
             drag: Drag::No,
+            is_sure: is_pressed(),
         }));
     });
     // SAFETY: the window belongs to this thread and the app is not borrowed.
