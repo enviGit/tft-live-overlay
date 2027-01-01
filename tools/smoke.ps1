@@ -629,13 +629,16 @@ try {
     Expect "the pointer was on Hold the Line" { param($s) $null -eq $s.offer -and @($s.augments) -contains "Hold the Line" }
     Set-Pointer 0.05 0.1
     Expect "the icon of Magic Roll is loaded" { Get-ChildItem $data -Recurse -Filter "DA_MagicRoll.rgba" }
-    $row = New-Object System.Windows.Forms.PictureBox
-    $row.Image = Get-Icon "DA_MagicRoll"; $row.SizeMode = "StretchImage"
-    $row.Size = New-Object System.Drawing.Size ([int](0.0198 * $area.Width)), ([int](0.0352 * $area.Height))
-    $row.Location = New-Object System.Drawing.Point ([int](0.256 * $area.Width)), ([int](0.21 * $area.Height))
-    $form.Controls.Add($row); $row.BringToFront()
-    Expect "the icon tells that it was Magic Roll" { param($s) @($s.augments) -contains "Magic Roll" -and @($s.augments) -notcontains "Hold the Line" }
-    $row.Visible = $false
+    # Versions before 1.0.0 do not load it, and can still be measured.
+    if (Get-ChildItem $data -Recurse -Filter "DA_MagicRoll.rgba") {
+        $row = New-Object System.Windows.Forms.PictureBox
+        $row.Image = Get-Icon "DA_MagicRoll"; $row.SizeMode = "StretchImage"
+        $row.Size = New-Object System.Drawing.Size ([int](0.0198 * $area.Width)), ([int](0.0352 * $area.Height))
+        $row.Location = New-Object System.Drawing.Point ([int](0.256 * $area.Width)), ([int](0.21 * $area.Height))
+        $form.Controls.Add($row); $row.BringToFront()
+        Expect "the icon tells that it was Magic Roll" { param($s) @($s.augments) -contains "Magic Roll" -and @($s.augments) -notcontains "Hold the Line" }
+        $row.Visible = $false
+    }
     Set-Round "3-3"; Expect "back in round 3-3" { param($s) $s.round -eq "3-3" }
 
     # Items on the bench.
