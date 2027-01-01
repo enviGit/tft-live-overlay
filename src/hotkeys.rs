@@ -245,7 +245,10 @@ mod tests {
         // It is not looked at all the time.
         assert!(!hotkeys.follow(now));
         assert!(hotkeys.follow(now + LOOK_EVERY));
-        assert_eq!((hotkeys.code(), hotkeys.name()), (Some(b'S'), Some("S".into())));
+        assert_eq!(
+            (hotkeys.code(), hotkeys.name()),
+            (Some(b'S'), Some("S".into()))
+        );
         assert!(!hotkeys.follow(now + 2 * LOOK_EVERY));
         fs::remove_dir_all(folder).unwrap();
     }
