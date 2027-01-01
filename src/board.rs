@@ -1083,9 +1083,13 @@ mod tests {
         };
         assert!(tanks.contains(&out) && new == aurora);
         // Two of them collect nothing, so Kennen may go.
-        game.units.remove(0);
-        game.level = 4;
-        assert_eq!(outs(&game)[0].1, aurora);
+        let mut game = Game::new();
+        let team = [("Ekko", 2), ("Kennen", 1), ("Graves", 1), ("Yorick", 1)];
+        field(&mut game, &team);
+        (game.level, game.gold) = (4, 60);
+        game.shop[2] = Card::Champion(aurora);
+        let kennen = at(&game, "Kennen");
+        assert_eq!(outs(&game), [(Some(kennen), aurora)]);
     }
 
     /// From a real match: Viego and Garen fight, and then Annie comes. Only
