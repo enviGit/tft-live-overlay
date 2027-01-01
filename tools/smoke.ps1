@@ -164,7 +164,26 @@ function Expect([string]$What, [scriptblock]$Check, [int]$Seconds = 8) {
         Wait-Pumping 50
     }
     "FAIL  ${What}: $(Get-State | ConvertTo-Json -Compress)"
+    if (-not $failed) { Write-Screen }
     $script:failed += $What
+}
+# Puts the screen into the log, in grey and half as wide, for those who cannot
+# download the pictures: the base64 of a gzip file with one byte for each pixel.
+function Write-Screen {
+    $whole = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    [System.Drawing.Graphics]::FromImage($whole).CopyFromScreen(0, 0, 0, 0, $whole.Size)
+    $shot = New-Object System.Drawing.Bitmap $whole, ([int]($area.Width / 2)), ([int]($area.Height / 2))
+    $box = New-Object System.Drawing.Rectangle 0, 0, $shot.Width, $shot.Height
+    $data = $shot.LockBits($box, "ReadOnly", "Format32bppArgb")
+    $pixels = New-Object byte[] ($data.Stride * $shot.Height)
+    [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $pixels, 0, $pixels.Length); $shot.UnlockBits($data)
+    $grey = New-Object byte[] ($shot.Width * $shot.Height)
+    for ($at = 0; $at -lt $grey.Length; $at++) { $grey[$at] = $pixels[4 * $at + 1] }
+    $small = New-Object IO.MemoryStream
+    $zip = New-Object IO.Compression.GZipStream $small, ([IO.Compression.CompressionLevel]::Optimal)
+    $zip.Write($grey, 0, $grey.Length); $zip.Dispose()
+    $text = [Convert]::ToBase64String($small.ToArray())
+    for ($at = 0; $at -lt $text.Length; $at += 4000) { "SCREEN $($shot.Width)x$($shot.Height) $($text.Substring($at, [Math]::Min(4000, $text.Length - $at)))" }
 }
 # Every copy of the screen costs the graphics card, which no machine here has.
 function Get-Grabs { $state = Get-State; if ($state.grabs) { $state.grabs } else { 0 } }
@@ -371,7 +390,6 @@ function New-Number([string]$Text, [int]$Height, [bool]$Coin) {
     $to.Dispose(); $picture
 }
 $env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW = "TFT smoke"
-$env:TFT_LIVE_DUMP = $env:TEMP
 $process = Start-Process $Exe -PassThru
 try {
     Start-Sleep 2
@@ -533,16 +551,6 @@ try {
     $cards = 0..2 | ForEach-Object { Add-Text $names[$_] (0.24 + 0.22 * $_) 0.493 }
     $texts = 0..2 | ForEach-Object { Add-Text "Gain 3 gold now." (0.24 + 0.22 * $_) 0.6 }
     Expect "grades of the augments" { param($s) $s.offer -and ($s.offer | ForEach-Object { if ($_) { $_[1] } }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
-    "PANEL $((Get-State).panel | ConvertTo-Json -Compress)"
-    "WINDOWS $((Get-State).out) $((Get-State).offer | ConvertTo-Json -Compress)"
-    foreach ($name in "new", "old") {
-        $bytes = [IO.File]::ReadAllBytes((Join-Path $env:TFT_LIVE_DUMP "$name.grey"))
-        $small = New-Object IO.MemoryStream; $zip = New-Object IO.Compression.GZipStream $small, ([IO.Compression.CompressionLevel]::Optimal)
-        $zip.Write($bytes, 0, $bytes.Length); $zip.Dispose()
-        $text = [Convert]::ToBase64String($small.ToArray())
-        for ($at = 0; $at -lt $text.Length; $at += 4000) { "DUMP $name $($text.Substring($at, [Math]::Min(4000, $text.Length - $at)))" }
-    }
-    throw "enough"
     Expect "the grades are drawn, the plan is not" { (Test-Drawing "TFT Live augments") -and -not (Test-Drawing "TFT Live board") }
     Expect "the panel makes way for the cards" { param($s) $s.panel.size[1] -eq 40 }
     Push "Fold"; Expect "the panel stays open on demand" { param($s) $s.panel.size[1] -gt 200 }

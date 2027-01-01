@@ -1216,15 +1216,6 @@ impl Eyes {
         let image = self.lens.capture(&place(area, part), 2.0, side)?;
         let image = image.without(&place(area, part), own);
         let found = augments.find(&self.read(&image)?);
-        if let Some(path) = std::env::var_os("TFT_LIVE_DUMP") {
-            let old = crate::lens::old(&place(area, part), image.width, image.height);
-            for (name, one) in [("new", &image), ("old", &old)] {
-                let grey: Vec<u8> = one.pixels.iter().skip(1).step_by(4).copied().collect();
-                let head = format!("{}x{}|", one.width, one.height).into_bytes();
-                let file = std::path::Path::new(&path).join(format!("{name}.grey"));
-                let _ = std::fs::write(file, [head, grey].concat());
-            }
-        }
         let count = found.cards.iter().flatten().count();
         self.watches.offer.done(count == found.cards.len());
         if count > 1 {
