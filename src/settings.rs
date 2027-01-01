@@ -157,6 +157,10 @@ const OLD_FILE: &str = "tft-live-ustawienia.json";
 
 impl Settings {
     pub fn load() -> Self {
+        // Tests start with nothing chosen and leave nothing behind.
+        if cfg!(test) {
+            return Self::default();
+        }
         let read = |name| fs::read(beside(name)?).ok();
         let text = read(FILE).or_else(|| read(OLD_FILE));
         let data = text.map(|text| serde_json::from_slice(&text));
@@ -296,7 +300,7 @@ impl Settings {
     }
 
     pub fn save(&self) {
-        if let Some(path) = beside(FILE) {
+        if let Some(path) = beside(FILE).filter(|_| !cfg!(test)) {
             let _ = replace(&path, &format!("{:#}\n", self.data()));
         }
     }
