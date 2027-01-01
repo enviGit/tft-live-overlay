@@ -427,10 +427,9 @@ impl Web {
     pub fn patch(&self) {
         let sender = self.sender.clone();
         spawn(move || {
-            if let Some(page) = download(&fresh(PATCHES)) {
-                if let Some(patch) = Patch::latest(&String::from_utf8_lossy(&page)) {
-                    let _ = sender.send(News::Patch(patch));
-                }
+            let page = download(&fresh(PATCHES)).unwrap_or_default();
+            if let Some(patch) = Patch::latest(&String::from_utf8_lossy(&page)) {
+                let _ = sender.send(News::Patch(patch));
             }
             let versions = download_json(&fresh(VERSIONS));
             let newest = versions.as_ref().and_then(|all| all[0].as_str());
