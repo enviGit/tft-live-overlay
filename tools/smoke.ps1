@@ -65,6 +65,44 @@ public static class Native {
     return best;
   }
   public static double Busy(IntPtr process) { ulong cycles; QueryProcessCycleTime(process, out cycles); return cycles / rate; }
+  // The newest line that the program has written to its trace.
+  static string Last(string path) {
+    using (var file = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite)) {
+      var bytes = new byte[Math.Min(file.Length, 1 << 18)];
+      file.Seek(-bytes.Length, System.IO.SeekOrigin.End);
+      int length = file.Read(bytes, 0, bytes.Length), end = Array.LastIndexOf(bytes, (byte)10, length - 1);
+      int start = end > 0 ? Array.LastIndexOf(bytes, (byte)10, end - 1) + 1 : 0;
+      return end > start ? System.Text.Encoding.UTF8.GetString(bytes, start, end - start) : "";
+    }
+  }
+  // Milliseconds until the program knows it, or -1.
+  public static double Until(string path, string pattern, int most) {
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    var wanted = new System.Text.RegularExpressions.Regex(pattern);
+    while (watch.ElapsedMilliseconds < most) {
+      if (wanted.IsMatch(Last(path))) return watch.Elapsed.TotalMilliseconds;
+      System.Threading.Thread.Sleep(2);
+    }
+    return -1;
+  }
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint most, out IntPtr result);
+  static volatile bool asking;
+  static System.Threading.Thread asker;
+  static System.Collections.Generic.List<double> answers;
+  // Asks the window again and again how long it takes to answer.
+  public static void StartAsking(IntPtr window) {
+    asking = true; answers = new System.Collections.Generic.List<double>();
+    asker = new System.Threading.Thread(() => {
+      while (asking) {
+        IntPtr result; var watch = System.Diagnostics.Stopwatch.StartNew();
+        SendMessageTimeoutW(window, 0, IntPtr.Zero, IntPtr.Zero, 0, 2000, out result);
+        answers.Add(watch.Elapsed.TotalMilliseconds);
+        System.Threading.Thread.Sleep(5);
+      }
+    });
+    asker.Start();
+  }
+  public static double[] StopAsking() { asking = false; asker.Join(); return answers.ToArray(); }
   public static void Press(byte key) { keybd_event(key, 0, 0, IntPtr.Zero); keybd_event(key, 0, 2, IntPtr.Zero); }
   public static int Resize(int width, int height) {
     var mode = new Mode(); mode.Size = (short)Marshal.SizeOf(mode);
@@ -140,6 +178,25 @@ function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {
     $script:costs += $line
 }
 $costs = @()
+# How long the program needs to know what has just changed on the screen. The
+# change comes at a random moment between two looks.
+function Measure-Reaction([string]$What, [int]$Times, [int]$Rest, [scriptblock]$Change) {
+    $took = @(foreach ($time in 1..$Times) {
+        Wait-Pumping ($Rest + $random.Next(400))
+        $wanted = & $Change $time
+        [System.Windows.Forms.Application]::DoEvents()
+        [Native]::Until($trace, $wanted, 5000)
+    })
+    if ($took -contains -1) { $script:failed += "never noticed: $What"; "Last: $(Get-State | ConvertTo-Json -Compress -Depth 4)" | Out-Host }
+    Write-Times $What ($took | Where-Object { $_ -ge 0 })
+}
+function Write-Times([string]$What, [double[]]$Took) {
+    $sorted = @($Took | Sort-Object)
+    if (-not $sorted) { return }
+    $middle, $last = $sorted[[Math]::Floor($sorted.Count / 2)], $sorted[-1]
+    "TIME  {0}: {1:N0} ms in the middle, {2:N0} ms at most, {3} times" -f $What, $middle, $last, $sorted.Count | Tee-Object -Variable line | Out-Host
+    $script:costs += $line
+}
 # The way a player closes it.
 function Close-Program([string]$When) {
     # A plain $null would become an empty title and find nothing.
@@ -897,6 +954,46 @@ try {
 
     Move-Panel -50 40
     Expect "the window remembers its place" { param($s) (Get-Content (Join-Path $beside "tft-live-settings.json") -Raw | ConvertFrom-Json).place -join "," -eq ($s.panel.place -join ",") -and $s.panel.place[0] -eq $before[0] - 50 }
+
+    # How fast it is, from a change on the screen to a panel that shows it.
+    $goldBox.Visible = $priceBox.Visible = $true
+    $level.Text = "Lvl. 7"; $xp.Text = "6/60"; Set-Gold "50"; Set-Rerolls "2"
+    $pool = @($game.champions | Where-Object { $_.cost -le 5 -and $_.name -cmatch '^[A-Z][a-z]{3,8}$' } | ForEach-Object name)
+    function New-Shop { $names = @($pool | Get-Random -Count 5 -SetSeed ($script:seed++)); Set-Shop $names; '"shop":\["' + ($names -join '","') + '"\]' }
+    $seed = 1; $purse = 99; $null = New-Shop
+    $vest = "DA_Component_ChainVest"; $picture = Get-Icon $vest
+    $vests = foreach ($slot in 0..1) {
+        $box = New-Object System.Windows.Forms.PictureBox
+        $box.Image = $picture; $box.Size = $picture.Size; $box.Location = New-Object System.Drawing.Point 8, (420 + 60 * $slot)
+        $form.Controls.Add($box); $box
+    }
+    Expect "ready to be timed" { param($s) $s.phase -eq "Planning" -and $s.gold -eq 50 -and $s.level -eq 7 -and $s.items.$vest -eq 2 }
+    Wait-Pumping 9000
+    Measure-Reaction "gold while planning" 20 500 { param($time) $now = 20 + $time; Set-Gold "$now"; '"gold":' + $now + ',' }
+    Measure-Reaction "XP while planning" 12 500 { param($time) $now = 2 * $time + 6; $xp.Text = "$now/60"; '"xp":' + $now + '[,}]' }
+    Measure-Reaction "items while planning" 10 500 { param($time) $vests[1].Visible = $time % 2 -eq 0; '"items":\{[^}]*"' + $vest + '":' + (2 - $time % 2) + '[,}]' }
+    Measure-Reaction "the first roll after a calm moment" 5 8600 { Set-Gold "$((--$script:purse))"; New-Shop }
+    Measure-Reaction "a roll right after another one" 20 300 { Set-Gold "$((--$script:purse))"; New-Shop }
+    # Somebody who knows what to look for rolls without waiting for the program.
+    $overlay = [Native]::FindWindowW("TftLiveOverlay", [NullString]::Value)
+    foreach ($pace in 1000, 600) {
+        $skip = (Get-Item $trace).Length; $before = [Native]::Busy($process.Handle); $watch = [Diagnostics.Stopwatch]::StartNew()
+        [Native]::StartAsking($overlay)
+        $shops = foreach ($roll in 1..20) {
+            Set-Gold "$((--$script:purse))"; New-Shop
+            Wait-Pumping ([Math]::Max(1, $roll * $pace - $watch.ElapsedMilliseconds))
+        }
+        $answers = [Native]::StopAsking()
+        $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
+        $file = [IO.File]::Open($trace, "Open", "Read", "ReadWrite"); $null = $file.Seek($skip, "Begin")
+        $reader = New-Object IO.StreamReader $file; $written = $reader.ReadToEnd(); $reader.Dispose()
+        $read = @($shops | Where-Object { $written -cmatch $_ }).Count
+        $slow = @($answers | Where-Object { $_ -gt 16 }).Count / $answers.Count * 100
+        "TIME  a roll every $pace ms: $read of $($shops.Count) shops were read" | Tee-Object -Variable line | Out-Host; $costs += $line
+        "CPU   a roll every {0} ms: {1:N2}% of one core" -f $pace, $percent | Tee-Object -Variable line | Out-Host; $costs += $line
+        Write-Times "an answer of the window during that, $([int]$slow)% over 16 ms" $answers
+    }
+    foreach ($box in $vests) { $box.Visible = $false }
 
     Write-Log "LogTFT: Exiting LobbyState[ETFTLobbyState::InGame]"
     Expect "the match ended" { param($s) -not $s.playing }
