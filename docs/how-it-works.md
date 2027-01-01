@@ -10,7 +10,7 @@ As of 2027-01-01, set 19. Since November 2026 TFT has its own client on Unreal E
 | HP, boards of all players, stars, items | statistics file of the TFT client | when a combat starts |
 | Round, level, XP, gold, shop, augments, items on the bench, cards of anvils and chests | small parts of the screen | usually within a second |
 | Augment that was taken | the card under the mouse pointer when the choice goes away; the player can correct it in the panel | at once |
-| Champions that were sold | gold that comes in, the price at the shop while one is dragged there, the key that sells (chosen in the settings, no other key is looked at) | at once with the key or by dragging, else after 3 seconds |
+| Champions that were sold | gold that comes in, the price at the shop while one is dragged there, the key that sells (as in the hotkeys of the game, or chosen in the settings; no other key is looked at) | at once with the key or by dragging, else after 3 seconds |
 | Comps | [BunnyMuffins](https://bunnymuffins.lol/meta/) and [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
 | Grades of augments | [TFTAcademy](https://tftacademy.com/) | twice a day at most, or when the player asks |
 | Comps in Double Up | [DoubleUpBuddy](https://doubleupbuddy.com/builds/) | twice a day at most, or when the player asks |
@@ -29,6 +29,7 @@ The first two lie in `%LOCALAPPDATA%\TFT\Saved\Logs\`. All of them are only read
 - `TFTEoGStats.json` holds HP, place and board of every player: champions, stars, items. It has no bench, positions, gold, level or round. The client writes it when a combat starts, so during planning it shows the board of the last fight.
 - `TFT.log` tells when a match starts and ends, its mode and phases. It also holds sign-in data and chat, so the program picks out the few lines it knows and keeps nothing else.
 
+- `EnhancedInputUserSettings.sav` in `%LOCALAPPDATA%\TFT\Saved\SaveGames\` holds the hotkeys that the player has changed. The program looks for the one that sells and takes the usual E when there is no such line.
 - `RiotClientSettings.yaml` of the Riot Client has a line with the region, which the lobby needs. When it is not there, the player chooses the region in the settings.
 
 Riot does not document these files and may change or drop them in any patch. That is the weakest point of this approach.

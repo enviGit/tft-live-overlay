@@ -17,6 +17,7 @@ mod duo;
 mod encounters;
 mod glance;
 mod guide;
+mod hotkeys;
 mod items;
 mod lang;
 mod live;

@@ -85,7 +85,7 @@ Um `?` quer dizer que um valor não pôde ser lido. Os encounters só são recon
 
 ## Como funciona
 
-O programa lê dois arquivos que o próprio cliente do TFT escreve, a sua região nas configurações do cliente da Riot e poucas partes pequenas da tela. Ele não mexe na memória do jogo, não injeta nada, não intercepta a rede e não envia comandos ao jogo. Não coleta nada: nem relatórios, nem estatísticas, nem contas. Nada de uma partida sai do seu computador, a não ser os nomes dos outros se você ativar o lobby. Os detalhes, em inglês: [How it works](docs/how-it-works.md).
+O programa lê três arquivos que o próprio cliente do TFT escreve, a sua região nas configurações do cliente da Riot e poucas partes pequenas da tela. Ele não mexe na memória do jogo, não injeta nada, não intercepta a rede e não envia comandos ao jogo. Não coleta nada: nem relatórios, nem estatísticas, nem contas. Nada de uma partida sai do seu computador, a não ser os nomes dos outros se você ativar o lobby. Os detalhes, em inglês: [How it works](docs/how-it-works.md).
 
 ## Compilar
 

@@ -99,8 +99,8 @@ pub enum Action {
     Size(usize),
     /// A place in `LANGUAGES`.
     Language(usize),
-    /// The key that sells in the game.
-    SellKey(u8),
+    /// The key that sells, or None for the one that the game has.
+    SellKey(Option<u8>),
     /// A place in `stats::REGIONS`, or None for what the Riot Client says.
     Region(Option<usize>),
     Tab(Tab),

@@ -1335,7 +1335,10 @@ impl Pages<'_> {
             tr("For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent."),
             THIRD,
         );
-        let key = char::from(engine.settings.sell_key).to_string();
+        let key = match engine.settings.sell_key {
+            Some(key) => char::from(key).to_string(),
+            None => engine.game_key(),
+        };
         let region = engine.region().map_or(tr("Choose"), |region| region.name);
         body.card(&[
             Row::new(tr("Key that sells"))
@@ -1827,14 +1830,21 @@ impl Pages<'_> {
     fn keys(&self, head: &mut Part, body: &mut Part) {
         head.bar(tr("Key that sells"));
         let chosen = self.engine.settings.sell_key;
+        let row = Row::new(tr("As in the game"))
+            .sub(self.engine.game_key())
+            .action(Action::SellKey(None));
+        body.card(&[match chosen {
+            Some(_) => row,
+            None => row.trail(Trail::Check),
+        }]);
         let keys: Vec<_> = KEYS
             .char_indices()
-            .map(|(at, _)| (&KEYS[at..=at], KEYS.as_bytes()[at]))
+            .map(|(at, _)| (&KEYS[at..=at], Some(KEYS.as_bytes()[at])))
             .map(|(name, key)| (name, key == chosen, Action::SellKey(key)))
             .collect();
         body.chips(&keys);
         body.note(
-            tr("Choose the key that sells a champion in the game. The program then knows at once that somebody is gone. It looks at this key only, and only during a match."),
+            tr("With the key that sells a champion in the game, the program knows at once that somebody is gone. It comes from the game's own hotkeys, or you choose it here. The program looks at this key only, and only during a match."),
             THIRD,
         );
     }

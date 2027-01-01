@@ -85,7 +85,7 @@ A `?` means that a value could not be read. Encounters are recognised in English
 
 ## How it works
 
-The program reads two files that the TFT client writes by itself, your region from the settings of the Riot Client, and a few small parts of the screen. It does not touch the memory of the game, inject anything, intercept the network or send input to the game. It collects nothing: no reports, no statistics, no accounts. Nothing about a match leaves your computer, except for the names of the others when you switch the lobby on. The details are in [How it works](docs/how-it-works.md).
+The program reads three files that the TFT client writes by itself, your region from the settings of the Riot Client, and a few small parts of the screen. It does not touch the memory of the game, inject anything, intercept the network or send input to the game. It collects nothing: no reports, no statistics, no accounts. Nothing about a match leaves your computer, except for the names of the others when you switch the lobby on. The details are in [How it works](docs/how-it-works.md).
 
 ## Building
 

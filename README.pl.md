@@ -85,7 +85,7 @@ To wczesna wersja. Sprawdzona na nagraniach i udawanym meczu, testy w prawdziwyc
 
 ## Jak to działa
 
-Program czyta dwa pliki, które klient TFT sam zapisuje, Twój region z ustawień klienta Riot i kilka małych fragmentów ekranu. Nie dotyka pamięci gry, niczego nie wstrzykuje, nie podsłuchuje sieci i nie wysyła do gry kliknięć. Niczego nie zbiera: żadnych raportów, statystyk ani kont. Nic o meczu nie opuszcza Twojego komputera, poza nickami pozostałych graczy, jeśli włączysz analizę lobby. Szczegóły po angielsku: [How it works](docs/how-it-works.md).
+Program czyta trzy pliki, które klient TFT sam zapisuje, Twój region z ustawień klienta Riot i kilka małych fragmentów ekranu. Nie dotyka pamięci gry, niczego nie wstrzykuje, nie podsłuchuje sieci i nie wysyła do gry kliknięć. Niczego nie zbiera: żadnych raportów, statystyk ani kont. Nic o meczu nie opuszcza Twojego komputera, poza nickami pozostałych graczy, jeśli włączysz analizę lobby. Szczegóły po angielsku: [How it works](docs/how-it-works.md).
 
 ## Budowanie
 

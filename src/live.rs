@@ -26,6 +26,7 @@ use crate::{
     duo,
     encounters::Encounters,
     guide::{Comp, Guide, Late, OWN, Spot, Thing},
+    hotkeys::Hotkeys,
     items::{self, Held, Items, Source},
     lang::{self, fill, tr},
     marks::{Drawing, Marks, Offered, Placed, State, Tag},
@@ -360,6 +361,7 @@ pub struct Engine {
     pub lobby: Vec<Guest>,
     /// The match and the region that this was asked for.
     asked: Option<(u32, &'static str)>,
+    hotkeys: Hotkeys,
     /// Where the player plays, by the settings of the Riot Client.
     pub home: Option<&'static Region>,
     web: Web,
@@ -436,6 +438,7 @@ impl Engine {
             partner: Partner::default(),
             lobby: Vec::new(),
             asked: None,
+            hotkeys: Hotkeys::new(folder.as_deref()),
             home: client::region().and_then(|name| Region::find(&name)),
             web,
             problem,
@@ -452,6 +455,10 @@ impl Engine {
             patch: None,
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
         };
+        // A choice that says the same as the game is none.
+        if engine.settings.sell_key == engine.hotkeys.code() {
+            engine.settings.sell_key = None;
+        }
         engine.find_comp();
         // Everything that can lie on the bench and is of use for somebody.
         let rewards = engine.guide.sheets.iter().flat_map(|sheet| &sheet.marks);
@@ -676,6 +683,17 @@ impl Engine {
     /// Where the player plays: as chosen, or else as the Riot Client has it.
     pub fn region(&self) -> Option<&'static Region> {
         Region::find(self.settings.region).or(self.home)
+    }
+
+    /// The key that sells: as chosen, or else as the game has it.
+    fn sell_key(&self) -> Option<u8> {
+        self.settings.sell_key.or_else(|| self.hotkeys.code())
+    }
+
+    /// The same key in words, as the game has it.
+    pub fn game_key(&self) -> String {
+        let name = self.hotkeys.name();
+        name.unwrap_or_else(|| tr("No key").into())
     }
 
     /// Asks once in every match who the others are. In Tocker's Trials there is
@@ -1069,8 +1087,9 @@ impl Engine {
             Some(game) => self.look(game, own_window, now),
             None => self.live.playing = false,
         }
+        let is_other_key = self.live.open && self.hotkeys.follow(now);
         let sold = self.see_sale(now);
-        let bought = std::mem::take(&mut self.bought);
+        let bought = std::mem::take(&mut self.bought) || is_other_key;
         if self.live.offer.is_none() {
             self.unfolded = false;
         }
@@ -1098,9 +1117,10 @@ impl Engine {
     /// Whether the key that sells was pressed since the last look. No other key
     /// is ever asked for, and this one only while the game is in front.
     fn see_key(&mut self, now: Instant) {
-        if self.live.playing && self.live.in_front {
+        let key = self.sell_key();
+        if let Some(key) = key.filter(|_| self.live.playing && self.live.in_front) {
             // SAFETY: a plain call.
-            let state = unsafe { GetAsyncKeyState(self.settings.sell_key.into()) };
+            let state = unsafe { GetAsyncKeyState(key.into()) };
             if state != 0 {
                 self.till.key = Some(now);
             }
@@ -1449,6 +1469,7 @@ impl Engine {
                     (&self.names.champions[one.champion].name, one.copies, one.stops)
                 }).collect::<Vec<_>>(),
                 "home": self.region().map(|region| region.slug),
+                "sells": self.sell_key(),
                 // Only how many, never who.
                 "lobby": self.lobby.iter().map(|guest| {
                     let profile = guest.profile.as_ref();

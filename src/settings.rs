@@ -81,8 +81,9 @@ pub struct Settings {
     pub small: bool,
     /// Every rival with the chance to win, not only the average.
     pub every_rival: bool,
-    /// The key that sells a champion in the game, one of `KEYS`.
-    pub sell_key: u8,
+    /// The key that sells a champion in the game, one of `KEYS`. None for the
+    /// one that the game itself has.
+    pub sell_key: Option<u8>,
     /// Where the window was dragged to.
     pub place: Option<[i32; 2]>,
 }
@@ -110,7 +111,7 @@ impl Default for Settings {
             size: 1,
             small: false,
             every_rival: false,
-            sell_key: b'E',
+            sell_key: None,
             place: None,
         }
     }
@@ -165,6 +166,10 @@ impl Settings {
 
     fn parse(data: &Value, default: &Self) -> Self {
         let switch = |key: &str, default: bool| data[key].as_bool().unwrap_or(default);
+        let key = |value: &Value| {
+            let key = value.as_str()?.bytes().next()?;
+            KEYS.as_bytes().contains(&key).then_some(key)
+        };
         let corner = |axis: usize| i32::try_from(data["place"][axis].as_i64()?).ok();
         // The first versions knew only Polish besides English.
         let before = if data["polish"] == true { "pl" } else { "" };
@@ -193,11 +198,11 @@ impl Settings {
                 .map_or(default.size, |size| size as usize),
             small: switch("small", default.small),
             every_rival: switch("every_rival", default.every_rival),
-            sell_key: data["sell_key"]
-                .as_str()
-                .and_then(|key| key.bytes().next())
-                .filter(|key| KEYS.as_bytes().contains(key))
-                .unwrap_or(default.sell_key),
+            sell_key: match data.get("sells_with") {
+                Some(chosen) => key(chosen),
+                // Up to 0.5.0 this was E for everybody who had not chosen one.
+                None => key(&data["sell_key"]).filter(|key| *key != b'E'),
+            },
             place: corner(0).zip(corner(1)).map(<[i32; 2]>::from),
         }
     }
@@ -222,7 +227,7 @@ impl Settings {
             "size": self.size,
             "small": self.small,
             "every_rival": self.every_rival,
-            "sell_key": char::from(self.sell_key).to_string(),
+            "sells_with": self.sell_key.map(|key| char::from(key).to_string()),
             "place": self.place,
         })
     }
@@ -252,7 +257,7 @@ mod tests {
             size: 2,
             small: true,
             place: Some([-1200, 40]),
-            sell_key: b'S',
+            sell_key: Some(b'E'),
             ..Settings::default()
         };
         let default = Settings::default();
@@ -269,8 +274,11 @@ mod tests {
         assert_eq!((default.language, polish.language), ("en", "pl"));
         let odd = Settings::parse(&json!({ "size": 9 }), &default);
         assert_eq!(odd.scale(), SCALES[2]);
-        let odd = Settings::parse(&json!({ "sell_key": "\u{e9}" }), &default);
-        assert_eq!(odd.sell_key, b'E');
+        let key = |data| Settings::parse(&data, &default).sell_key;
+        assert_eq!(key(json!({ "sells_with": "\u{e9}" })), None);
+        assert_eq!(key(json!({ "sells_with": null, "sell_key": "S" })), None);
+        assert_eq!(key(json!({ "sell_key": "S" })), Some(b'S'));
+        assert_eq!(key(json!({ "sell_key": "E" })), None);
         let mut settings = default;
         *settings.switch(Switch::Animations) ^= true;
         assert!(!settings.animations);

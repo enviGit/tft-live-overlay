@@ -201,6 +201,19 @@ function Save-Screen([string]$Name) {
     $shot.Save((Join-Path $Out "$Name.png"))
 }
 # The panel tells in the trace where everything on it can be clicked.
+# The hotkeys that the player has changed, in the file of the game.
+function Set-Hotkeys([string]$Sell) {
+    $bytes = New-Object System.Collections.Generic.List[byte]
+    foreach ($hotkey in @("IA_Stop", "None"), @("IA_PurchaseExp", "E"), @("IA_SellActor", $Sell)) {
+        foreach ($text in $hotkey[0], $hotkey[1], "None", "None") {
+            $bytes.AddRange([BitConverter]::GetBytes([int]($text.Length + 1)))
+            $bytes.AddRange([Text.Encoding]::ASCII.GetBytes($text)); $bytes.Add(0)
+        }
+        $bytes.AddRange([byte[]]::new(6))
+    }
+    $folder = New-Item -ItemType Directory -Force (Join-Path $Out "SaveGames")
+    [IO.File]::WriteAllBytes((Join-Path $folder "EnhancedInputUserSettings.sav"), $bytes.ToArray())
+}
 function Push([string]$Action) {
     foreach ($try in 1..60) {
         $panel = (Get-State).panel
@@ -659,11 +672,16 @@ try {
     Set-Rerolls "2"; Expect "no free rerolls" { param($s) $s.free -eq 0 }
     Set-Gold "48"; Expect "gold 48 again" { param($s) $s.gold -eq 48 }
 
-    # The key that sells, chosen in the settings.
-    Push "Open(Settings)"; Push "Open(Keys)"; Save-Panel "keys"; Push "SellKey(83)"; Push "Back"
+    # The key that sells, from the hotkeys of the game or chosen in the settings.
+    Expect "the usual key that sells" { param($s) $s.sells -eq 0x45 }
+    Set-Hotkeys "G"; Expect "the key that sells in the game" { param($s) $s.sells -eq 0x47 }
+    Push "Open(Settings)"; Push "Open(Keys)"; Push "SellKey(Some(83))"
+    Expect "a chosen key that sells" { param($s) $s.sells -eq 0x53 }
+    Push "Open(Keys)"; Push "SellKey(None)"; Expect "the key of the game again" { param($s) $s.sells -eq 0x47 }
+    Push "Open(Keys)"; Save-Panel "keys"; Push "Back"; Push "Back"
     $lux = Get-Copies "Lux"; $shop[2].Text = ""; Set-Gold "46"; Expect "somebody to sell" { param($s) $s.copies.Lux -eq $lux + 1 }
     Wait-Pumping 600
-    [Native]::Press(0x53); Wait-Pumping 150; Set-Gold "48"
+    [Native]::Press(0x47); Wait-Pumping 150; Set-Gold "48"
     Expect "sold with the key" { param($s) (Get-Copies "Lux") -eq $lux } 2
 
     # A finished comp gets better on a high level.

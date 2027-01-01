@@ -85,7 +85,7 @@ Ein `?` heißt, dass ein Wert nicht gelesen werden konnte. Encounter werden nur 
 
 ## So funktioniert es
 
-Das Programm liest zwei Dateien, die der TFT-Client selbst schreibt, deine Region aus den Einstellungen des Riot Clients und wenige kleine Teile des Bildschirms. Es greift nicht auf den Speicher des Spiels zu, schleust nichts ein, hört das Netzwerk nicht ab und schickt dem Spiel keine Eingaben. Es sammelt nichts: keine Berichte, keine Statistik, keine Konten. Nichts über ein Spiel verlässt deinen Computer, außer den Namen der anderen, wenn du die Lobby einschaltest. Einzelheiten auf Englisch: [How it works](docs/how-it-works.md).
+Das Programm liest drei Dateien, die der TFT-Client selbst schreibt, deine Region aus den Einstellungen des Riot Clients und wenige kleine Teile des Bildschirms. Es greift nicht auf den Speicher des Spiels zu, schleust nichts ein, hört das Netzwerk nicht ab und schickt dem Spiel keine Eingaben. Es sammelt nichts: keine Berichte, keine Statistik, keine Konten. Nichts über ein Spiel verlässt deinen Computer, außer den Namen der anderen, wenn du die Lobby einschaltest. Einzelheiten auf Englisch: [How it works](docs/how-it-works.md).
 
 ## Bauen
 
