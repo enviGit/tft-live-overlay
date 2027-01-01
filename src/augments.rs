@@ -1,7 +1,7 @@
 //! Augments: which three are on offer, their grades from TFTAcademy, and the
 //! one that suits the chosen comp best.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde_json::Value;
 
@@ -42,8 +42,10 @@ struct Augment {
     wish: Option<Wish>,
 }
 
+/// A copy shares the list, and has its own grades.
+#[derive(Clone)]
 pub struct Augments {
-    list: Vec<Augment>,
+    list: Arc<[Augment]>,
     /// 5 is S and 1 is D.
     scores: BTreeMap<usize, f32>,
 }

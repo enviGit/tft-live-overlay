@@ -34,6 +34,7 @@ mod planner;
 mod rivals;
 mod screen;
 mod settings;
+mod sight;
 mod spare;
 mod stands;
 mod stats;

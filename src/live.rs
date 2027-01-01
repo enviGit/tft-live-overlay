@@ -6,6 +6,7 @@ use std::{
     fs::OpenOptions,
     io::Write,
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -19,7 +20,6 @@ use crate::{
     advice::{Buy, Facts, Hand, LATE, Proof, Unlock, Why},
     anvils::{self, Anvils, Choice},
     augments::{Augments, Cards},
-    bench::Bench,
     board::{Move, Swap},
     choosing::Choosing,
     client::{self, Log, Own, Phase, Player, RiotId, Stats},
@@ -36,8 +36,9 @@ use crate::{
     paint::add_icons,
     planner,
     rivals::{self, Partner, Rival, Taken, Threat},
-    screen::{self, CHEAPER, Card, Extras, Eyes, Round, Seen, Shop},
+    screen::{self, CHEAPER, Card, Eyes, Round, Seen, Shop},
     settings::Settings,
+    sight::{Sight, Texts, Wants, What},
     spare::Spare,
     stands,
     stats::{Damage, Profile, Region},
@@ -298,13 +299,12 @@ const CHEAP_READS: u32 = 2;
 pub struct Engine {
     pub live: Live,
     pub view: View,
-    pub names: Names,
+    pub names: Arc<Names>,
     pub guide: Guide,
     pub settings: Settings,
     pub marks: Marks,
     pub augments: Augments,
-    pub encounters: Encounters,
-    anvils: Anvils,
+    pub encounters: Arc<Encounters>,
     choice: Choosing,
     /// XP for each level in this match.
     pub needed: Vec<u32>,
@@ -316,7 +316,6 @@ pub struct Engine {
     unfolded: bool,
     /// The panel lies on the game, and not on another monitor.
     is_on_game: bool,
-    bench: Bench,
     fate: Fate,
     pub history: Vec<Past>,
     copied: Option<Instant>,
@@ -354,7 +353,7 @@ pub struct Engine {
     pub problem: Option<String>,
     log: Option<Log>,
     stats: Option<Stats>,
-    eyes: Option<Eyes>,
+    sight: Option<Sight>,
     match_number: u32,
     checked_file: Instant,
     /// When the current match was seen first.
@@ -373,7 +372,9 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new() -> Self {
+    /// `wake` is called in another thread whenever there is something to
+    /// `hear`.
+    pub fn new(wake: impl Fn() + Send + 'static) -> Self {
         let folder = client::folder();
         let (eyes, problem) = match Eyes::new() {
             Ok(eyes) => (Some(eyes), None),
@@ -382,7 +383,7 @@ impl Engine {
         let now = Instant::now();
         let settings = Settings::load();
         lang::choose(settings.language);
-        let (names, web) = (Names::embedded(), Web::new());
+        let (names, web) = (Arc::new(Names::embedded()), Web::new());
         let mut guide = Guide::embedded(&names);
         for (source, comps) in web.comps(guide.set, false) {
             guide.set_comps(source, comps);
@@ -392,7 +393,14 @@ impl Engine {
         let mut augments = Augments::embedded();
         augments.set_scores(&web.augments(guide.set, false));
         let fate = Fate::embedded(&names);
-        let anvils = Anvils::embedded(&names);
+        let encounters = Arc::new(Encounters::embedded());
+        let texts = Texts {
+            names: names.clone(),
+            augments: augments.clone(),
+            anvils: Anvils::embedded(&names),
+            encounters: encounters.clone(),
+        };
+        let sight = eyes.map(|eyes| Sight::new(eyes, texts, wake));
         let mut engine = Self {
             live: Live::default(),
             view: View::default(),
@@ -402,14 +410,12 @@ impl Engine {
             settings,
             marks: Marks::default(),
             augments,
-            encounters: Encounters::embedded(),
-            anvils,
+            encounters,
             choice: Choosing::default(),
             cheap: 0,
             hidden: false,
             unfolded: false,
             is_on_game: true,
-            bench: Bench::default(),
             fate,
             history: Vec::new(),
             copied: None,
@@ -436,7 +442,7 @@ impl Engine {
             problem,
             log: folder.as_deref().map(Log::new),
             stats: folder.as_deref().map(Stats::new),
-            eyes,
+            sight,
             match_number: 0,
             checked_file: now,
             match_start: now,
@@ -622,7 +628,7 @@ impl Engine {
     /// Takes all names and guides in the language of the settings.
     fn translate(&mut self) {
         lang::choose(self.settings.language);
-        self.names = Names::embedded();
+        self.names = Arc::new(Names::embedded());
         self.guide = Guide::embedded(&self.names);
         for (source, comps) in self.web.comps(self.guide.set, false) {
             self.guide.set_comps(source, comps);
@@ -631,8 +637,16 @@ impl Engine {
         self.guide.set_item_tiers(tiers);
         let teams = self.web.teams(self.guide.set, false);
         self.guide.set_teams(teams);
-        self.encounters = Encounters::embedded();
+        self.encounters = Arc::new(Encounters::embedded());
         self.augments = Augments::embedded();
+        if let Some(sight) = &self.sight {
+            sight.read(Texts {
+                names: self.names.clone(),
+                augments: self.augments.clone(),
+                anvils: Anvils::embedded(&self.names),
+                encounters: self.encounters.clone(),
+            });
+        }
         let scores = self.web.augments(self.guide.set, false);
         self.augments.set_scores(&scores);
         self.fate = Fate::embedded(&self.names);
@@ -669,8 +683,10 @@ impl Engine {
                     }
                     self.missing.extend(missing);
                     for (id, pixels) in &icons {
-                        if self.names.kind(id).is_some() {
-                            self.bench.learn(id, ICON, pixels);
+                        if let Some(sight) = &self.sight
+                            && self.names.kind(id).is_some()
+                        {
+                            sight.learn(id, ICON, pixels);
                         }
                     }
                     add_icons(icons);
@@ -993,7 +1009,10 @@ impl Engine {
     /// Whether the board and the shop can be drawn on. When the screen gives no
     /// sign at all, the drawings are better than nothing.
     fn is_clear(&self) -> bool {
-        let lost = || self.eyes.as_ref().is_none_or(Eyes::is_lost);
+        let lost = || {
+            let sight = self.sight.as_ref();
+            sight.is_none_or(|sight| sight.state.is_lost)
+        };
         let is_home = self.live.offer.is_none() && !self.live.away;
         is_home && self.live.clear.unwrap_or_else(lost)
     }
@@ -1159,26 +1178,63 @@ impl Engine {
 
     /// Whether quick looks between the others are worth it.
     pub fn is_busy(&self) -> bool {
-        self.live.playing && self.eyes.as_ref().is_some_and(Eyes::is_busy)
+        let sight = self.sight.as_ref();
+        self.live.playing && sight.is_some_and(|sight| sight.state.is_busy)
     }
 
-    /// Looks at the shop only. A player who rolls buys a card and takes it out
-    /// of sight within half a second.
-    pub fn quick_look(&mut self, own_window: Option<&RECT>) -> bool {
+    /// Asks for a look at the shop only. A player who rolls buys a card and
+    /// takes it out of sight within half a second.
+    pub fn quick_look(&mut self, own_window: Option<&RECT>) {
         self.see_key(Instant::now());
-        let (Some(game), Some(eyes)) = (screen::game_window(), &mut self.eyes) else {
-            return false;
-        };
-        let seen = eyes.quick_look(game, own_window, &self.names);
-        let seen = seen.unwrap_or_default();
-        if seen.is_empty() {
-            return false;
+        if let (Some(game), Some(sight)) = (screen::game_window(), &mut self.sight) {
+            sight.look(self.match_number, game, own_window, What::Shop);
         }
-        let before = self.live.clone();
-        for new in seen {
-            self.take_in(new, Instant::now());
+    }
+
+    /// Takes in what was seen since the last time. Tells whether anything is
+    /// different now.
+    pub fn hear(&mut self) -> bool {
+        let now = Instant::now();
+        let mut before = None;
+        while let Some(report) = self.sight.as_mut().and_then(Sight::hear) {
+            // The match may be over by now, or another one.
+            if report.number != self.match_number || !self.live.playing {
+                continue;
+            }
+            if let Some((cards, slot, is_still)) = report.pointed
+                && self.live.offer.is_some()
+            {
+                self.choice.point(&cards, slot, is_still, now);
+            }
+            let seen = match report.seen {
+                Ok(seen) => {
+                    if report.is_whole && self.problem.take().is_some() {
+                        self.stale = true;
+                    }
+                    seen
+                }
+                Err(problem) if report.is_whole => {
+                    self.stale |= self.problem.as_ref() != Some(&problem);
+                    self.problem = Some(problem);
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            if seen.is_empty() {
+                continue;
+            }
+            before.get_or_insert_with(|| self.live.clone());
+            for new in seen {
+                // The look may be older than the fight.
+                if self.till.fighting && matches!(new, Seen::Offer(Some(_))) {
+                    continue;
+                }
+                self.take_in(new, now);
+            }
         }
-        let changed = std::mem::take(&mut self.stale) || self.live != before;
+        let sold = before.is_some() && self.see_sale(now);
+        let is_new = before.is_some_and(|before| before != self.live);
+        let changed = std::mem::take(&mut self.stale) || sold || is_new;
         if changed {
             self.think();
         }
@@ -1215,8 +1271,8 @@ impl Engine {
             self.partner = Partner::default();
             self.lobby.clear();
             stats.names.clear();
-            if let Some(eyes) = &mut self.eyes {
-                eyes.forget();
+            if let Some(sight) = &self.sight {
+                sight.forget();
             }
         }
         self.live.playing = current.running;
@@ -1263,28 +1319,17 @@ impl Engine {
             None => now.duration_since(self.match_start) < OPENING,
         };
         let search = opening && self.live.encounter.is_none() && self.has_encounters();
-        let extras = Extras {
-            encounters: search.then_some(&self.encounters),
-            offer: (self.settings.augments && !fighting).then_some(&self.augments),
-            anvils: self.settings.augments.then_some(&self.anvils),
-            bench: self.settings.advice.then_some(&mut self.bench),
+        let wants = Wants {
+            offer: self.settings.augments && !fighting,
+            cards: self.live.offer,
+            anvils: self.settings.augments,
+            bench: self.settings.advice,
+            encounters: search,
             tockers: self.live.queue == Some(TOCKERS),
+            hurry: self.is_offer_near(),
         };
-        let offer = self.live.offer;
-        let pointed = offer.and_then(|cards| Some((cards, screen::pointed_card(game)?)));
-        let Some(eyes) = &mut self.eyes else { return };
-        let seen = eyes.look(game, own_window, &self.names, extras);
-        if let Some((cards, slot)) = pointed {
-            self.choice.point(&cards, slot, eyes.is_offer_still(), now);
-        }
-        match seen {
-            Ok(seen) => {
-                self.problem = None;
-                for new in seen {
-                    self.take_in(new, now);
-                }
-            }
-            Err(problem) => self.problem = Some(problem),
+        if let Some(sight) = &mut self.sight {
+            sight.look(self.match_number, game, own_window, What::All(wants));
         }
     }
 
@@ -1487,7 +1532,7 @@ impl Engine {
                 }).collect::<BTreeMap<_, _>>(),
                 "hp": live.own.as_ref().map(|own| own.hp),
                 "units": live.own.as_ref().map(|own| own.units.len()),
-                "reads": self.eyes.as_ref().map(|eyes| eyes.texts),
+                "reads": self.sight.as_ref().map(|sight| sight.state.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),
                 "bunny": self.guide.comps.iter().filter(|one| one.family.is_some()).count(),
@@ -1724,7 +1769,7 @@ mod tests {
 
     #[test]
     fn another_language_changes_all_names() {
-        let mut engine = Engine::new();
+        let mut engine = Engine::new(|| {});
         engine.settings = Settings::default();
         engine.translate();
         let at = engine.names.recipes.keys().next().unwrap().clone();

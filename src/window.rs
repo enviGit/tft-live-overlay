@@ -75,6 +75,8 @@ const MOVE_MS: u32 = 15;
 const HIDE_KEY: i32 = 1;
 /// What the icon beside the clock sends.
 const TRAY: u32 = WM_APP + 1;
+/// The other thread has seen something.
+const SEEN: u32 = WM_APP + 2;
 /// Lives in a module of Windows that nothing else here needs.
 const WM_MOUSELEAVE: u32 = 675;
 /// The button that clicks, in the messages about the mouse. As well from there.
@@ -139,6 +141,8 @@ struct App {
     /// Of the icons in the pictures.
     icon_age: u32,
     moving: bool,
+    /// Something is new that the player does not see yet.
+    is_late: bool,
     icon: HICON,
 }
 
@@ -655,7 +659,7 @@ pub fn run() -> Result<()> {
     unsafe {
         let has_key = RegisterHotKey(Some(window), HIDE_KEY, MOD_NOREPEAT, VK_F8.0.into()).is_ok();
         let mut app = App {
-            engine: Engine::new(),
+            engine: Engine::new(wake(window)),
             panel: Panel::new(has_key),
             dpi: GetDpiForWindow(window).max(96),
             timer_ms: 0,
@@ -675,6 +679,7 @@ pub fn run() -> Result<()> {
             painted: None,
             icon_age: 0,
             moving: false,
+            is_late: false,
             icon,
         };
         app.take_place();
@@ -724,12 +729,33 @@ fn tray(window: HWND, show: bool) {
     let _ = unsafe { Shell_NotifyIconW(what, &data) };
 }
 
-/// Looks at the game once.
+/// Tells the thread of the window that there is something to hear.
+fn wake(window: HWND) -> impl Fn() + Send + 'static {
+    let window = window.0 as isize;
+    move || {
+        let window = HWND(window as *mut _);
+        // SAFETY: a plain call. Without the window nobody has to know.
+        let _ = unsafe { PostMessageW(Some(window), SEEN, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// Brings everything up to date, but not in the middle of a movement.
+fn show(window: HWND, changed: bool) {
+    let is_time = with_app(|app| {
+        app.is_late |= changed;
+        let is_still = !app.moving && app.grip.is_none();
+        is_still && std::mem::take(&mut app.is_late)
+    });
+    if is_time == Some(true) {
+        refresh(window);
+    }
+}
+
+/// Asks for a look at the game, and follows its files.
 fn tick(window: HWND) {
-    // A look waits for Windows several times, and a movement would stutter.
     // The game may take the mouse away, and then nobody says that the button is
     // up again.
-    let busy = with_app(|app| {
+    with_app(|app| {
         let is_over = app.grip.as_mut().is_some_and(|grip| {
             let pressed = is_pressed();
             grip.is_sure |= pressed;
@@ -740,25 +766,22 @@ fn tick(window: HWND) {
             app.hold(None);
             app.panel.press(None);
         }
-        app.moving || app.grip.is_some()
     });
-    if busy == Some(true) {
-        return;
-    }
     let mut place = RECT::default();
     // SAFETY: `place` outlives the call.
     let _ = unsafe { GetWindowRect(window, &mut place) };
     let update = with_app(|app| {
         let covers = !app.out && !app.engine.hidden;
+        // Where pictures show the panel, nobody knows where it will be.
+        if covers && (app.moving || app.grip.is_some()) {
+            return (None, false);
+        }
         let own = covers.then_some(&place);
         app.looks = app.looks.wrapping_add(1);
         let quick = app.timer_ms == QUICK_MS && !app.looks.is_multiple_of(QUICK_LOOKS);
-        let changed = if quick && app.is_pointed {
-            // Nobody buys a card with the mouse on the panel, and the mouse would
-            // have to wait for the look.
+        let changed = if quick {
+            app.engine.quick_look(own);
             false
-        } else if quick {
-            app.engine.quick_look(own)
         } else {
             app.engine.stands_at(&place);
             app.engine.tick(own)
@@ -786,9 +809,7 @@ fn tick(window: HWND) {
         // SAFETY: the window belongs to this thread.
         unsafe { SetTimer(Some(window), LOOK, milliseconds, None) };
     }
-    if changed {
-        refresh(window);
-    }
+    show(window, changed);
 }
 
 /// Brings the panel and the drawings on the game up to date.
@@ -1063,6 +1084,10 @@ unsafe extern "system" fn procedure(
     match message {
         WM_TIMER if wparam.0 == LOOK => tick(window),
         WM_TIMER => animate(window),
+        SEEN => {
+            let changed = with_app(|app| app.engine.hear());
+            show(window, changed == Some(true));
+        }
         WM_LBUTTONDOWN => button_down(window, lparam),
         WM_MOUSEMOVE => mouse_moved(window, wparam, lparam),
         WM_LBUTTONUP => button_up(window, lparam),

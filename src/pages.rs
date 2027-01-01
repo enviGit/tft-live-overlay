@@ -2129,7 +2129,7 @@ mod tests {
             (Some(3), "2 gold + Reforger")
         );
         assert_eq!(split_share("Up to 3%: rare"), (None, "Up to 3%: rare"));
-        let engine = Engine::new();
+        let engine = Engine::new(|| {});
         let knob = |_, _| 0.0;
         let pages = pages(&engine, Screen::Sheets, 0, &knob);
         let marks = |all: &[&str]| all.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
@@ -2174,7 +2174,7 @@ mod tests {
 
     #[test]
     fn every_screen_can_be_drawn() {
-        let mut engine = Engine::new();
+        let mut engine = Engine::new(|| {});
         let comp = Some(engine.guide.comps[0].key());
         engine.change(|settings| settings.comp = comp);
         // A match with everything on it that takes a row.
