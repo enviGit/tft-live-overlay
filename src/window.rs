@@ -779,7 +779,7 @@ fn tick(window: HWND) {
         let own = covers.then_some(&place);
         app.looks = app.looks.wrapping_add(1);
         let whole = app.pace.map_or(1, |pace| pace.whole);
-        let quick = !app.looks.is_multiple_of(whole);
+        let quick = !app.looks.is_multiple_of(whole) && !app.engine.is_curious();
         let changed = if quick {
             app.engine.quick_look(own);
             false

@@ -426,6 +426,15 @@ impl Watch {
         differ(&self.read, &self.last)
     }
 
+    /// It has changed a moment ago and will have settled at the next look.
+    /// Something that keeps moving is not worth it.
+    fn is_settling(&self, now: Instant) -> bool {
+        let has_lasted = |since: Option<Instant>| since.map(|since| now.duration_since(since));
+        self.is_open()
+            && has_lasted(self.since).is_some_and(|time| time >= SETTLES / 2)
+            && has_lasted(self.moving_since).is_some_and(|time| time < SETTLES * 4)
+    }
+
     /// What was read is not on the screen any more, even if it comes back.
     fn forget(&mut self) {
         self.read.clear();
@@ -620,6 +629,13 @@ impl Eyes {
     /// Whether the player seems to buy or to roll.
     pub fn is_busy(&self) -> bool {
         self.clear == Some(true) && self.away == 0 && self.glance.is_busy(Instant::now(), BUSY)
+    }
+
+    /// Whether the next look had better be at everything.
+    pub fn is_curious(&self) -> bool {
+        let now = Instant::now();
+        self.clear == Some(true)
+            && (self.watches.level.is_settling(now) || self.watches.items.is_settling(now))
     }
 
     /// Looks at the shop and the gold only. Worth it while they are in sight.
@@ -1673,6 +1689,26 @@ mod tests {
         assert!((0..3).all(|card| at(&names, middle(card), 40) == 255));
         assert_eq!(at(&names, usize::midpoint(middle(0), middle(1)), 40), 0);
         assert_eq!(at(&light(100).names_only(OFFER_NAMES), middle(1), 40), 0);
+    }
+
+    #[test]
+    fn a_change_asks_for_another_look_only_once_it_has_settled() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut watch = Watch::default();
+        assert!(!watch.is_due(vec![0; 4], start));
+        assert!(!watch.is_settling(start));
+        assert!(watch.is_settling(at(65)));
+        assert!(watch.is_due(vec![0; 4], at(130)));
+        assert!(!watch.is_settling(at(195)));
+        // It never rests.
+        for tick in 3..20 {
+            assert!(!watch.is_due(
+                vec![if tick % 2 == 0 { 100 } else { 200 }; 4],
+                at(tick * 65)
+            ));
+        }
+        assert!(!watch.is_settling(at(20 * 65)));
     }
 
     #[test]

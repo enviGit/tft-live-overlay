@@ -80,6 +80,8 @@ enum Ask {
 pub struct State {
     pub is_busy: bool,
     pub is_lost: bool,
+    /// The next look had better be at everything.
+    pub is_curious: bool,
     /// Text recognitions so far, for tests.
     pub texts: u32,
 }
@@ -235,6 +237,7 @@ fn look(eyes: &mut Eyes, texts: &Texts, bench: &mut Bench, order: &Order) -> Rep
         state: State {
             is_busy: eyes.is_busy(),
             is_lost: eyes.is_lost(),
+            is_curious: eyes.is_curious(),
             texts: eyes.texts,
         },
     }

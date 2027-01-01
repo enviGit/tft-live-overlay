@@ -1212,6 +1212,13 @@ impl Engine {
         }
     }
 
+    /// Something besides the shop has changed a moment ago.
+    pub fn is_curious(&self) -> bool {
+        self.sight
+            .as_ref()
+            .is_some_and(|sight| sight.state.is_curious)
+    }
+
     /// Asks for a look at the shop only. A player who rolls buys a card and
     /// takes it out of sight within half a second.
     pub fn quick_look(&mut self, own_window: Option<&RECT>) {
