@@ -44,6 +44,8 @@ pub struct Wants {
     pub cards: Option<Cards>,
     pub anvils: bool,
     pub bench: bool,
+    /// Nobody knows yet which augment was taken.
+    pub taken: bool,
     pub encounters: bool,
     pub tockers: bool,
     /// The player is waiting for it.
@@ -55,6 +57,15 @@ pub enum What {
     /// The shop and the gold.
     Shop,
     All(Wants),
+}
+
+/// What an icon stands for.
+#[derive(Clone, Copy)]
+pub enum Art {
+    /// It can lie on the bench.
+    Item,
+    /// It was on offer in this match.
+    Augment,
 }
 
 struct Order {
@@ -70,8 +81,7 @@ enum Ask {
     Look(Order),
     /// Another match.
     Forget,
-    /// An icon that can lie on the bench.
-    Learn(String, usize, Vec<u8>),
+    Learn(Art, String, usize, Vec<u8>),
     Texts(Box<Texts>),
 }
 
@@ -145,10 +155,10 @@ impl Sight {
     }
 
     /// `rgba` is a square icon with straight alpha.
-    pub fn learn(&self, id: &str, side: usize, rgba: &[u8]) {
+    pub fn learn(&self, art: Art, id: &str, side: usize, rgba: &[u8]) {
         let _ = self
             .asks
-            .send(Ask::Learn(id.to_owned(), side, rgba.to_vec()));
+            .send(Ask::Learn(art, id.to_owned(), side, rgba.to_vec()));
     }
 
     pub fn read(&self, texts: Texts) {
@@ -176,7 +186,7 @@ fn watch(
     answers: &Sender<Report>,
     wake: &impl Fn(),
 ) {
-    let mut bench = Bench::default();
+    let (mut bench, mut row) = (Bench::default(), Bench::default());
     let mut hurry = true;
     for ask in orders {
         match ask {
@@ -194,21 +204,25 @@ fn watch(
                     let _ = unsafe { SetThreadPriority(GetCurrentThread(), priority) };
                 }
                 if answers
-                    .send(look(&mut eyes, &texts, &mut bench, &order))
+                    .send(look(&mut eyes, &texts, &mut bench, &row, &order))
                     .is_err()
                 {
                     return;
                 }
                 wake();
             }
-            Ask::Forget => eyes.forget(),
-            Ask::Learn(id, side, rgba) => bench.learn(&id, side, &rgba),
+            Ask::Forget => {
+                eyes.forget();
+                row = Bench::default();
+            }
+            Ask::Learn(Art::Item, id, side, rgba) => bench.learn(&id, side, &rgba),
+            Ask::Learn(Art::Augment, id, side, rgba) => row.learn(&id, side, &rgba),
             Ask::Texts(new) => texts = *new,
         }
     }
 }
 
-fn look(eyes: &mut Eyes, texts: &Texts, bench: &mut Bench, order: &Order) -> Report {
+fn look(eyes: &mut Eyes, texts: &Texts, bench: &mut Bench, row: &Bench, order: &Order) -> Report {
     let game = HWND(order.game as *mut _);
     let own = order.own.as_ref();
     let (seen, pointed, is_whole) = match order.what {
@@ -219,6 +233,7 @@ fn look(eyes: &mut Eyes, texts: &Texts, bench: &mut Bench, order: &Order) -> Rep
                 offer: wants.offer.then_some(&texts.augments),
                 anvils: wants.anvils.then_some(&texts.anvils),
                 bench: wants.bench.then_some(bench),
+                taken: wants.taken.then_some(row),
                 tockers: wants.tockers,
             };
             let pointed = wants

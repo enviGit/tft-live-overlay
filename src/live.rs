@@ -38,7 +38,7 @@ use crate::{
     rivals::{self, Partner, Rival, Taken, Threat},
     screen::{self, CHEAPER, Card, Eyes, Round, Seen, Shop},
     settings::Settings,
-    sight::{Sight, Texts, Wants, What},
+    sight::{Art, Sight, Texts, Wants, What},
     spare::Spare,
     stands,
     stats::{Damage, Profile, Region},
@@ -704,10 +704,15 @@ impl Engine {
                     }
                     self.missing.extend(missing);
                     for (id, pixels) in &icons {
-                        if let Some(sight) = &self.sight
-                            && self.names.kind(id).is_some()
-                        {
-                            sight.learn(id, ICON, pixels);
+                        let art = if self.names.kind(id).is_some() {
+                            Art::Item
+                        } else if self.augments.by_id(id).is_some() {
+                            Art::Augment
+                        } else {
+                            continue;
+                        };
+                        if let Some(sight) = &self.sight {
+                            sight.learn(art, id, ICON, pixels);
                         }
                     }
                     add_icons(icons);
@@ -1365,6 +1370,7 @@ impl Engine {
             cards: self.live.offer,
             anvils: self.settings.augments,
             bench: self.settings.advice,
+            taken: self.settings.augments && self.choice.is_open(now),
             encounters: search,
             tockers: self.live.queue == Some(TOCKERS),
             hurry: self.is_offer_near(),
@@ -1455,6 +1461,11 @@ impl Engine {
             }
             Seen::Shift(shift) => self.live.shift = shift,
             Seen::Offer(offer) => self.see_offer(offer, now),
+            Seen::Taken(ids) => {
+                let found = ids.iter().filter_map(|id| self.augments.by_id(id));
+                self.choice.confirm(&found.collect::<Vec<_>>());
+                self.tell_choices();
+            }
             Seen::Anvil(cards) => self.live.anvil = cards,
             Seen::Items(items) => {
                 let known = self.live.items.clone();
@@ -1508,7 +1519,14 @@ impl Engine {
 
     fn see_offer(&mut self, offer: Option<Cards>, now: Instant) {
         match &offer {
-            Some(cards) => self.choice.open(cards),
+            Some(cards) => {
+                let new = self.choice.open(cards);
+                let ids = new.iter().filter_map(|at| self.augments.id(*at));
+                let icons: Vec<_> = ids.map(|id| ("tft-augment", id.to_owned())).collect();
+                if !icons.is_empty() {
+                    self.web.icons(&self.guide.version, icons);
+                }
+            }
             None if self.live.offer.is_some() => {
                 let once = self.live.queue != Some(TOCKERS);
                 self.choice.close(now, self.live.round, once);

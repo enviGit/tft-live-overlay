@@ -91,6 +91,12 @@ const LIGHT: u8 = 120;
 const ENCOUNTER: Part = part(0.385, 0.072, 0.23, 0.115);
 /// The row of items at the left edge. The icons of the traits stand next to it.
 const ITEMS: Part = part(0.0, 0.15, 0.029, 0.65);
+/// The icons of the augments that were taken, in a row on the game itself. It is
+/// centred, and stands a little further right in some fights. Little room above
+/// and below keeps other icons from matching a part of one.
+const TAKEN: Part = part(0.222, 0.2065, 0.09, 0.041);
+/// Side of such an icon on a screen with 1080 lines.
+const TAKEN_SIDE: f32 = 38.0;
 /// The button for new cards. Its price stands behind a coin, and a number at the
 /// right tells how many times it is free.
 const REROLL: Part = part(0.169, 0.937, 0.070, 0.052);
@@ -132,6 +138,8 @@ const BACK_SIDE: u32 = 90;
 /// Items are looked at only every third time, unless they have just changed.
 const ITEMS_EVERY: u32 = 3;
 const REROLL_EVERY: u32 = 2;
+/// The ground around the icons keeps moving, so there is no change to wait for.
+const TAKEN_EVERY: u32 = 5;
 /// The box with the encounter fades, and its text stays for several seconds.
 const ENCOUNTER_EVERY: u32 = 2;
 /// The encounter that takes this much XP off each level.
@@ -212,6 +220,8 @@ pub enum Seen {
     Shift(f32),
     /// How many there are of each item on the bench.
     Items(BTreeMap<String, u8>),
+    /// Augments whose icons stand on the game, by id.
+    Taken(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -539,6 +549,8 @@ pub struct Extras<'a> {
     pub offer: Option<&'a Augments>,
     pub anvils: Option<&'a Anvils>,
     pub bench: Option<&'a mut Bench>,
+    /// Icons of augments that were on offer, while nobody knows which was taken.
+    pub taken: Option<&'a Bench>,
     /// Only while the match begins.
     pub encounters: Option<&'a Encounters>,
     /// The mode has the interface at the left.
@@ -814,6 +826,17 @@ impl Eyes {
             if watch.is_due(image.look(8), now) || watch.is_worth_a_second_look(now) {
                 watch.done(true);
                 seen.push(Seen::Items(bench.count(&image)));
+            }
+        }
+        if self.clear == Some(true)
+            && let Some(row) = extras.taken.filter(|row| row.is_ready())
+            && self.looks.is_multiple_of(TAKEN_EVERY)
+            && free(TAKEN)
+        {
+            let image = capture(&place(&area, TAKEN), fit, u32::MAX)?;
+            let taken = row.taken(&image, height * TAKEN_SIDE);
+            if !taken.is_empty() {
+                seen.push(Seen::Taken(taken));
             }
         }
         if let Some(encounters) = extras.encounters

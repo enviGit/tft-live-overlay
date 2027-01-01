@@ -85,6 +85,10 @@ impl Augments {
         self.list.get(at).map_or("?", |augment| &augment.name)
     }
 
+    pub fn id(&self, at: usize) -> Option<&str> {
+        self.list.get(at).map(|augment| &*augment.id)
+    }
+
     pub fn by_id(&self, id: &str) -> Option<usize> {
         let same = |augment: &Augment| augment.id == id || augment.aliases.iter().any(|a| a == id);
         self.list.iter().position(same)

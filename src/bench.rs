@@ -1,4 +1,5 @@
-//! Finds items on the item bench by comparing its picture with the icons. The
+//! Finds items on the item bench, and augments in the row above it, by comparing
+//! their picture with the icons. The
 //! method and its limits come from `tft-lite-overlay`, where they were tuned on
 //! recorded games.
 
@@ -20,6 +21,8 @@ const USUAL: [i32; 3] = [4, 3, 5];
 /// Icons more alike than this are versions of one item, such as a radiant one.
 /// The better match wins there without a clear lead.
 const SAME_ART: f32 = 0.6;
+/// Above every likeness: each icon stands for something else.
+const ALL_DIFFER: f32 = 2.0;
 const COARSE_SCORE: f32 = 0.55;
 /// In recorded games real matches scored 0.82 and up, wrong ones up to 0.79.
 const MIN_SCORE: f32 = 0.80;
@@ -67,6 +70,8 @@ struct Limits {
     score: f32,
     lead: f32,
     reach: f32,
+    /// Icons more alike than this do not have to be told apart.
+    same: f32,
 }
 
 struct Hit {
@@ -118,10 +123,18 @@ impl Bench {
         counts
     }
 
+    /// The ids of the icons in a picture of the taken augments, where an icon is
+    /// `side` pixels wide. What could be one of two is left out.
+    pub fn taken(&self, strip: &Image, side: f32) -> Vec<String> {
+        let hits = scan(strip, &self.art, side * (1.0 - 2.0 * CROP), ALL_DIFFER);
+        let names = hits.into_iter().map(|hit| &self.art[hit.component].name);
+        names.cloned().collect()
+    }
+
     fn best_of(&self, strip: &Image, steps: &[i32]) -> Option<(i32, Vec<Hit>)> {
         let tried = steps.iter().map(|step| {
             let size = strip.height as f32 * SMALLEST * STEP.powi(*step);
-            let hits = scan(strip, &self.art, size * (1.0 - 2.0 * CROP));
+            let hits = scan(strip, &self.art, size * (1.0 - 2.0 * CROP), SAME_ART);
             let total: f32 = hits.iter().map(|hit| hit.score - 0.7).sum();
             (total, *step, hits)
         });
@@ -131,7 +144,7 @@ impl Bench {
 }
 
 /// Looks for icons whose inner part is `inner` pixels wide.
-fn scan(strip: &Image, components: &[Component], inner: f32) -> Vec<Hit> {
+fn scan(strip: &Image, components: &[Component], inner: f32, same: f32) -> Vec<Hit> {
     let cell = inner / COARSE as f32;
     let width = (strip.width as f32 / cell) as usize;
     let height = (strip.height as f32 / cell) as usize;
@@ -180,6 +193,7 @@ fn scan(strip: &Image, components: &[Component], inner: f32) -> Vec<Hit> {
             score: MIN_SCORE,
             lead: MIN_LEAD,
             reach: cell * 0.7,
+            same,
         };
         if let Some(hit) = refine(strip, components, [x, y], inner, &limits)
             && hits
@@ -236,8 +250,9 @@ fn refine(
     let art = &components[hit.component].fine;
     let runner_up = components
         .iter()
-        .filter(|other| dot(art, &other.fine) < SAME_ART)
-        .map(|other| dot(&grid, &other.fine))
+        .enumerate()
+        .filter(|(at, other)| *at != hit.component && dot(art, &other.fine) < limits.same)
+        .map(|(_, other)| dot(&grid, &other.fine))
         .fold(0.0, f32::max);
     (hit.score - runner_up >= limits.lead).then_some(hit)
 }
@@ -440,6 +455,36 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn a_row_of_augments_is_read() {
+        let (width, side) = (173, 38);
+        let mut row = bench();
+        // Two versions with the same picture.
+        row.learn("item 5+", SIDE, &icon(5));
+        let mut pixels = vec![0; width * 44 * 4];
+        for (at, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let green = 60 + noise(77, at % width / 9, at / width / 9) % 40;
+            *pixel = [30, green, 40, 255];
+        }
+        for (slot, seed) in [3, 5, 8].into_iter().enumerate() {
+            let art = icon(seed);
+            for at in 0..side * side {
+                let (x, y) = (at % side, at / side);
+                let from = (y * SIDE / side * SIDE + x * SIDE / side) * 4;
+                let to = ((3 + y) * width + 27 + slot * side + x) * 4;
+                pixels[to..to + 3].copy_from_slice(&[art[from + 2], art[from + 1], art[from]]);
+            }
+        }
+        let image = Image {
+            width: width as u32,
+            height: 44,
+            pixels,
+        };
+        let mut found = row.taken(&image, side as f32);
+        found.sort();
+        assert_eq!(found, ["item 3", "item 8"]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! Notices which augment was taken. The game writes that nowhere, but the
-//! pointer was on its card. Every choice gives a single augment, so a better
-//! guess takes the place of an earlier one.
+//! Notices which augment was taken. The pointer was on its card, and a moment
+//! later its icon stands on the game. Every choice gives a single augment, so a
+//! better guess takes the place of an earlier one.
 
 use std::{
     collections::BTreeSet,
@@ -11,6 +11,8 @@ use crate::{augments::Cards, screen::Round};
 
 /// The offer is gone for so long at most when the program notices it.
 const POINTED_LASTS: Duration = Duration::from_millis(2500);
+/// The icon is searched for so long. It may be another one than the official.
+const SEARCH_LASTS: Duration = Duration::from_secs(120);
 /// The rounds in which augments are on offer.
 const USUAL: [Round; 3] = [round(2, 1), round(3, 2), round(4, 2)];
 
@@ -25,8 +27,9 @@ struct Choice {
     cards: BTreeSet<usize>,
     /// What seems to have been taken.
     taken: Option<usize>,
-    /// The player said so.
+    /// The player said so, or the icon did.
     is_sure: bool,
+    closed: Instant,
 }
 
 impl Choice {
@@ -47,6 +50,8 @@ pub struct Choosing {
     /// has clicked moves on, maybe over another card.
     aimed: Option<(usize, Instant)>,
     past: Vec<Choice>,
+    /// Every card of this match.
+    known: BTreeSet<usize>,
 }
 
 impl Choosing {
@@ -61,8 +66,9 @@ impl Choosing {
     }
 
     /// Somebody who looks at the board in between has taken nothing, so the
-    /// last choice goes on when its cards are back.
-    pub fn open(&mut self, cards: &Cards) {
+    /// last choice goes on when its cards are back. Returns the cards that were
+    /// not on offer before.
+    pub fn open(&mut self, cards: &Cards) -> Vec<usize> {
         self.is_whole |= cards.iter().all(Option::is_some);
         if let Some(last) = self.past.last().filter(|last| !last.is_sure) {
             // A single reroll changes one card.
@@ -75,6 +81,8 @@ impl Choosing {
             }
         }
         self.shown.extend(cards.iter().flatten());
+        let cards = cards.iter().flatten().copied();
+        cards.filter(|at| self.known.insert(*at)).collect()
     }
 
     /// The offer went away. Augments come `once` in a stage, except in modes of
@@ -91,6 +99,7 @@ impl Choosing {
             cards: std::mem::take(&mut self.shown),
             taken: aimed.or(pointed),
             is_sure: false,
+            closed: now,
         };
         // Other words in the middle of the screen can look like two names.
         if !std::mem::take(&mut self.is_whole) && !new.is_usual() {
@@ -104,6 +113,29 @@ impl Choosing {
             Some(old) if old.is_sure || old.is_usual() && !new.is_usual() => {}
             Some(old) => *old = new,
             None => self.past.push(new),
+        }
+    }
+
+    /// Whether the icon of an augment could still tell which one was taken.
+    pub fn is_open(&self, now: Instant) -> bool {
+        let is_new = |one: &Choice| now.duration_since(one.closed) < SEARCH_LASTS;
+        self.past.iter().any(|one| !one.is_sure && is_new(one))
+    }
+
+    /// These icons stand on the game.
+    pub fn confirm(&mut self, found: &[usize]) {
+        let sure = self.past.iter().filter(|one| one.is_sure);
+        let mut sure: BTreeSet<usize> = sure.filter_map(|one| one.taken).collect();
+        // What is on offer again was not taken the first time.
+        for choice in self.past.iter_mut().rev().filter(|one| !one.is_sure) {
+            let mut taken = found
+                .iter()
+                .filter(|at| choice.cards.contains(at) && !sure.contains(at));
+            if let (Some(at), None) = (taken.next(), taken.next()) {
+                choice.taken = Some(*at);
+                choice.is_sure = true;
+                sure.insert(*at);
+            }
         }
     }
 
@@ -176,6 +208,46 @@ mod tests {
         choice.close(later(now, 9000), Some(round(3, 2)), true);
         assert_eq!(choice.taken(), [9]);
         assert_eq!(choice.offered(), (1..=6).chain([9]).collect());
+    }
+
+    #[test]
+    fn the_icon_knows_better_than_the_pointer() {
+        let (now, mut choice) = (Instant::now(), Choosing::default());
+        assert_eq!(choice.open(&CARDS), [1, 2, 3]);
+        assert_eq!(choice.open(&[Some(1), Some(2), Some(4)]), [4]);
+        choice.point(&CARDS, 0, true, now);
+        choice.close(now, Some(round(2, 1)), true);
+        assert!(choice.is_open(now) && choice.taken() == [1]);
+        // Icons of other augments and of two at once tell nothing.
+        choice.confirm(&[8]);
+        choice.confirm(&[2, 3]);
+        assert!(choice.is_open(now) && choice.taken() == [1]);
+        choice.confirm(&[3, 8]);
+        assert!(!choice.is_open(now) && choice.taken() == [3]);
+        // The same card is on offer again, and the other one is taken.
+        take(
+            &mut choice,
+            [Some(3), Some(5), Some(6)],
+            2,
+            Some(round(3, 2)),
+            now,
+        );
+        choice.confirm(&[3, 5]);
+        assert_eq!(choice.taken(), [3, 5]);
+        // The player has the last word.
+        choice.correct(5);
+        choice.correct(6);
+        choice.confirm(&[3, 5]);
+        assert_eq!(choice.taken(), [3, 6]);
+        // Without an icon it is not searched for ever.
+        take(
+            &mut choice,
+            [Some(7), Some(8), Some(9)],
+            0,
+            Some(round(4, 2)),
+            now,
+        );
+        assert!(choice.is_open(now) && !choice.is_open(later(now, 120_000)));
     }
 
     #[test]
