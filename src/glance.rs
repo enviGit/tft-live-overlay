@@ -11,14 +11,14 @@ use crate::screen::{CARDS, Card, Shop, differ};
 const REROLL: u32 = 2;
 /// The gold follows the cards within this time.
 const GOLD_FOLLOWS: Duration = Duration::from_millis(1000);
-/// New cards may still be fading in for this long.
-const FADES: Duration = Duration::from_millis(300);
+/// Nobody rolls again within this time, so cards that change meanwhile are
+/// still those of the last roll, such as under the mouse.
+const ROLLS: Duration = Duration::from_millis(300);
 /// Gold that went elsewhere, such as into experience, is let go after this time.
 const STRAY: Duration = Duration::from_millis(500);
 
-/// Something has to look the same for this long, however often it is looked at.
-/// The cards turn, and the gold counts up and down.
-pub const SETTLES: Duration = Duration::from_millis(120);
+/// A name that is gone for less was only covered.
+const LASTS: Duration = Duration::from_millis(120);
 
 /// How the names of the five cards look right now.
 #[derive(Clone, Debug, Default)]
@@ -138,7 +138,7 @@ impl Glance {
         let same = self.raw.filter(|(before, _)| Some(*before) == gold);
         self.raw = same.or(gold.map(|gold| (gold, time)));
         if let Some((gold, since)) = self.raw
-            && time.duration_since(since) >= SETTLES
+            && time.duration_since(since) >= LASTS
         {
             self.gold = Some(gold);
         }
@@ -177,7 +177,7 @@ impl Glance {
         // Blank for a while: nothing passes over a card that long.
         let blank = |at: &usize| {
             let since = self.open[*at].flatten();
-            since.is_some_and(|since| time.duration_since(since) >= SETTLES)
+            since.is_some_and(|since| time.duration_since(since) >= LASTS)
         };
         let (mut sure, open): (Vec<usize>, Vec<usize>) = changed.iter().copied().partition(blank);
         let paid: u32 = sure.iter().map(|at| price(*at)).sum();
@@ -278,7 +278,7 @@ impl Glance {
         // Rolled again: the gold can tell nothing about the last roll any more.
         let old = |doubt: &Doubt| {
             let rolled = doubt.reroll > 0 && self.spent(doubt) == Some(doubt.reroll);
-            time.duration_since(doubt.since) > FADES || rolled
+            time.duration_since(doubt.since) > ROLLS || rolled
         };
         if self.doubt.as_ref().is_some_and(old) {
             self.doubt = None;

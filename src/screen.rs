@@ -32,7 +32,7 @@ use crate::{
     bench::Bench,
     digits,
     encounters::Encounters,
-    glance::{Bought, Glance, Glimpse, Note, SETTLES},
+    glance::{Bought, Glance, Glimpse, Note},
     names::Names,
     ocr::{Line, Ocr, Word},
 };
@@ -140,8 +140,10 @@ pub const CHEAPER: u32 = 2;
 const WHOLE_EVERY: u32 = 3;
 /// Quick looks at the shop go on for so long after it changed in a fight.
 const BUSY: Duration = Duration::from_secs(8);
-/// Gold that comes in is counted up step by step, and a step is not a sale.
-const COUNTS: Duration = Duration::from_millis(300);
+/// Names and numbers change from one picture of the game to the next, without
+/// steps in between. Two looks that agree are enough, unless both of them show
+/// the same picture.
+const SETTLES: Duration = Duration::from_millis(50);
 /// Empty space around the text. OCR misses text at the very edge.
 const PADDING: u32 = 30;
 /// Cards of the shop: where the first one starts and how wide each of them is,
@@ -426,13 +428,13 @@ impl Watch {
         differ(&self.read, &self.last)
     }
 
-    /// It has changed a moment ago and will have settled at the next look.
+    /// It has changed a moment ago, and the next look may find it at rest.
     /// Something that keeps moving is not worth it.
     fn is_settling(&self, now: Instant) -> bool {
-        let has_lasted = |since: Option<Instant>| since.map(|since| now.duration_since(since));
         self.is_open()
-            && has_lasted(self.since).is_some_and(|time| time >= SETTLES / 2)
-            && has_lasted(self.moving_since).is_some_and(|time| time < SETTLES * 4)
+            && self
+                .moving_since
+                .is_some_and(|since| now.duration_since(since) < SETTLES * 8)
     }
 
     /// What was read is not on the screen any more, even if it comes back.
@@ -477,8 +479,8 @@ impl<T> Default for Steady<T> {
 }
 
 impl<T: Copy + PartialEq> Steady<T> {
-    /// Returns the value when it is a new one. It has to stay for a while.
-    fn see(&mut self, new: Option<T>, now: Instant, stays: Duration) -> Option<T> {
+    /// Returns the value when it is a new one and has settled.
+    fn see(&mut self, new: Option<T>, now: Instant) -> Option<T> {
         self.misses = if new.is_some() { 0 } else { self.misses + 1 };
         let same = new.is_some() && new == self.next;
         if new.is_some() && !same {
@@ -486,7 +488,7 @@ impl<T: Copy + PartialEq> Steady<T> {
         }
         let stayed = self
             .since
-            .is_some_and(|since| now.duration_since(since) >= stays);
+            .is_some_and(|since| now.duration_since(since) >= SETTLES);
         if same && stayed && self.known != new {
             self.known = new;
             return new;
@@ -870,7 +872,7 @@ impl Eyes {
             stage: found.stage,
             round: found.round,
         });
-        if let Some(round) = self.round.see(round, Instant::now(), SETTLES) {
+        if let Some(round) = self.round.see(round, Instant::now()) {
             seen.push(Seen::Round(round));
         }
         found.map(|found| found.bright >= BRIGHT_ROUND)
@@ -906,9 +908,7 @@ impl Eyes {
 
     /// Takes over the gold of the newest picture once it has stayed.
     fn believe_gold(&mut self, seen: &mut Vec<Seen>) {
-        let rises = self.raw_gold > self.gold.known && self.gold.known.is_some();
-        let stays = if rises { COUNTS } else { SETTLES };
-        if let Some(gold) = self.gold.see(self.raw_gold, Instant::now(), stays) {
+        if let Some(gold) = self.gold.see(self.raw_gold, Instant::now()) {
             seen.push(Seen::Gold(Some(gold)));
         }
     }
@@ -929,7 +929,7 @@ impl Eyes {
                 .find(&count, read)
                 .map_or(1, |count| count.max(1))
         });
-        if let Some(free) = self.free.see(free, Instant::now(), SETTLES) {
+        if let Some(free) = self.free.see(free, Instant::now()) {
             self.glance.is_free = free > 0;
             seen.push(Seen::Free(free));
         }
@@ -1692,17 +1692,16 @@ mod tests {
     }
 
     #[test]
-    fn a_change_asks_for_another_look_only_once_it_has_settled() {
+    fn a_change_asks_for_another_look_unless_it_goes_on() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         let mut watch = Watch::default();
         assert!(!watch.is_due(vec![0; 4], start));
-        assert!(!watch.is_settling(start));
-        assert!(watch.is_settling(at(65)));
-        assert!(watch.is_due(vec![0; 4], at(130)));
-        assert!(!watch.is_settling(at(195)));
+        assert!(watch.is_settling(start));
+        assert!(watch.is_due(vec![0; 4], at(65)));
+        assert!(!watch.is_settling(at(65)));
         // It never rests.
-        for tick in 3..20 {
+        for tick in 2..20 {
             assert!(!watch.is_due(
                 vec![if tick % 2 == 0 { 100 } else { 200 }; 4],
                 at(tick * 65)
@@ -1743,7 +1742,7 @@ mod tests {
         let mut now = Instant::now();
         let mut see = |gold: &mut Steady<u32>, one| {
             now += Duration::from_millis(70);
-            gold.see(one, now, Duration::ZERO)
+            gold.see(one, now)
         };
         let new: Vec<Option<u32>> = seen.into_iter().map(|one| see(&mut gold, one)).collect();
         assert_eq!(new, [None, None, Some(11), None, None, None, None]);
@@ -1755,16 +1754,10 @@ mod tests {
     }
 
     #[test]
-    fn a_number_that_counts_up_has_to_stay() {
+    fn a_number_in_the_same_picture_proves_nothing() {
         let (start, mut gold) = (Instant::now(), Steady::default());
-        let see = |gold: &mut Steady<u32>, one, ms| {
-            gold.see(Some(one), start + Duration::from_millis(ms), COUNTS)
-        };
-        for (step, one) in [12, 12, 14, 14, 16, 16].into_iter().enumerate() {
-            assert_eq!(see(&mut gold, one, 65 * step as u64), None);
-        }
-        assert_eq!(see(&mut gold, 16, 500), None);
-        assert_eq!(see(&mut gold, 16, 565), Some(16));
+        let mut see = |ms| gold.see(Some(12), start + Duration::from_millis(ms));
+        assert_eq!([see(0), see(10), see(65)], [None, None, Some(12)]);
     }
 
     #[test]
@@ -1783,7 +1776,7 @@ mod tests {
             .zip(due)
             .filter_map(|(at, due)| due.then_some(at))
             .collect();
-        assert_eq!(due, [5]);
+        assert_eq!(due, [4]);
     }
 
     #[test]
@@ -1875,6 +1868,11 @@ mod tests {
         assert_eq!(read(&["Lvl.", "7", "6/60"]), (Some(7), Some(6), false));
         assert_eq!(read(&["Lvl.", "8", "6/60"]), (Some(8), None, false));
         assert_eq!(read(&["Lvl.", "12"]), (None, None, false));
+        // The old limit stays for a moment after a level.
+        for (level, pair) in xp.windows(2).enumerate() {
+            let (level, old) = ((level + 2).to_string(), format!("0/{}", pair[0]));
+            assert!(!read(&["Lvl.", &level, &old]).2, "{level} {old}");
+        }
         // The encounter with cheaper levels.
         assert_eq!(read(&["Lvl.", "7", "6/58"]), (Some(7), Some(6), true));
     }

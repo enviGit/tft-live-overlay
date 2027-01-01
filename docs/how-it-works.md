@@ -39,7 +39,7 @@ Riot does not document these files and may change or drop them in any patch. Tha
 
 - A part is copied, reduced and compared with how it looked before. Only a change that has settled is read.
 - All of this happens on a thread of its own (`src/sight.rs`), so the panel answers the mouse in the meantime. While you plan, the shop and the gold are looked at about fifteen times a second, and everything else less often. In a fight this lasts only for some seconds after the shop has changed.
-- Gold that comes in has to stay for 0.3 seconds, because the game may count it up step by step, and a step would look like a sale. That time is a guess.
+- Gold, XP and the names in the shop change from one picture of the game to the next, without steps or a fade (measured in two recordings at 60 pictures a second). So two looks in a row that agree are enough.
 - Round and gold are read by the shape of their digits. The rest goes through the text recognition of Windows.
 - Items on the bench are found by comparing them with the icons.
 - Cards of an anvil or a chest are read by the names of the items, only while the gold is not visible, because the choice hides the shop. Their place was measured on a recording at 1920x1080.
