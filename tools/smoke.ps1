@@ -182,7 +182,8 @@ $profiles = Join-Path $env:TEMP "tft-live-profiles"; New-Item -ItemType Director
 function Write-Profile([string]$Name, [string]$Rank, [string]$Carry) {
     $board = @(@{ id = $Carry; items2 = @("DA_KrakensFury", "DA_InfinityEdge", "DA_Deathblade"); tier = 3 })
     $board += "DA_Braum19", "DA_Olaf19", "DA_Illaoi19", "DA_Swain19" | ForEach-Object { @{ id = $_; items2 = @(); tier = 2 } }
-    $matches = 1..8 | ForEach-Object { @{ queueId = 1100; info = @{ units = $board } } }
+    $last = 1, 4, 7, 2, 3, 8, 1, 5
+    $matches = $last | ForEach-Object { @{ queueId = 1100; info = @{ units = $board; placement = $_ } } }
     $answer = @{ matches = @($matches); playerInfo = @{ rankedLeague = @($Rank, 312) }; seasonStats = @{ games = 210; avgPlace = 3.9 } }
     $answer = @{ props = @{ pageProps = @{ initialData = $answer } } } | ConvertTo-Json -Depth 12 -Compress
     "<html><script id=`"__NEXT_DATA__`" type=`"application/json`">$answer</script></html>" | Set-Content (Join-Path $profiles "$Name.html")
@@ -830,6 +831,7 @@ try {
     Expect "a rival who may get there" { param($s) @($s.threats).Count -eq 2 -and $s.threats[1][0] -eq "Aurora" -and $s.threats[1][1] -eq 3 } 4
     "Chase: $((Get-State).chase | ConvertTo-Json -Compress), threats: $((Get-State).threats | ConvertTo-Json -Compress -Depth 4), rivals: $((Get-State).rivals | ConvertTo-Json -Compress -Depth 4)"
     Show-InPictures $true; Save-Panel "duo"
+    Expect "who carries the boards of the others" { param($s) @($s.rivals | Where-Object { $_[4] -eq "Aurora" -and $_[5] -eq 8 }).Count -eq 1 }
     Push "Open(Lobby)"; Save-Panel "lobby"; Save-Scrolled "lobby-2"; Push "Back"
     Push "EveryRival"; Save-Scrolled "duo-2"; Save-Scrolled "duo-3"
     # A fight, and the carousel after it. The compact view has the warning too.

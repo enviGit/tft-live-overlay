@@ -278,9 +278,34 @@ pub struct Mark {
 impl Mark {
     const HEIGHT: f32 = 19.0;
 
-    fn width(&self) -> f32 {
-        measure(&self.text, Font::SmallStrong, None)[0] + 29.0
+    /// Only some letters, without a picture.
+    pub fn plain(text: impl Into<String>, color: Color) -> Self {
+        Self {
+            icon: String::new(),
+            text: text.into(),
+            color,
+        }
     }
+
+    fn width(&self) -> f32 {
+        let room = if self.icon.is_empty() { 14.0 } else { 29.0 };
+        measure(&self.text, Font::SmallStrong, None)[0] + room
+    }
+}
+
+/// A small portrait with a few letters on its lower edge.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Portrait {
+    pub id: String,
+    pub cost: u8,
+    pub text: String,
+    pub color: Color,
+}
+
+impl Portrait {
+    const SIZE: f32 = 24.0;
+    /// With the letters, which hang over a little.
+    const HEIGHT: f32 = 28.0;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -292,7 +317,9 @@ pub struct Row {
     /// The one to look at before all others.
     first: bool,
     sub: String,
-    /// Small signs below the text, as many as fit in one line.
+    /// Champions below the text, as many as fit in one line.
+    portraits: Vec<Portrait>,
+    /// Small signs below them, as many as fit in one line.
     marks: Vec<Mark>,
     /// Shows up with the mouse on a small sign behind the title.
     tip: String,
@@ -309,6 +336,7 @@ impl Row {
             strong: false,
             first: false,
             sub: String::new(),
+            portraits: Vec::new(),
             marks: Vec::new(),
             tip: String::new(),
             trail: Vec::new(),
@@ -331,6 +359,7 @@ impl Row {
     pub fn brief(mut self) -> Self {
         self.strong = false;
         self.sub.clear();
+        self.portraits.clear();
         self.marks.clear();
         self
     }
@@ -347,6 +376,11 @@ impl Row {
 
     pub fn picture(&self) -> &Lead {
         &self.lead
+    }
+
+    pub fn portraits(mut self, portraits: Vec<Portrait>) -> Self {
+        self.portraits = portraits;
+        self
     }
 
     pub fn marks(mut self, marks: Vec<Mark>) -> Self {
@@ -723,7 +757,12 @@ impl Part {
         } else {
             Mark::HEIGHT + 5.0
         };
-        let height = (title + sub + marks + pad).max(least);
+        let portraits = if row.portraits.is_empty() {
+            0.0
+        } else {
+            Portrait::HEIGHT + 5.0
+        };
+        let height = (title + sub + portraits + marks + pad).max(least);
         if row.first {
             let at = Rect::new(left, top, right - left, height);
             self.fill(at.inset(3.0), CARD_RADIUS - 3.0, BLUE.fade(0.24));
@@ -738,7 +777,7 @@ impl Part {
         let lead_middle = if height > 70.0 { top + 26.0 } else { middle };
         let at = Rect::new(left + PAD - 2.0, lead_middle - size / 2.0, size, size);
         self.lead(at, &row.lead);
-        let y = middle - (title + sub + marks) / 2.0;
+        let y = middle - (title + sub + portraits + marks) / 2.0;
         let at = Rect::new(start, y, room, title);
         self.words(at, &row.title, font, row.color, Align::Left, true);
         if sub > 0.0 {
@@ -746,11 +785,19 @@ impl Part {
             self.words(at, &row.sub, Font::Small, SECOND, Align::Left, true);
         }
         let mut x = start;
+        for one in &row.portraits {
+            if x + Portrait::SIZE > start + room {
+                break;
+            }
+            self.portrait(one, x, y + title + sub + 5.0);
+            x += Portrait::SIZE + 4.0;
+        }
+        x = start;
         for one in &row.marks {
             if x + one.width() > start + room {
                 break;
             }
-            x += self.mark(one, x, y + title + sub + 5.0) + 4.0;
+            x += self.mark(one, x, y + title + sub + portraits + 5.0) + 4.0;
         }
         // The light goes below the parts that have their own.
         if let Some(action) = row.action {
@@ -899,9 +946,27 @@ impl Part {
         self.height += HEIGHT + GAP;
     }
 
+    fn portrait(&mut self, one: &Portrait, x: f32, y: f32) {
+        let at = Rect::new(x, y, Portrait::SIZE, Portrait::SIZE);
+        self.champion(at, &one.id, one.cost, 1.0);
+        if one.text.is_empty() {
+            return;
+        }
+        let font = Font::Bold(9);
+        let width = measure(&one.text, font, None)[0] + 6.0;
+        let middle = x + Portrait::SIZE / 2.0;
+        let edge = Rect::new(middle - width / 2.0, y + Portrait::HEIGHT - 12.0, width, 12.0);
+        self.fill(edge, 6.0, DARK);
+        self.text(edge, &one.text, font, one.color, Align::Center);
+    }
+
     fn mark(&mut self, mark: &Mark, x: f32, y: f32) -> f32 {
         let at = Rect::new(x, y, mark.width(), Mark::HEIGHT);
         self.fill(at, Mark::HEIGHT / 2.0, mark.color.fade(0.2));
+        if mark.icon.is_empty() {
+            self.text(at, &mark.text, Font::SmallStrong, mark.color, Align::Center);
+            return at.w;
+        }
         self.ops.push(Op::Picture {
             at: Rect::new(x + 6.0, y + 2.5, 14.0, 14.0),
             radius: 0.0,

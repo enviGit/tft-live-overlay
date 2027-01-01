@@ -741,7 +741,7 @@ impl Engine {
     /// Takes in what a site knows about one of the others.
     fn welcome(&mut self, id: &RiotId, profile: Option<Profile>) {
         let boards = profile.iter().flat_map(|profile| &profile.boards);
-        let comps = boards.filter_map(|(board, _)| self.guide.closest(board));
+        let comps = boards.filter_map(|one| self.guide.closest(&one.champions));
         let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
         for comp in comps.map(|at| self.guide.lead(at)) {
             *counts.entry(comp).or_default() += 1;
@@ -1588,7 +1588,11 @@ impl Engine {
                 // No names here, only numbers.
                 "chance": self.view.chance,
                 "rivals": self.view.rivals.iter()
-                    .map(|one| (one.hp, one.chance, one.shared, one.damage.map(Damage::name)))
+                    .map(|one| {
+                        let carry = one.carry.map(|at| &self.names.champions[at].name);
+                        let damage = one.damage.map(Damage::name);
+                        (one.hp, one.chance, one.shared, damage, carry, one.units.len())
+                    })
                     .collect::<Vec<_>>(),
                 "held": self.placed().iter().filter(|unit| unit.state >= State::Held).count(),
                 "painted": self.marks.painted,

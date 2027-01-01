@@ -11,7 +11,7 @@ use crate::{
     guide::{Comp, Guide},
     names::Names,
     screen::Round,
-    stats::Damage,
+    stats::{self, Damage},
 };
 
 /// Copies on a board that look like somebody wants three stars: a champion of
@@ -41,6 +41,10 @@ pub struct Rival {
     /// The guide that this board looks most like, as a place in the list.
     pub comp: Option<usize>,
     pub damage: Option<Damage>,
+    /// Whoever wears the items, or else the strongest one.
+    pub carry: Option<usize>,
+    /// The champions with their stars, the strongest first, each one once.
+    pub units: Vec<(usize, u8)>,
 }
 
 /// Somebody who may get three stars on an expensive champion, or has them.
@@ -95,21 +99,39 @@ impl Partner {
 /// Strength of a board. A rule of thumb, not statistics: a star is worth 60%,
 /// a finished item 20%, a gold of cost 25% and a step of a trait 5%.
 pub fn strength(units: &[Unit], names: &Names) -> f64 {
-    let mut sum = 0.0;
-    for unit in units {
-        let known = names.by_id(&unit.id).map(|at| &names.champions[at]);
-        let cost = known.map_or(1, |champion| champion.cost);
-        let parts = unit.items.iter();
-        let parts = parts.filter(|item| item.starts_with("DA_Component_"));
-        let (worn, parts) = (unit.worn().min(PLACES), parts.count().min(PLACES));
-        let items = 0.2 * worn.saturating_sub(parts) as f64 + 0.07 * parts as f64;
-        sum += (1.0 + 0.25 * f64::from(cost.saturating_sub(1)))
-            * 1.6_f64.powi(i32::from(unit.stars.max(1)) - 1)
-            * (1.0 + items);
-    }
+    let sum: f64 = units.iter().map(|unit| weight(unit, names)).sum();
     let traits = traits(units, names).into_iter();
     let steps = traits.map(|(name, count)| names.steps(name, count));
     sum * (1.0 + 0.05 * steps.sum::<usize>() as f64)
+}
+
+/// What one champion adds to a board.
+fn weight(unit: &Unit, names: &Names) -> f64 {
+    let known = names.by_id(&unit.id).map(|at| &names.champions[at]);
+    let cost = known.map_or(1, |champion| champion.cost);
+    let parts = unit.items.iter();
+    let parts = parts.filter(|item| item.starts_with("DA_Component_"));
+    let (worn, parts) = (unit.worn().min(PLACES), parts.count().min(PLACES));
+    let items = 0.2 * worn.saturating_sub(parts) as f64 + 0.07 * parts as f64;
+    (1.0 + 0.25 * f64::from(cost.saturating_sub(1)))
+        * 1.6_f64.powi(i32::from(unit.stars.max(1)) - 1)
+        * (1.0 + items)
+}
+
+/// The known champions of a board, the strongest first, each one once.
+fn strongest(units: &[Unit], names: &Names) -> Vec<(usize, u8)> {
+    let mut all: Vec<&Unit> = units.iter().collect();
+    all.sort_by(|one, other| weight(other, names).total_cmp(&weight(one, names)));
+    let mut found: Vec<(usize, u8)> = Vec::new();
+    for unit in all {
+        let Some(at) = names.by_id(&unit.id) else {
+            continue;
+        };
+        if found.iter().all(|(known, _)| *known != at) {
+            found.push((at, unit.stars));
+        }
+    }
+    found
 }
 
 /// Percent, never quite 0 or 100. Being 20% stronger wins two fights of three.
@@ -145,6 +167,12 @@ pub fn compare(
                 // Whoever wears the items does the damage.
                 Some((names.by_id(&unit.id)?, 1 + 3 * unit.worn() as u32))
             });
+            let known = player.units.iter().filter_map(|unit| {
+                Some((names.by_id(&unit.id)?, unit.worn(), unit.stars.into()))
+            });
+            let known: Vec<_> = known.collect();
+            let strong = strongest(&player.units, names);
+            let first = strong.first().map(|(at, _)| *at);
             Rival {
                 name: player.name.clone(),
                 hp: player.hp,
@@ -152,6 +180,8 @@ pub fn compare(
                 shared: units.intersection(&wanted).count(),
                 comp: guide.closest(&board),
                 damage: Damage::of(strikers, names),
+                carry: stats::carry(&known, names).or(first),
+                units: strong,
             }
         })
         .collect();
@@ -352,6 +382,14 @@ mod tests {
             player("dead", 0, vec![unit(&names, &first, 3, 3)]),
         ];
         let found = compare(&own, &players, Some(comp), &guide, &names);
+        let of = |name: &str| names.champions.iter().position(|one| one.name == name);
+        let strong = found.iter().find(|one| one.name == "strong").unwrap();
+        // The one with the items carries, and everybody is listed once.
+        assert_eq!(strong.carry, of("Ahri"));
+        assert_eq!(strong.units[0], (of("Ahri").unwrap(), 3));
+        assert_eq!(strong.units.len(), if first == "Ahri" { 1 } else { 2 });
+        let weak = found.iter().find(|one| one.name == "weak").unwrap();
+        assert_eq!((weak.carry, &*weak.units), (of("Elise"), &[(of("Elise").unwrap(), 1)][..]));
         let order: Vec<&str> = found.iter().map(|rival| &*rival.name).collect();
         assert_eq!(order, ["strong", "weak"]);
         assert!(found[0].chance < 50 && found[1].chance > 50);

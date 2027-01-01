@@ -19,7 +19,8 @@ const HARMFUL: f32 = -0.05;
 const ENOUGH: usize = 4;
 /// Ranked, normal and Double Up. Tocker's Trials and events are played
 /// differently.
-const QUEUES: [u64; 3] = [1090, 1100, 1160];
+const QUEUES: [u64; 3] = [1090, 1100, DOUBLE_UP];
+const DOUBLE_UP: u64 = 1160;
 /// A board with fewer champions of this set is from another one.
 const KNOWN: usize = 4;
 
@@ -171,8 +172,17 @@ pub struct Profile {
     pub rank: Option<(String, u64)>,
     /// Matches of this set and the average place in them.
     pub games: Option<(u64, f32)>,
-    /// The last boards of this set, each with the champion that carried it.
-    pub boards: Vec<(Vec<usize>, Option<usize>)>,
+    /// The last matches of this set, the newest first.
+    pub boards: Vec<Past>,
+}
+
+/// One of the last matches of somebody.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Past {
+    pub champions: Vec<usize>,
+    pub carry: Option<usize>,
+    /// None in Double Up, where two share a place.
+    pub place: Option<u8>,
 }
 
 impl Profile {
@@ -188,8 +198,8 @@ impl Profile {
             let queue = one["queueId"].as_u64();
             queue.is_some_and(|queue| QUEUES.contains(&queue))
         });
-        let boards = matches.map(|one| board(&one["info"]["units"], names));
-        let boards: Vec<_> = boards.filter(|(all, _)| all.len() >= KNOWN).collect();
+        let boards = matches.map(|one| Past::read(one, names));
+        let boards: Vec<_> = boards.filter(|one| one.champions.len() >= KNOWN).collect();
         let season = &data["seasonStats"];
         let games = season["games"].as_u64().filter(|games| *games > 0);
         let games = games.zip(season["avgPlace"].as_f64());
@@ -206,7 +216,7 @@ impl Profile {
     /// Everybody who carried, with the number of boards, the most frequent first.
     pub fn carries(&self) -> Vec<(usize, usize)> {
         let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
-        for carry in self.boards.iter().filter_map(|(_, carry)| *carry) {
+        for carry in self.boards.iter().filter_map(|one| one.carry) {
             *counts.entry(carry).or_default() += 1;
         }
         let mut all: Vec<_> = counts.into_iter().collect();
@@ -221,9 +231,16 @@ impl Profile {
         (boards >= ENOUGH && 2 * count > boards).then_some(carry)
     }
 
+    /// The average place with a champion as the carry.
+    pub fn place_with(&self, champion: usize) -> Option<f32> {
+        let same = self.boards.iter().filter(|one| one.carry == Some(champion));
+        let places: Vec<f32> = same.filter_map(|one| one.place.map(f32::from)).collect();
+        (!places.is_empty()).then(|| places.iter().sum::<f32>() / places.len() as f32)
+    }
+
     /// Whether a champion is on almost every other board.
     pub fn likes(&self, champion: usize) -> bool {
-        let has = |(all, _): &&(Vec<usize>, Option<usize>)| all.contains(&champion);
+        let has = |one: &&Past| one.champions.contains(&champion);
         let count = self.boards.iter().filter(has).count();
         self.boards.len() >= ENOUGH && 5 * count >= 2 * self.boards.len()
     }
@@ -248,26 +265,39 @@ fn rank_name(name: &str) -> String {
     }
 }
 
-/// The known champions of a board, and the one with the most items that does
-/// not only take damage.
-fn board(units: &Value, names: &Names) -> (Vec<usize>, Option<usize>) {
-    let units = units.as_array().into_iter().flatten();
-    let units = units.filter_map(|unit| {
-        let champion = names.by_id(unit["id"].as_str()?)?;
-        let items = unit["items2"].as_array().map_or(0, Vec::len);
-        Some((champion, items, unit["tier"].as_u64().unwrap_or(1)))
-    });
-    let units: Vec<_> = units.collect();
+impl Past {
+    fn read(one: &Value, names: &Names) -> Self {
+        let units = one["info"]["units"].as_array().into_iter().flatten();
+        let units = units.filter_map(|unit| {
+            let champion = names.by_id(unit["id"].as_str()?)?;
+            let items = unit["items2"].as_array().map_or(0, Vec::len);
+            Some((champion, items, unit["tier"].as_u64().unwrap_or(1)))
+        });
+        let units: Vec<_> = units.collect();
+        let carry = carry(&units, names);
+        let mut champions: Vec<usize> = units.into_iter().map(|(at, ..)| at).collect();
+        champions.sort_unstable();
+        champions.dedup();
+        let place = one["info"]["placement"].as_u64();
+        let place = place.filter(|_| one["queueId"] != DOUBLE_UP);
+        let place = place.and_then(|place| u8::try_from(place).ok());
+        Self {
+            champions,
+            carry,
+            place: place.filter(|place| (1..=8).contains(place)),
+        }
+    }
+}
+
+/// The champion with the most items that does not only take damage. Each comes
+/// with the number of its items and its stars.
+pub fn carry(units: &[(usize, usize, u64)], names: &Names) -> Option<usize> {
     let carries = units.iter().filter(|(at, items, _)| {
         let strikes = names.damage(*at).into_iter().max() == Some(2);
         *items > 1 && strikes && names.toughness(*at) < 2
     });
     let carry = carries.max_by_key(|(at, items, stars)| (*items, *stars, names.price(*at)));
-    let carry = carry.map(|(at, ..)| *at);
-    let mut all: Vec<usize> = units.into_iter().map(|(at, ..)| at).collect();
-    all.sort_unstable();
-    all.dedup();
-    (all, carry)
+    carry.map(|(at, ..)| *at)
 }
 
 /// What most of the damage comes from.
@@ -358,10 +388,11 @@ mod tests {
     #[test]
     fn a_profile_tells_what_somebody_likes() {
         let names = Names::embedded();
+        let place_of = |carry: &str| if carry == "DA_Ashe19" { 7 } else { 2 };
         let game = |queue: u64, carry: &str| {
             let unit =
                 |id: &str, items: usize| json!({ "id": id, "tier": 2, "items2": vec!["x"; items] });
-            json!({ "queueId": queue, "info": { "units": [
+            json!({ "queueId": queue, "info": { "placement": place_of(carry), "units": [
                 unit(carry, 3), unit("DA_Alistar19", 3), unit("DA_Amumu19", 0), unit("DA_19_Ahri", 0),
             ] } })
         };
@@ -382,10 +413,14 @@ mod tests {
         let found = Profile::read(&text, &names).unwrap();
         assert_eq!(found.rank, Some(("Diamond II".into(), 45)));
         assert_eq!(found.games, Some((120, 4.1)));
-        assert_eq!(found.boards.len(), 4);
+        let places: Vec<Option<u8>> = found.boards.iter().map(|one| one.place).collect();
+        // Two share a place in Double Up.
+        assert_eq!(places, [Some(2), Some(2), None, Some(7)]);
         let at = |id: &str| names.by_id(id).unwrap();
         assert_eq!(found.carries()[0], (at("DA_Aphelios19"), 3));
         assert_eq!(found.one_trick(), Some(at("DA_Aphelios19")));
+        assert_eq!(found.place_with(at("DA_Aphelios19")), Some(2.0));
+        assert_eq!(found.place_with(at("DA_Alistar19")), None);
         assert_eq!(found.damage(&names), Some(Damage::Attack));
         assert!(found.likes(at("DA_Alistar19")) && !found.likes(at("DA_Ashe19")));
         // Nothing of this set, so the numbers are old as well.

@@ -17,7 +17,7 @@ use crate::{
     settings::{KEYS, Switch},
     stats::{Profile, REGIONS},
     ui::{
-        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, RED,
+        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Portrait, RED,
         Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, YELLOW, chance_color, look_color,
         share_color, sign,
     },
@@ -41,8 +41,11 @@ const MORE_PICTURES: usize = 2;
 const WORTH_TELLING: u32 = 5;
 /// Until then the encounter is news.
 const NEWS: Round = Round { stage: 2, round: 1 };
-/// What somebody in the lobby likes to play most.
-const CARRIES: usize = 3;
+/// What somebody in the lobby likes to play most, and the main champions on the
+/// board of a rival. About as many as fit in one line.
+const PORTRAITS: usize = 7;
+/// The last matches of somebody, with their places.
+const MATCHES: usize = 9;
 
 pub struct Pages<'a> {
     pub engine: &'a Engine,
@@ -207,6 +210,17 @@ impl Pages<'_> {
         Lead::Champion {
             id: champion.id.clone(),
             cost: champion.cost,
+        }
+    }
+
+    /// A small one, with a few letters below.
+    fn portrait(&self, at: usize, text: String, color: Color) -> Portrait {
+        let champion = &self.engine.names.champions[at];
+        Portrait {
+            id: champion.id.clone(),
+            cost: champion.cost,
+            text,
+            color,
         }
     }
 
@@ -963,8 +977,20 @@ impl Pages<'_> {
                 let comp = one.comp.and_then(|at| engine.guide.comps.get(at));
                 let comp = comp.map(|comp| format!("\n{}", comp.name));
                 let (damage, comp) = (damage.unwrap_or_default(), comp.unwrap_or_default());
+                let board = one.units.iter().take(PORTRAITS).map(|(at, stars)| {
+                    let (text, color) = match stars {
+                        0 | 1 => (String::new(), WHITE),
+                        2 => ("\u{2605}\u{2605}".into(), WHITE),
+                        _ => ("\u{2605}\u{2605}\u{2605}".into(), YELLOW),
+                    };
+                    self.portrait(*at, text, color)
+                });
+                let trick = self.trick_of(&one.name).map(|at| self.trick(at));
                 let row = Row::new(&*one.name)
+                    .lead(one.carry.map_or(Lead::None, |at| self.champion(at)))
                     .sub(format!("HP {}{damage}{shared}{comp}", one.hp))
+                    .portraits(board.collect())
+                    .marks(trick.into_iter().collect())
                     .trail(Trail::Value(
                         format!("{}%", one.chance),
                         chance_color(one.chance),
@@ -987,6 +1013,26 @@ impl Pages<'_> {
 
     // ----------------------------------------------------------------- lobby
 
+    /// Marks somebody who plays one champion again and again.
+    fn trick(&self, champion: usize) -> Mark {
+        Mark {
+            icon: self.engine.names.champions[champion].id.clone(),
+            text: tr("One-trick").into(),
+            color: ORANGE,
+        }
+    }
+
+    /// What a rival always plays, when the lobby is known. Two players with the
+    /// same name cannot be told apart.
+    fn trick_of(&self, name: &str) -> Option<usize> {
+        let mut same = self.engine.lobby.iter().filter(|one| one.id.name == name);
+        let guest = same.next()?;
+        if same.next().is_some() {
+            return None;
+        }
+        guest.profile.as_ref()?.as_ref()?.one_trick()
+    }
+
     /// Who else plays, in one line.
     fn table(&self, body: &mut Part) {
         let engine = self.engine;
@@ -1007,7 +1053,7 @@ impl Pages<'_> {
             let all = engine.lobby.iter();
             all.filter_map(|guest| guest.profile.as_ref()?.as_ref())
         };
-        let tricks = known().filter(|one| one.one_trick().is_some()).count();
+        let tricks: Vec<usize> = known().filter_map(Profile::one_trick).collect();
         let carry = engine.comp().and_then(|comp| comp.carry);
         let same = known().filter(|one| carry.is_some_and(|carry| one.likes(carry)));
         let same = same.count();
@@ -1018,14 +1064,18 @@ impl Pages<'_> {
         if same > 0 {
             parts.push(fill("want your carry: {count}", &[("count", &same)]));
         }
-        if tricks > 0 {
-            parts.push(fill("one-tricks: {count}", &[("count", &tricks)]));
+        if !tricks.is_empty() {
+            let count = tricks.len();
+            parts.push(fill("one-tricks: {count}", &[("count", &count)]));
         }
+        let tricks = tricks.into_iter().take(PORTRAITS);
+        let tricks = tricks.map(|at| self.portrait(at, String::new(), WHITE));
         if parts.is_empty() {
             parts.push(tr("Nobody stands out").to_owned());
         }
         body.card(&[Row::new(tr("Lobby"))
             .sub(first_up(&parts.join(", ")))
+            .portraits(tricks.collect())
             .lead(Lead::Sign(
                 sign::PEOPLE,
                 if same > 0 { ORANGE } else { BLUE },
@@ -1057,7 +1107,7 @@ impl Pages<'_> {
         let rows: Vec<Row> = all.into_iter().map(|guest| self.guest(guest)).collect();
         body.card(&rows);
         body.small(
-            tr("From public profiles on tactics.tools. Some of them are a few days old."),
+            tr("Numbers in colour are places in the last matches, the newest first. From public profiles on tactics.tools, some of them are a few days old."),
             THIRD,
             Align::Center,
         );
@@ -1072,7 +1122,13 @@ impl Pages<'_> {
         };
         let mut lines = Vec::new();
         let rank = profile.rank.as_ref();
-        lines.extend(rank.map(|(name, points)| format!("{name}, {points} LP")));
+        let rank = rank.map(|(name, points)| format!("{name}, {points} LP"));
+        let damage = profile.damage(&self.engine.names);
+        let damage = damage.map(|damage| damage.name().to_owned());
+        let first: Vec<String> = rank.into_iter().chain(damage).collect();
+        if !first.is_empty() {
+            lines.push(first.join(" \u{b7} "));
+        }
         if let Some((games, place)) = profile.games {
             let place = format!("{place:.1}");
             lines.push(fill(
@@ -1085,13 +1141,16 @@ impl Pages<'_> {
             return row.sub(lines.join("\n"));
         }
         let carries = profile.carries();
-        if let Some(at) = profile.one_trick() {
-            lines.push(fill("One-trick: {name}", &[("name", &self.name(at))]));
-        } else if !carries.is_empty() {
-            let names = carries.iter().take(CARRIES);
-            let names = names.map(|(at, count)| format!("{} {count}x", self.name(*at)));
-            let names = names.collect::<Vec<_>>().join(", ");
-            lines.push(fill("Carries: {names}", &[("names", &names)]));
+        let trick = profile.one_trick();
+        if let Some(at) = trick {
+            let name = self.name(at);
+            lines.push(match profile.place_with(at) {
+                Some(place) => fill(
+                    "One-trick: {name}, average place {place}",
+                    &[("name", &name), ("place", &format!("{place:.1}"))],
+                ),
+                None => fill("One-trick: {name}", &[("name", &name)]),
+            });
         }
         if let Some((comp, count)) = &guest.comp {
             let of = profile.boards.len();
@@ -1110,11 +1169,22 @@ impl Pages<'_> {
             Some((at, _)) => Row::new(&*guest.id.name).lead(self.champion(*at)),
             None => row,
         };
-        let row = row.sub(lines.join("\n"));
-        match profile.damage(&self.engine.names) {
-            Some(damage) => row.trail(Trail::Text(damage.name().into())),
-            None => row,
-        }
+        // Everybody who carried, with the number of matches.
+        let played = carries.iter().take(PORTRAITS);
+        let played = played.map(|(at, count)| self.portrait(*at, format!("{count}x"), WHITE));
+        let places = profile.boards.iter().filter_map(|one| one.place);
+        let places = places.take(MATCHES).map(|place| {
+            let color = match place {
+                1 => YELLOW,
+                2..=4 => GREEN,
+                _ => GREY,
+            };
+            Mark::plain(place.to_string(), color)
+        });
+        let trick = trick.map(|at| self.trick(at));
+        row.sub(lines.join("\n"))
+            .portraits(played.collect())
+            .marks(trick.into_iter().chain(places).collect())
     }
 
     fn regions(&self, head: &mut Part, body: &mut Part) {
@@ -1936,6 +2006,7 @@ mod tests {
         client::RiotId,
         duo::Team,
         lang::choose,
+        stats::Past,
         ui::{PILL, SLIM, WIDTH},
     };
 
@@ -2022,7 +2093,14 @@ mod tests {
         let profile = Profile {
             rank: Some(("Grandmaster".into(), 1200)),
             games: Some((321, 3.9)),
-            boards: vec![(chosen.clone(), chosen.first().copied()); 9],
+            boards: vec![
+                Past {
+                    champions: chosen.clone(),
+                    carry: chosen.first().copied(),
+                    place: Some(3),
+                };
+                9
+            ],
         };
         let guest = |name: &str, profile| Guest {
             id: RiotId {
