@@ -699,7 +699,16 @@ impl Pages<'_> {
             Gain::Plan => tr("part of the plan").into(),
             Gain::Late => tr("better late in the match").into(),
             Gain::Interest(gold) => fill("brings you to {gold} gold", &[("gold", gold)]),
-            Gain::Stronger => tr("makes the board stronger").into(),
+            Gain::Unlock => tr("helps to unlock somebody of the plan").into(),
+            Gain::Place => tr("one more champion fights").into(),
+            Gain::Stars(stars) => fill(
+                "comes with {stars}",
+                &[("stars", &"\u{2605}".repeat((*stars).into()))],
+            ),
+            Gain::Cost { new, old } => fill(
+                "costs {new} gold, not {old}, so it is stronger",
+                &[("new", new), ("old", old)],
+            ),
         };
         let place = match one.out {
             Some(out) => fill("Instead of {name}", &[("name", &self.name(out))]),

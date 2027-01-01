@@ -10,7 +10,7 @@ use std::{
 use crate::{
     advice::copies_for,
     client::{PLACES, Unit, is_gloves},
-    coach::Facts,
+    coach::{EARLY, Facts},
     guide::Comp,
     names::{Effect, Kind, Names, Needs},
     stats::Record,
@@ -106,6 +106,8 @@ pub struct Items {
     pub gives: Vec<Use>,
     /// Components to look for.
     pub next: Vec<String>,
+    /// Who gets what each of them finishes or begins.
+    pub next_for: Vec<usize>,
     /// How many items of the comp are worn, held or can be built.
     pub covered: usize,
 }
@@ -424,6 +426,21 @@ impl Stock<'_> {
     }
 }
 
+/// An item to make.
+struct Goal {
+    item: String,
+    champion: usize,
+    /// It is one of those on the final board.
+    is_planned: bool,
+}
+
+/// Takes the same item out of the plan, where it waits for somebody else. It
+/// comes back when the one who holds it is sold.
+fn borrow(plan: &mut Vec<(String, usize)>, item: &str, names: &Names) -> bool {
+    let found = plan.iter().position(|(id, _)| names.plain(id) == item);
+    found.map(|at| plan.remove(at)).is_some()
+}
+
 /// How many more items each champion can take.
 type Room = BTreeMap<usize, usize>;
 
@@ -551,6 +568,91 @@ impl<'a> Facts<'a> {
         wanted
     }
 
+    /// What to make, in this order: whatever a component on somebody is good
+    /// for, then what the guide begins with, then the items of the plan. Nobody
+    /// takes a component off again, so it is best finished where it is.
+    fn to_make(&self, comp: Option<&Comp>, stock: &mut Stock<'a>) -> Vec<Goal> {
+        let names = self.names;
+        let mut plan = self.wanted(comp);
+        let goal = |plan: &mut Vec<(String, usize)>, item: &str, champion| Goal {
+            is_planned: borrow(plan, item, names),
+            item: item.to_owned(),
+            champion,
+        };
+        let mut first: Vec<Goal> = Vec::new();
+        let is_early = self.level.is_some_and(|level| level <= EARLY);
+        for kit in comp
+            .filter(|_| is_early)
+            .into_iter()
+            .flat_map(|comp| &comp.early)
+        {
+            for item in kit.items.iter().map(|id| names.plain(id)) {
+                let has_owner = plan
+                    .iter()
+                    .any(|(id, at)| names.plain(id) == item && self.hand.has(*at));
+                if self.hand.has(kit.champion) && !has_owner && names.recipes.contains_key(item) {
+                    first.push(goal(&mut plan, item, kit.champion));
+                }
+            }
+        }
+        // Nobody saw where a component went: to somebody who is there and who
+        // has the best use for it.
+        let needs = |item: &str, part: &str| {
+            let recipe = names.recipes.get(names.plain(item));
+            recipe.is_some_and(|recipe| recipe.iter().any(|one| one == part))
+        };
+        let mut own: Vec<(usize, &Unit)> = self
+            .here()
+            .filter_map(|unit| Some((names.by_id(&unit.id)?, unit)))
+            .collect();
+        own.sort_by_key(|(at, unit)| Reverse((unit.worn(), unit.stars, names.champions[*at].cost)));
+        for (on, part) in stock.fresh.iter_mut().filter(|(on, _)| on.is_none()) {
+            let early = first.iter().map(|one| (&one.item, one.champion));
+            let later = plan.iter().map(|(item, at)| (item, *at));
+            let mut all = early.chain(later);
+            let named = all.find(|(item, at)| self.hand.has(*at) && needs(item, part));
+            let good = || {
+                let uses = |at: usize| {
+                    let mut good = names.champions[at].good.iter();
+                    good.any(|item| needs(item, part))
+                };
+                own.iter().map(|(at, _)| *at).find(|at| uses(*at))
+            };
+            *on = named.map(|(_, at)| at).or_else(good);
+        }
+        let mut halves: Vec<Goal> = Vec::new();
+        for (on, part) in stock.single.iter().chain(&stock.fresh) {
+            let Some(champion) = *on else { continue };
+            let is_known = |(item, at): (&String, usize)| at == champion && needs(item, part);
+            let early = first.iter().map(|one| (&one.item, one.champion));
+            let later = plan.iter().map(|(item, at)| (item, *at));
+            let done = halves.iter().map(|one| (&one.item, one.champion));
+            if early.chain(later).chain(done).any(is_known) {
+                continue;
+            }
+            let kits = comp.into_iter().flat_map(|comp| &comp.early);
+            let kits = kits.filter(|kit| kit.champion == champion);
+            let kits = kits.flat_map(|kit| kit.items.iter().cloned());
+            let mut all = kits.chain(replacements(names, comp, champion));
+            if let Some(item) = all.find(|item| needs(item, part)) {
+                let item = names.plain(&item).to_owned();
+                halves.push(goal(&mut plan, &item, champion));
+            }
+        }
+        let plan = plan.into_iter().map(|(item, champion)| Goal {
+            item,
+            champion,
+            is_planned: true,
+        });
+        let mut all: Vec<Goal> = halves.into_iter().chain(first).chain(plan).collect();
+        let waits = |goal: &Goal| {
+            let mut parts = stock.single.iter().chain(&stock.fresh);
+            parts.any(|(on, part)| *on == Some(goal.champion) && needs(&goal.item, part))
+        };
+        all.sort_by_key(|goal| !waits(goal));
+        all
+    }
+
     /// Good items for a champion that do not repeat an effect. Champions of the
     /// comp may have one by themselves; only the guide itself may double that.
     fn choices(&self, comp: Option<&Comp>, champion: usize, effects: &[Effect]) -> Vec<String> {
@@ -636,10 +738,12 @@ impl<'a> Facts<'a> {
             let left = room.entry(at).or_insert_with(|| self.room(comp, at));
             *left = left.saturating_sub(places(id));
         };
-        for (item, champion) in self.wanted(comp) {
+        for goal in self.to_make(comp, &mut stock) {
+            let (item, champion) = (goal.item, goal.champion);
+            let counts = usize::from(goal.is_planned);
             let id = names.plain(&item);
             if take(&mut stock.worn, id) {
-                found.covered += 1;
+                found.covered += counts;
                 continue;
             }
             // Three items are enough, whatever the guide says.
@@ -656,7 +760,7 @@ impl<'a> Facts<'a> {
                     continue;
                 }
                 take(&mut stock.held, id);
-                found.covered += 1;
+                found.covered += counts;
                 let to = self.one_first(comp, id, champion, &room, &found.builds);
                 let is_free = self.takes(comp, &stock, &room, to, id);
                 let to = if is_free { to } else { champion };
@@ -687,7 +791,7 @@ impl<'a> Facts<'a> {
             // Thief's Gloves need all places.
             choices.retain(|id| places(id) <= left);
             if choices.iter().any(|id| take(&mut stock.worn, id)) {
-                found.covered += 1;
+                found.covered += counts;
                 continue;
             }
             let choices = choices.iter();
@@ -699,7 +803,7 @@ impl<'a> Facts<'a> {
                 .iter()
                 .find(|(_, recipe)| stock.take_finished(recipe));
             if let Some((id, _)) = new {
-                found.covered += 1;
+                found.covered += counts;
                 effects.extend(names.effect(id));
                 continue;
             }
@@ -714,7 +818,7 @@ impl<'a> Facts<'a> {
                     self.one_first(comp, id, champion, &room, &found.builds)
                 };
                 stock.take_parts(recipe, champion);
-                found.covered += 1;
+                found.covered += counts;
                 fill(&mut room, to, id);
                 effects.extend(names.effect(id));
                 let same = to == champion;
@@ -823,7 +927,8 @@ impl<'a> Facts<'a> {
             (!one.ready, place)
         });
         found.builds.truncate(BUILDS);
-        found.next = self.to_find(comp, &stock, &missing);
+        let next = self.to_find(comp, &stock, &missing);
+        (found.next, found.next_for) = next.into_iter().unzip();
         found.gives = self.gives(comp, &stock, room);
         found
     }
@@ -835,23 +940,28 @@ impl<'a> Facts<'a> {
         comp: Option<&Comp>,
         stock: &Stock,
         missing: &[(&[String; 2], usize)],
-    ) -> Vec<String> {
+    ) -> Vec<(String, usize)> {
         let mut left = stock.clone();
         let mut has =
             |id: &str, champion: usize| left.take_half(id, champion) || take(&mut left.held, id);
-        let mut found: Vec<String> = Vec::new();
+        let mut found: Vec<(String, usize)> = Vec::new();
         for ([first, second], champion) in missing {
             let other = match (has(first, *champion), has(second, *champion)) {
                 (true, false) => second,
                 (false, true) => first,
                 _ => continue,
             };
-            if found.len() < COMPONENTS && !found.contains(other) {
-                found.push(other.clone());
+            if found.len() < COMPONENTS && found.iter().all(|(id, _)| id != other) {
+                found.push((other.clone(), *champion));
             }
         }
         if found.is_empty() {
-            found.extend(self.most_useful(comp, missing));
+            let best = self.most_useful(comp, missing);
+            found.extend(best.and_then(|id| {
+                let mut all = missing.iter();
+                let (_, champion) = all.find(|(recipe, _)| recipe.contains(&id))?;
+                Some((id, *champion))
+            }));
         }
         found
     }
@@ -2307,5 +2417,70 @@ mod tests {
         game.field(yorick, 1, &["DA_Crownguard"]);
         let next = game.facts().items(Some(&comp)).next;
         assert_eq!(next, ["DA_Component_ChainVest"]);
+    }
+
+    /// From a real match: a rod was put on Yunara, who holds out until Gwen
+    /// comes. The advice was a rod and a vest for the others, not the bow that
+    /// makes her Guinsoo's Rageblade.
+    #[test]
+    fn a_component_is_finished_where_it_is() {
+        let mut game = Game::new();
+        let at = |id: &str| game.names.by_id(id).unwrap();
+        let (gwen, annie) = (at("DA_Gwen19"), at("DA_Annie19"));
+        let yunara = at("DA_Yunara19");
+        let rod = "DA_Component_NeedlesslyLargeRod";
+        let bow = "DA_Component_RecurveBow";
+        let mut comp = game.comp("fast");
+        comp.board.truncate(2);
+        for (spot, (champion, items)) in comp.board.iter_mut().zip([
+            (gwen, ["DA_JeweledGauntlet", "DA_HandOfJustice"]),
+            (annie, ["DA_Crownguard", "DA_WarmogsArmor"]),
+        ]) {
+            (spot.champion, spot.items) = (champion, items.map(str::to_owned).to_vec());
+        }
+        (comp.carry, comp.core) = (Some(gwen), None);
+        comp.early = Vec::new();
+        game.level = 4;
+        game.field(annie, 1, &[]);
+        game.field(yunara, 1, &[rod]);
+        let ask = |game: &Game, comp: &Comp| game.facts().items(Some(comp));
+        // Known from the last fight, also when the guide says nothing about her.
+        let found = ask(&game, &comp);
+        assert_eq!(
+            (found.next, found.next_for),
+            (vec![bow.to_owned()], vec![yunara])
+        );
+        // With the bow she gets it, and nothing of the plan is covered by that.
+        game.hold(&[bow]);
+        let found = ask(&game, &comp);
+        let build = &found.builds[0];
+        assert_eq!(
+            (&*build.item, build.champion),
+            ("DA_GuinsoosRageblade", yunara)
+        );
+        assert_eq!(found.covered, 0);
+        // Right after it was put on, the guide of the early game tells.
+        game.items.clear();
+        game.units[1].items.clear();
+        game.placed.parts.push(Part {
+            id: rod.into(),
+            to: None,
+            since: Instant::now(),
+        });
+        comp.early = vec![Kit {
+            champion: yunara,
+            items: vec!["DA_GuinsoosRageblade".into()],
+        }];
+        assert_eq!(ask(&game, &comp).next, [bow]);
+        // Later the plan goes first again.
+        game.placed.parts.clear();
+        assert!(
+            ask(&game, &comp)
+                .next
+                .iter()
+                .all(|id| *id == rod || id == bow)
+        );
+        game.level = 8;
+        assert!(!ask(&game, &comp).next.contains(&bow.to_owned()));
     }
 }

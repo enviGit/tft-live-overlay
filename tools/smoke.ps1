@@ -509,7 +509,7 @@ try {
     Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"
     Expect "the plan on the board" { param($s) $s.phase -eq "Planning" -and (Test-Drawing "TFT Live board") }
     $shop[0].Text = "Braum"; $shop[2].Text = "Draven"
-    Expect "what to buy" { param($s) $s.buy -eq "Braum (in plan);Draven (in plan);Vi (better board)" -and (Test-Drawing "TFT Live shop") }
+    Expect "what to buy" { param($s) $s.buy -match '^Braum \(in plan\);Draven \(in plan\);Vi \((free place|\d .+)\)$' -and (Test-Drawing "TFT Live shop") }
     Wait-Pumping 3000 # for the icons
     Expect "a window that no picture shows" { param($s) $s.out -and -not (Test-InPicture) }
     # The program has to read what lies behind its own window.

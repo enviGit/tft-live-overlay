@@ -309,7 +309,8 @@ impl Pages<'_> {
 
     /// Components to look for. They matter most around a carousel.
     fn parts(&self) -> Option<Step> {
-        let (live, next) = (&self.engine.live, &self.engine.view.items.next);
+        let (live, items) = (&self.engine.live, &self.engine.view.items);
+        let next = &items.next;
         if next.is_empty() {
             return None;
         }
@@ -321,7 +322,11 @@ impl Pages<'_> {
             }
             _ => (Urgency::Later, tr("Components to look for")),
         };
-        let row = Row::new(title).trail(Trail::Items(next.clone()));
+        let mut who: Vec<&str> = items.next_for.iter().map(|at| self.name(*at)).collect();
+        who.dedup();
+        let row = Row::new(title)
+            .sub(fill("For {who}", &[("who", &who.join(", "))]))
+            .trail(Trail::Items(next.clone()));
         Some(Step::plain(urgency, row))
     }
 

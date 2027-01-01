@@ -3,7 +3,10 @@
 //! The client writes the board down when a fight begins, so all of it is about
 //! the board of the last fight.
 
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use crate::{
     advice::{Hand, LATE},
@@ -37,6 +40,9 @@ const LONG: usize = 5;
 const LONG_WORTH: f64 = 0.05;
 /// Two changes at once have to be better by this much than one after the other.
 const TOGETHER: f64 = 1.02;
+/// Without more stars, a new trait or a place in the plan somebody has to cost
+/// this much more to be worth the place of another one.
+const DEARER: u8 = 2;
 /// Changes for an unlock, and how many boards are followed on the way.
 const CHANGES: usize = 4;
 const BOARDS: usize = 6;
@@ -54,7 +60,14 @@ pub enum Gain {
     Late,
     /// Costs less, and the gold after it brings more interest.
     Interest(u32),
-    Stronger,
+    /// Brings a locked champion of the plan closer.
+    Unlock,
+    /// One more fights, and nothing else speaks for this one.
+    Place,
+    /// So many stars instead of fewer.
+    Stars(u8),
+    /// Costs so much more gold than the one that makes way, at as many stars.
+    Cost { new: u8, old: u8 },
 }
 
 /// A champion from the bench or the shop that should fight.
@@ -325,20 +338,21 @@ impl Facts<'_> {
         strength(units, self.names) * more * 0.9_f64.powi(double)
     }
 
-    /// Why a new champion is better than the one that makes way.
+    /// Why a new champion is better than the one that makes way. None when only
+    /// the rule of thumb says so, and nothing that the player could see.
     fn gain(
         &self,
         comp: Option<&Comp>,
         (before, after): (&[Unit], &[Unit]),
         out: Option<usize>,
         new: usize,
-    ) -> Gain {
+    ) -> Option<Gain> {
         let twice = |at: usize| {
             let same = before.iter().filter(|u| self.champion_of(u) == Some(at));
             same.count() > 1
         };
         if out.is_some_and(twice) {
-            return Gain::Twice;
+            return Some(Gain::Twice);
         }
         let old = traits(before, self.names);
         let steps = traits(after, self.names).into_iter().filter_map(|(id, n)| {
@@ -350,10 +364,49 @@ impl Facts<'_> {
         let step = steps.max();
         let planned = self.planned(comp, new);
         match step {
-            Some((step, id)) if step > 2 || planned == 0 => Gain::Step(id.to_owned(), step),
-            _ if planned > 1 => Gain::Late,
-            _ if planned > 0 => Gain::Plan,
-            _ => Gain::Stronger,
+            Some((step, id)) if step > 2 || planned == 0 => {
+                return Some(Gain::Step(id.to_owned(), step));
+            }
+            _ if planned > 1 => return Some(Gain::Late),
+            _ if planned > 0 => return Some(Gain::Plan),
+            _ => {}
+        }
+        let unlocks = |units: &[Unit]| {
+            let known = units.iter().filter_map(|unit| self.champion_of(unit));
+            let known: BTreeSet<usize> = known.collect();
+            self.towards_unlocks(&known.into_iter().collect::<Vec<_>>(), comp)
+        };
+        if unlocks(after) > unlocks(before) {
+            return Some(Gain::Unlock);
+        }
+        let Some(out) = out else {
+            return Some(Gain::Place);
+        };
+        let now = traits(after, self.names);
+        let is_broken = old.iter().any(|(id, count)| {
+            let left = now.get(id).copied().unwrap_or(0);
+            !self.names.is_unique(id) && self.names.steps(id, left) < self.names.steps(id, *count)
+        });
+        if is_broken {
+            return None;
+        }
+        let stars = |units: &[Unit], at: usize| {
+            let same = units
+                .iter()
+                .filter(|unit| self.champion_of(unit) == Some(at));
+            same.map(|unit| unit.stars.max(1)).max().unwrap_or(1)
+        };
+        let (had, has) = (stars(before, out), stars(after, new));
+        let cost = |at: usize| self.names.champions[at].cost;
+        if has > had {
+            Some(Gain::Stars(has))
+        } else if has == had && cost(new) >= cost(out) + DEARER {
+            Some(Gain::Cost {
+                new: cost(new),
+                old: cost(out),
+            })
+        } else {
+            None
         }
     }
 
@@ -386,15 +439,29 @@ impl Facts<'_> {
         if self.breaks_up(comp, board, &next) {
             return None;
         }
+        let is_clear = |&(place, out): &Change| {
+            let out = out.map(|out| self.champion_of(&board[out]));
+            match (self.champion_of(&waiting[place].0), out) {
+                (Some(new), None) => self.gain(comp, (board, &next), None, new).is_some(),
+                (Some(new), Some(Some(out))) => {
+                    self.gain(comp, (board, &next), Some(out), new).is_some()
+                }
+                _ => true,
+            }
+        };
         let bare = self.value(&next, comp) / self.value(board, comp).max(0.1);
         let steps = f64::from(interest(after)) - f64::from(interest(gold));
         let more = f64::from(after) - f64::from(gold);
+        let is_weaker = bare < 0.995;
+        if !is_weaker && !changes.iter().all(is_clear) {
+            return None;
+        }
         Some(Attempt {
             gain: bare * INTEREST.powf(steps) * SPENT.powf(more) * hope,
             changes,
             board: next,
             gold: after,
-            is_weaker: bare < 0.995,
+            is_weaker,
         })
     }
 
@@ -544,7 +611,7 @@ impl Facts<'_> {
             let why = if done.is_weaker {
                 Gain::Interest(done.gold)
             } else {
-                self.gain(comp, (board, &done.board), out, new)
+                self.gain(comp, (board, &done.board), out, new)?
             };
             Some(Swap {
                 out,
@@ -1056,6 +1123,46 @@ mod tests {
         assert!(found[0].out.is_some());
         game.level = 6;
         assert_eq!(game.facts().swaps(None)[0].out, None);
+    }
+
+    /// From a real match: somebody without a trait for the board was said to be
+    /// stronger, and nothing told why.
+    #[test]
+    fn a_better_champion_has_a_reason() {
+        let mut game = Game::new();
+        let team = [("Jhin", 2), ("Taric", 2), ("Olaf", 2), ("Gragas", 2)];
+        field(&mut game, &team);
+        field(&mut game, &[("Ekko", 1)]);
+        (game.level, game.gold) = (5, 20);
+        let why = |game: &Game| -> Vec<Gain> {
+            let found = game.facts().swaps(None).into_iter();
+            found.map(|one| one.why).collect()
+        };
+        // One gold more in cost is no reason.
+        let other = game.names.champions.iter().position(|one| {
+            let mut traits = one.traits.iter();
+            one.cost == 4 && !traits.any(|id| ["Juggernaut", "Bodyguard"].contains(&&**id))
+        });
+        game.shop[0] = Card::Champion(other.unwrap());
+        let found = why(&game);
+        assert!(
+            found.iter().all(|one| matches!(one, Gain::Step(..))),
+            "{found:?}"
+        );
+        // A free place is for anybody, and that is the reason.
+        game.level = 6;
+        let found = why(&game);
+        assert!(
+            matches!(found[0], Gain::Place | Gain::Step(..)),
+            "{found:?}"
+        );
+        // Two stars on the bench are better than one on the board.
+        let mut game = Game::new();
+        field(&mut game, &[("Jhin", 2), ("Zoe", 1)]);
+        game.level = 2;
+        hold(&mut game, "Kai'Sa", 3);
+        let swaps = game.facts().swaps(None);
+        assert_eq!(swaps[0].why, Gain::Stars(2), "{swaps:?}");
     }
 
     /// From a real match: Aurora costs more than Kennen, but without him True

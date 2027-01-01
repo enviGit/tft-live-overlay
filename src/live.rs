@@ -20,7 +20,7 @@ use crate::{
     advice::{Buy, Facts, Hand, LATE, Proof, Unlock, Why},
     anvils::{self, Anvils, Choice},
     augments::{Augments, Cards},
-    board::{Move, Swap},
+    board::{Gain, Move, Swap},
     choosing::Choosing,
     client::{self, Log, Own, Phase, Player, RiotId, Stats},
     coach::{self, Chase, Fate, Fit, Money},
@@ -992,7 +992,7 @@ impl Engine {
         let shop = clear && live.anvil.is_none();
         let buy = self.view.buy.iter().filter(|_| shop).map(|buy| Tag {
             slot: buy.slot,
-            text: self.reason(buy.why),
+            text: self.reason_for(buy),
             strong: buy.affordable && buy.why < Why::Copy,
         });
         let tags = buy.collect();
@@ -1126,6 +1126,19 @@ impl Engine {
             Why::Copy => tr("copy").into(),
             Why::Pair => tr("pair").into(),
             Why::Board => tr("better board").into(),
+        }
+    }
+
+    /// The same, and for a better board what makes it better.
+    fn reason_for(&self, buy: &Buy) -> String {
+        let mut swaps = self.view.swaps.iter();
+        let swap = swaps.find(|one| one.new == buy.champion && one.price.is_some());
+        match swap.filter(|_| buy.why == Why::Board).map(|one| &one.why) {
+            Some(Gain::Step(id, step)) => format!("{step} {}", self.names.trait_name(id)),
+            Some(Gain::Plan) => self.reason(Why::New),
+            Some(Gain::Late) => self.reason(Why::Late),
+            Some(Gain::Place) => tr("free place").into(),
+            _ => self.reason(buy.why),
         }
     }
 
@@ -1764,7 +1777,7 @@ impl Engine {
         let buys = self.view.buy.iter().filter(|buy| buy.affordable);
         let buys = buys.map(|buy| {
             let name = &self.names.champions[buy.champion].name;
-            format!("{name} ({})", self.reason(buy.why))
+            format!("{name} ({})", self.reason_for(buy))
         });
         buys.collect::<Vec<_>>().join(separator)
     }
