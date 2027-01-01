@@ -21,7 +21,7 @@ use crate::{
         look_color, share_color, sign,
     },
     update::{self, Update},
-    web::{Look, now, patch_of},
+    web::{Look, now},
 };
 
 /// The shop itself is marked as well, so a few rows are enough.
@@ -85,6 +85,12 @@ fn looked(look: Look) -> String {
 fn have_of(fit: &coach::Fit) -> String {
     let (have, of) = (fit.have, fit.of);
     fill("You have {have} of {of}", &[("have", &have), ("of", &of)])
+}
+
+fn key_note() -> &'static str {
+    tr(
+        "With the key that sells a champion in the game, the program knows at once that somebody is gone. It comes from the game's own hotkeys, or you choose it here. The program looks at this key only, and only during a match.",
+    )
 }
 
 fn first_up(text: &str) -> String {
@@ -171,7 +177,6 @@ impl Pages<'_> {
             Screen::Settings => self.settings(head, body),
             Screen::Comps => self.comps(head, body),
             Screen::Guide => self.guide(head, body),
-            Screen::Unlocks => self.unlocks(head, body),
             Screen::Sheets => self.sheets(head, body),
             Screen::Languages => self.languages(head, body),
             Screen::Keys => self.keys(head, body),
@@ -675,6 +680,12 @@ impl Pages<'_> {
             let whole = copies_for(3);
             let (sub, color) = if one.copies >= whole {
                 (tr("Has three stars already").to_owned(), RED)
+            } else if one.is_early() {
+                let sub = fill(
+                    "Has two stars, and three are still possible. Look at the bench there, and hold {stops} yourself to stop it",
+                    &[("stops", &one.stops)],
+                );
+                (sub, YELLOW)
             } else {
                 let sub = fill(
                     "{count} of {whole} copies are on the board. Hold {stops} yourself to stop it",
@@ -1298,43 +1309,21 @@ impl Pages<'_> {
     fn settings(&self, head: &mut Part, body: &mut Part) {
         let engine = self.engine;
         head.bar(tr("Settings"));
-        let comp = engine.comp().map_or(tr("None"), |comp| &comp.name);
-        let asked = engine.settings.asked.len();
-        body.card(&[
-            Row::new(tr("Comp"))
-                .lead(Lead::Sign(sign::STAR, ORANGE))
-                .trail(Trail::Text(comp.to_owned()))
-                .opens(Screen::Comps),
-            Row::new(tr("How to unlock a champion"))
-                .lead(Lead::Sign(sign::UNLOCK, PURPLE))
-                .trail(Trail::Text(match asked {
-                    0 => String::new(),
-                    count => count.to_string(),
-                }))
-                .opens(Screen::Unlocks),
-            Row::new(tr("Cheat sheets"))
-                .lead(Lead::Sign(sign::BOOK, BLUE))
-                .opens(Screen::Sheets),
-        ]);
         body.heading(tr("Show in the game"));
         body.card(&[
             self.switch(tr("Plan on the board"), Switch::Plan),
             self.switch(tr("Augment and item grades"), Switch::Augments),
         ]);
-        body.heading(tr("At your own risk"));
+        let risk = [
+            tr("What to buy, build and roll for, and who is ahead. Riot's rules do not allow this to other programs, so it is off until you switch it on."),
+            tr("For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent."),
+        ];
+        body.heading_with(tr("At your own risk"), risk.join("\n\n"));
         body.card(&[
             self.switch(tr("Tips"), Switch::Advice),
             self.switch(tr("Rivals and chance"), Switch::Rivals),
             self.switch(tr("Who is in the lobby"), Switch::Lobby),
         ]);
-        body.note(
-            tr("What to buy, build and roll for, and who is ahead. Riot's rules do not allow this to other programs, so it is off until you switch it on."),
-            THIRD,
-        );
-        body.note(
-            tr("For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent."),
-            THIRD,
-        );
         let key = match engine.settings.sell_key {
             Some(key) => char::from(key).to_string(),
             None => engine.game_key(),
@@ -1342,6 +1331,7 @@ impl Pages<'_> {
         let region = engine.region().map_or(tr("Choose"), |region| region.name);
         body.card(&[
             Row::new(tr("Key that sells"))
+                .tip(key_note())
                 .trail(Trail::Text(key))
                 .opens(Screen::Keys),
             Row::new(tr("Region"))
@@ -1405,15 +1395,11 @@ impl Pages<'_> {
             .sub(age);
         let mut rows = vec![check(lists, engine.lists(), Action::CheckLists)];
         if let Some(patch) = &engine.patch {
-            let own = patch_of(&engine.guide.version);
             let mut row = Row::new(tr("Newest TFT patch"))
                 .lead(Lead::Sign(sign::BOOK, PURPLE))
-                .trail(Trail::Text(patch.clone()));
-            if *patch != own {
-                row = row.sub(fill(
-                    "Names and numbers in this program are from {patch}",
-                    &[("patch", &own)],
-                ));
+                .trail(Trail::Text(patch.to_string()));
+            if engine.is_dated {
+                row = row.sub(tr("Names and numbers in this program are from an older patch"));
             }
             rows.push(row);
         }
@@ -1843,10 +1829,7 @@ impl Pages<'_> {
             .map(|(name, key)| (name, key == chosen, Action::SellKey(key)))
             .collect();
         body.chips(&keys);
-        body.note(
-            tr("With the key that sells a champion in the game, the program knows at once that somebody is gone. It comes from the game's own hotkeys, or you choose it here. The program looks at this key only, and only during a match."),
-            THIRD,
-        );
+        body.note(key_note(), THIRD);
     }
 
     fn languages(&self, head: &mut Part, body: &mut Part) {
@@ -1867,9 +1850,8 @@ impl Pages<'_> {
         );
     }
 
-    fn unlocks(&self, head: &mut Part, body: &mut Part) {
+    fn unlocks(&self, body: &mut Part) {
         let engine = self.engine;
-        head.bar(tr("How to unlock"));
         body.height += 4.0;
         body.note(
             tr("Choose a champion to see your progress during a match."),
@@ -1903,10 +1885,17 @@ impl Pages<'_> {
     /// Everything to look up, one tap away from each other.
     fn sheets(&self, head: &mut Part, body: &mut Part) {
         let sheets = &self.engine.guide.sheets;
-        let title = sheets.get(self.sheet).map(|sheet| &*sheet.title);
-        head.bar(title.unwrap_or_else(|| tr("Match history")));
+        // The last two are no sheets from the data.
+        let unlocks = sheets.len() + 1;
+        let unlock = tr("How to unlock");
+        head.bar(match sheets.get(self.sheet) {
+            Some(sheet) => &sheet.title,
+            None if self.sheet == unlocks => unlock,
+            None => tr("Match history"),
+        });
         let tabs = sheets.iter().map(|sheet| &*sheet.short);
         let tabs = tabs.chain([tr("History")]).enumerate();
+        let tabs = [(unlocks, unlock)].into_iter().chain(tabs);
         let tabs: Vec<_> = tabs
             .map(|(at, name)| (name, at == self.sheet, Action::Sheet(at)))
             .collect();
@@ -1914,6 +1903,7 @@ impl Pages<'_> {
         match sheets.get(self.sheet) {
             Some(sheet) if sheet.key == "odds" => self.odds(sheet, body),
             Some(sheet) => self.sheet(sheet, body),
+            None if self.sheet == unlocks => self.unlocks(body),
             None => self.history(body),
         }
     }
@@ -2211,7 +2201,6 @@ mod tests {
             Screen::Settings,
             Screen::Comps,
             Screen::Guide,
-            Screen::Unlocks,
             Screen::Encounters,
             Screen::Augments,
             Screen::Languages,
@@ -2219,7 +2208,7 @@ mod tests {
             Screen::Lobby,
             Screen::Regions,
         ];
-        let sheets = (0..=engine.guide.sheets.len()).map(|at| (Screen::Sheets, at));
+        let sheets = (0..=engine.guide.sheets.len() + 1).map(|at| (Screen::Sheets, at));
         let screens: Vec<_> = screens
             .map(|one| (one, 0))
             .into_iter()

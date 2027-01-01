@@ -231,6 +231,15 @@ function Move-Panel([int]$Right, [int]$Down) {
     $place = (Get-State).panel.place
     [Native]::Drag($place[0] + 60, $place[1] + 8, $place[0] + 60 + $Right, $place[1] + 8 + $Down); Wait-Pumping 600
 }
+function Go-Home {
+    foreach ($try in 1..5) { if ((Get-State).panel.screen -eq "Main") { return }; Push "Back" }
+}
+# The list of comps opens from the guide, or at once without a comp.
+function Open-Comps {
+    Go-Home
+    if (-not ((Get-State).panel.zones | Where-Object { $_[0] -eq "Open(Comps)" })) { Push "Open(Guide)" }
+    Push "Open(Comps)"
+}
 function Show-InPictures([bool]$Show) {
     if ((Get-State).out -eq $Show) {
         Push "Open(Settings)"; Push "Toggle(Shots)"
@@ -239,8 +248,11 @@ function Show-InPictures([bool]$Show) {
         Push "Back"
     }
 }
-function Save-Panel([string]$Name) {
-    $panel = (Get-State).panel; [Native]::Point(20, 1000); Wait-Pumping 500
+function Save-Panel([string]$Name, [string]$Under = "") {
+    $panel = (Get-State).panel
+    $zone = $panel.zones | Where-Object { $Under -and $_[0] -eq $Under } | Select-Object -First 1
+    if ($zone) { [Native]::Point($zone[1], $zone[2]) } else { [Native]::Point(20, 1000) }
+    Wait-Pumping 500
     $shot = New-Object System.Drawing.Bitmap ([int]$panel.size[0] + 40), ([int]$panel.size[1] + 40)
     [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($panel.place[0] - 20, $panel.place[1] - 20, 0, 0, $shot.Size)
     $shot.Save((Join-Path $Out "panel-$Name.png"))
@@ -376,9 +388,9 @@ try {
     # Nothing special ever happens there, so nobody is asked about it.
     Write-Log "LogTFT: SetActiveQueue=[1220] ActiveQueueId=[1220] GameId=[77]"
     Expect "no encounter in Tocker's Trials" { param($s) $s.queue -eq 1220 -and $null -eq $s.encounter }
-    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps-new"
+    Open-Comps; Save-Panel "comps-new"
     Expect "no question about it" { param($s) -not ($s.panel.zones | Where-Object { $_[0] -eq "Open(Encounters)" }) }
-    Push "Back"; Push "Back"
+    Go-Home
     Show-InPictures $false
     Expect "Windows hides the panel" { param($s) $s.out -and -not $s.panel.seen }
     Expect "a window that pictures do not show" { -not (Test-InPicture) }
@@ -576,6 +588,29 @@ try {
     Expect "the shop is back" { param($s) @($s.anvil).Count -eq 0 -and -not (Test-Drawing "TFT Live items") -and ($s.shop -join ",") -eq ($shut.shop -join ",") -and @($s.items.PSObject.Properties).Count -eq 0 }
     Expect "nobody was bought or sold meanwhile" { param($s) ($s.copies | ConvertTo-Json -Compress) -eq ($shut.copies | ConvertTo-Json -Compress) }
 
+    # Somebody else's board: their items stand at the left, the shop is gone.
+    $mine = Get-State; $drawn = Test-Drawing "TFT Live board"
+    $same = { param($s) foreach ($what in "items", "copies", "shop", "level", "buy") { if (($s.$what | ConvertTo-Json -Compress) -ne ($mine.$what | ConvertTo-Json -Compress)) { return $false } }; $true }
+    foreach ($label in @($level, $xp) + $shop) { $label.Text = "" }
+    $goldBox.Visible = $priceBox.Visible = $freeBox.Visible = $false
+    $leads = New-Object System.Windows.Forms.Panel
+    $leads.BackColor = [System.Drawing.Color]::FromArgb(36, 68, 95)
+    $leads.Location = New-Object System.Drawing.Point ([int](0.437 * $area.Width)), ([int](0.877 * $area.Height))
+    $leads.Size = New-Object System.Drawing.Size ([int](0.135 * $area.Width)), ([int](0.074 * $area.Height))
+    $form.Controls.Add($leads); $leads.BringToFront(); $box.Visible = $true
+    Expect "the board of somebody else" { param($s) $s.away }
+    Expect "no plan on their board" { -not (Test-Drawing "TFT Live board") -and -not (Test-Drawing "TFT Live shop") }
+    Wait-Pumping 5000
+    Expect "their items are not mine" { param($s) $s.away -and $s.gold -eq $mine.gold -and (& $same $s) }
+    $leads.Visible = $box.Visible = $false
+    foreach ($at in 0..4) { $shop[$at].Text = $cardTexts[$at] }
+    $level.Text, $xp.Text = $xpTexts
+    Set-Gold "$($mine.gold + 4)"
+    $goldBox.Visible = $priceBox.Visible = $freeBox.Visible = $true
+    Expect "at the own board again" { param($s) -not $s.away -and $s.gold -eq $mine.gold + 4 }
+    Wait-Pumping 4500
+    Expect "nothing was sold on the way" { param($s) (& $same $s) -and $drawn -eq (Test-Drawing "TFT Live board") }
+
     $chatter = { 1..60 | ForEach-Object { "LogTFT: " + "x" * 190 } }
     Wait-Pumping 3000
     Measure-Cpu "match, nothing changes" 10 { Write-Log (& $chatter) }
@@ -616,20 +651,20 @@ try {
     }
     Push "Open(Settings)"; Save-Panel "settings"
     Expect "the settings" { param($s) $s.panel.screen -eq "Settings" }
+    Save-Panel "tip-risk" "Explain(0)"; Save-Panel "tip-key" "Explain(1)"
     foreach ($at in 1..6) {
         $words = (Get-State).unlock -join "|"
         Push "Open(Languages)"; if ($at -eq 1) { Save-Panel "languages" }
         Push "Language($at)"; Expect "language $at" { param($s) $s.panel.screen -eq "Settings" -and $s.unlock -join "|" -ne $words }
         Save-Panel "settings-$at"; Push "Back"; Save-Panel "match-$at"; Push "Open(Settings)"
     }
-    Push "Open(Languages)"; Push "Language(0)"
+    Push "Open(Languages)"; Push "Language(0)"; Go-Home
     Push "Open(Sheets)"; Save-Panel "sheet-odds"
     foreach ($sheet in @(1, "fate"), @(2, "orbs"), @(7, "egg"), @(9, "secrets"), @(10, "history")) {
         Push "Sheet($($sheet[0]))"; Save-Panel "sheet-$($sheet[1])"
     }
     Expect "rounds of the match" { param($s) $s.past -ge 3 }
-    Push "Back"
-    Push "Open(Unlocks)"; Save-Panel "unlocks"; Push "Back"; Push "Back"
+    Push "Sheet(11)"; Save-Panel "unlocks"; Push "Back"
     Expect "back at the start" { param($s) $s.panel.screen -eq "Main" }
     Push "Open(Guide)"; Save-Panel "guide"
     Expect "two variants in the guide" { param($s) @($s.panel.zones | Where-Object { $_[0] -like "Comp(Some(*" }).Count -eq 2 }
@@ -722,7 +757,7 @@ try {
         $shop[0].Text = $name; Expect "$name in the shop" { param($s) $s.shop[0] -eq $name }
         $shop[0].Text = ""; Expect "$name bought" { param($s) $s.shop[0] -eq "-" }
     }
-    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "comps"
+    Open-Comps; Save-Panel "comps"
     Push "Pin(*"; Expect "a pinned comp" { param($s) $s.pinned -eq 1 }; Save-Panel "pinned"
     Push "Pin(*"; Expect "nothing is pinned" { param($s) $s.pinned -eq 0 }
     Push "Comp(None)"
@@ -739,7 +774,7 @@ try {
     Set-Round "2-3"; Expect "round 2-3" { param($s) $s.round -eq "2-3" }
     # It is a variant of another comp, so it is chosen on that one's page.
     if ((Get-State).comp -notlike "*Flex") {
-        Push "Open(Settings)"; Push "Open(Comps)"; Push "Tab(All)"; Push "Comp(Some(4))"
+        Open-Comps; Push "Tab(All)"; Push "Comp(Some(4))"
         Expect "one place for both variants" { param($s) $s.comp -like "Kai'Sa*" }
         Push "Open(Guide)"; Push "Comp(Some(5))"
     }
@@ -749,8 +784,8 @@ try {
     # A Rock emblem that nobody planned: Pyke is not needed for the trait any more.
     foreach ($at in 0..12) {
         if ((Get-State).comp -eq "Trickshot Vayne") { break }
-        Push "Open(Settings)"; Push "Open(Comps)"; Push "Tab(All)"
-        if (@((Get-State).panel.zones | Where-Object { $_[0] -eq "Comp(Some($at))" }).Count) { Push "Comp(Some($at))" } else { Push "Back"; Push "Back" }
+        Open-Comps; Push "Tab(All)"
+        if (@((Get-State).panel.zones | Where-Object { $_[0] -eq "Comp(Some($at))" }).Count) { Push "Comp(Some($at))" } else { Go-Home }
     }
     Expect "Trickshot Vayne" { param($s) $s.comp -eq "Trickshot Vayne" -and -not $s.spare }
     $boxes[0].Image = Get-Icon "DA_DemonVision19_Emblem"; $boxes[0].Visible = $true
@@ -777,6 +812,10 @@ try {
     Write-Stats 60 $mine $boards
     Expect "close to three stars" { param($s) $s.chase -and $s.chase[0] -eq "Jhin" -and $s.chase[2] -eq 0 -and $s.chase[3] -eq 10 -and $s.chase[5] -gt 0.01 }
     Expect "a rival who is close as well" { param($s) @($s.threats).Count -eq 1 -and $s.threats[0][0] -eq "Xayah" -and $s.threats[0][1] -eq 6 }
+    # Two stars with items, and nobody else has a copy.
+    $boards[4] = $big + "DA_Aurora19:DA_AdaptiveHelm,DA_AdaptiveHelm"
+    Write-Stats 60 $mine $boards
+    Expect "a rival who may get there" { param($s) @($s.threats).Count -eq 2 -and $s.threats[1][0] -eq "Aurora" -and $s.threats[1][1] -eq 3 }
     "Chase: $((Get-State).chase | ConvertTo-Json -Compress), threats: $((Get-State).threats | ConvertTo-Json -Compress -Depth 4), rivals: $((Get-State).rivals | ConvertTo-Json -Compress -Depth 4)"
     Show-InPictures $true; Save-Panel "duo"
     Push "Open(Lobby)"; Save-Panel "lobby"; Save-Scrolled "lobby-2"; Push "Back"
@@ -784,8 +823,7 @@ try {
     Push "Open(Settings)"; Push "Open(Regions)"; Save-Panel "regions"; Push "Region(None)"
     Expect "back in the settings" { param($s) $s.panel.screen -eq "Settings" }
     Push "Open(Regions)"; Push "Region(Some(1))"; Expect "EUNE again" { param($s) $s.home -eq "eune" }
-    Push "Open(Comps)"; Push "Tab(Duo)"; Save-Panel "duo-comps"; Push "Back"; Push "Back"
-    Push "Open(Settings)"; Push "Open(Comps)"; Push "Tab(Duo)"; Push "Comp(Some(*"
+    Open-Comps; Push "Tab(Duo)"; Save-Panel "duo-comps"; Push "Comp(Some(*"
     Expect "a comp for Double Up" { param($s) $s.comp -eq "Kai'Sa Draven Reroll" }
     Push "Open(Guide)"; Save-Panel "duo-guide"; Push "Back"
     Expect "everybody is still known" { param($s) @($s.lobby | Where-Object { $_[1] }).Count -eq 3 }
@@ -844,10 +882,11 @@ try {
     Expect "no tips and no rivals at first" { param($s) $s.playing -and $s.shop.Count -eq 5 -and $s.buy -eq "" -and $s.fits.Count -eq 0 -and $s.rivals.Count -eq 0 -and $null -eq $s.chance }
     Show-InPictures $true; Save-Panel "first-start"
     Push "Open(Settings)"; Save-Panel "first-settings"; Save-Scrolled "first-settings-2"; Push "Back"
-    Push "Open(Settings)"; Push "Open(Comps)"; Save-Panel "all"; Push "Tab(Fits)"; Save-Panel "fits-off"; Push "Back"; Push "Back"
+    Open-Comps; Save-Panel "all"; Push "Tab(Fits)"; Save-Panel "fits-off"; Go-Home
     # The buttons ask again, without a restart.
     function Test-Since([string]$Look, [long]$Since) { $Look -match '^Done\((\d+)\)$' -and [long]$Matches[1] -ge $Since }
-    Expect "the newest patch" { param($s) $s.patch -match '^\d+\.\d+$' } 20
+    Expect "the newest patch of TFT" { param($s) $s.patch -match '^19\.\d+[a-z]?$' } 20
+    "Patch: $((Get-State).patch)"
     Push "Open(Settings)"; Wait-Pumping 6000
     $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     Push "CheckLists"; Expect "the lists again" { param($s) Test-Since $s.lists $since } 20

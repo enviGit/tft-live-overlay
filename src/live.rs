@@ -41,7 +41,7 @@ use crate::{
     stands,
     stats::{Damage, Profile, Region},
     update::{self, Update},
-    web::{BUNNY_LIST, DUO_LIST, ICON, LISTS, Look, News, Web},
+    web::{BUNNY_LIST, DUO_LIST, ICON, LISTS, Look, News, Patch, Web, patch_of},
 };
 
 /// Between two looks while a match runs, and while there is nothing to see.
@@ -72,6 +72,8 @@ pub struct Live {
     /// Nothing lies on the board and the shop: no choice of an augment, no Team
     /// Planner, no menu. None as long as it is not known.
     pub clear: Option<bool>,
+    /// The player looks at the board of somebody else.
+    pub away: bool,
     /// How far the lower part of the interface is from its usual place, as a
     /// part of the width.
     pub shift: f32,
@@ -221,6 +223,8 @@ struct Till {
     key: Option<Instant>,
     /// The last gold that was not the pay of a round.
     last: Option<Instant>,
+    /// When the player came back from the board of somebody else.
+    back: Option<Instant>,
 }
 
 struct Income {
@@ -239,6 +243,8 @@ impl Till {
     const LEAST_PAY: u32 = 5;
     /// The gold shows up this long after the key was pressed.
     const KEY_LASTS: Duration = Duration::from_secs(2);
+    /// The gold is read again this long after the player came back.
+    const BACK_PAYS: Duration = Duration::from_secs(2);
 
     /// A new round begins.
     fn begin(&mut self, now: Instant) {
@@ -247,6 +253,13 @@ impl Till {
 
     /// Remembers gold that came in.
     fn earn(&mut self, gold: u32, now: Instant) {
+        // It came in some time while the board of somebody else was in sight.
+        if let Some(back) = self.back.take()
+            && now.duration_since(back) < Self::BACK_PAYS
+        {
+            self.paid = true;
+            return;
+        }
         let start = self.planning.filter(|start| *start <= now);
         let is_new = start.is_some_and(|start| now.duration_since(start) < Self::ROUND_PAYS);
         if is_new && !self.paid && gold >= Self::LEAST_PAY {
@@ -381,7 +394,9 @@ pub struct Engine {
     looks_at_lists: [Look; LISTS.len()],
     pub version: Look,
     /// The newest patch of the game.
-    pub patch: Option<String>,
+    pub patch: Option<Patch>,
+    /// Riot has newer data than the program.
+    pub is_dated: bool,
     trace: Option<PathBuf>,
 }
 
@@ -453,6 +468,7 @@ impl Engine {
             looks_at_lists: [Look::Never; LISTS.len()],
             version: Look::Never,
             patch: None,
+            is_dated: false,
             trace: std::env::var_os("TFT_LIVE_TRACE").map(Into::into),
         };
         // A choice that says the same as the game is none.
@@ -655,7 +671,9 @@ impl Engine {
                 News::Update(update) => self.update = Some(update),
                 News::List(which, look) => self.looks_at_lists[which] = look,
                 News::Version(look) => self.version = look,
-                News::Patch(patch) => self.patch = Some(patch),
+                // Pages with comps are often slower than the game.
+                News::Patch(patch) => self.patch = self.patch.max(Some(patch)),
+                News::Data(data) => self.is_dated = data != patch_of(&self.guide.version),
                 News::Icons(icons) => {
                     for (id, pixels) in &icons {
                         if self.names.kind(id).is_some() {
@@ -979,7 +997,8 @@ impl Engine {
     /// sign at all, the drawings are better than nothing.
     fn is_clear(&self) -> bool {
         let lost = || self.eyes.as_ref().is_none_or(Eyes::is_lost);
-        self.live.offer.is_none() && self.live.clear.unwrap_or_else(lost)
+        let is_home = self.live.offer.is_none() && !self.live.away;
+        is_home && self.live.clear.unwrap_or_else(lost)
     }
 
     fn placed(&self) -> Vec<Placed> {
@@ -1335,6 +1354,10 @@ impl Engine {
                 }
             }
             Seen::Clear(clear) => self.live.clear = Some(clear),
+            Seen::Away(away) => {
+                self.live.away = away;
+                self.till.back = (!away).then_some(now);
+            }
             Seen::Shift(shift) => self.live.shift = shift,
             Seen::Offer(offer) => self.see_offer(offer, now),
             Seen::Anvil(cards) => self.live.anvil = cards,
@@ -1435,6 +1458,7 @@ impl Engine {
                 "panel": panel,
                 "phase": live.phase.map(|phase| format!("{phase:?}")),
                 "clear": live.clear,
+                "away": live.away,
                 "shift": live.shift,
                 "round": live.round.map(|round| round.to_string()),
                 "level": live.level,
@@ -1555,7 +1579,7 @@ impl Engine {
                 "copied": self.was_copied(),
                 "lists": format!("{:?}", self.lists()),
                 "version": format!("{:?}", self.version),
-                "patch": self.patch,
+                "patch": self.patch.map(|patch| patch.to_string()),
                 "update": self.update.as_ref().map(|update| format!("{update:?}")),
                 "hidden": self.hidden,
                 "out": self.marks.out,
@@ -1673,6 +1697,12 @@ mod tests {
         assert_eq!(till.sold(at(54)), Some((3, Proof::Calm)));
         assert_eq!(till.sold(at(54)), None);
         assert_eq!(till.sold(at(55)), Some((4, Proof::Calm)));
+        // Whatever came in during a visit to another board is no sale.
+        till.back = Some(at(60));
+        till.earn(9, at(61));
+        assert_eq!(till.sold(at(70)), None);
+        till.earn(3, at(80));
+        assert_eq!(till.sold(at(83)), Some((3, Proof::Calm)));
     }
 
     /// The key tells about a sale at once, also right after the round has paid.

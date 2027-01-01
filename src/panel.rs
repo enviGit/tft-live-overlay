@@ -10,7 +10,7 @@ use crate::{
     pages::Pages,
     paint::{Layer, Op, Rect},
     settings::Settings,
-    ui::{Action, PANEL, PILL, Scene, Screen, Tab, WHITE, WIDTH, Zone},
+    ui::{Action, PANEL, PILL, Scene, Screen, Tab, WHITE, WIDTH, Zone, bubble},
 };
 
 const PAGE_TIME: Duration = Duration::from_millis(240);
@@ -347,7 +347,9 @@ impl Panel {
         }
         let scroll = self.scrolled(now);
         let shift = way * GLIDE * (1.0 - part);
-        contents.push(self.content(&self.scene, scroll, shift, part));
+        let mut open = self.content(&self.scene, scroll, shift, part);
+        open.sheets.extend(self.tip(scroll));
+        contents.push(open);
         self.lights(&mut under, scroll, [width, height], [shift, part], now);
         self.bar(&mut under, scroll, height, part);
         Frame {
@@ -382,6 +384,24 @@ impl Panel {
             shift,
             alpha,
         }
+    }
+
+    /// What the sign under the mouse explains.
+    fn tip(&self, scroll: f32) -> Option<Sheet> {
+        let Some(Action::Explain(at)) = self.hover else {
+            return None;
+        };
+        let body = &self.scene.body;
+        let mut zones = body.zones.iter();
+        let sign = zones.find(|zone| zone.action == Action::Explain(at))?.at;
+        let top = self.scene.head.height - scroll + sign.y;
+        let height = self.height_of(&self.scene);
+        Some(Sheet {
+            ops: bubble(body.tips.get(at)?, [top, top + sign.h], height),
+            clip: None,
+            shift: [0.0; 2],
+            alpha: 1.0,
+        })
     }
 
     /// The light under the mouse, below everything that it lights up.
@@ -585,6 +605,42 @@ mod tests {
         assert_eq!(still.frame(&settings, now), lit);
         still.point(None, &settings, now);
         assert_eq!(still.frame(&settings, now).under.len(), 1);
+    }
+
+    #[test]
+    fn a_tip_shows_up_with_the_mouse_on_its_sign() {
+        let (now, settings) = (Instant::now(), SETTINGS());
+        let mut panel = panel(3);
+        let body = &mut panel.scene.body;
+        body.heading_with("Heading", "First".into());
+        body.card(&[Row::new("Row").tip("Second").action(Action::Fold)]);
+        body.gap(60.0);
+        let places = panel.places();
+        let place = |action| places.iter().find(|one| one.0 == action).unwrap().1;
+        let shown = |panel: &Panel| {
+            let frame = panel.frame(&settings, now);
+            let sheets = &frame.contents[0].sheets;
+            let tip = (sheets.len() == 3).then(|| sheets[2].ops.clone())?;
+            tip.into_iter().find_map(|op| match op {
+                Op::Text { text, at, .. } => Some((text, at.y)),
+                _ => None,
+            })
+        };
+        assert_eq!(shown(&panel), None);
+        panel.point(Some([60.0, place(Action::Fold)[1]]), &settings, now);
+        assert_eq!(shown(&panel), None);
+        for (at, words) in ["First", "Second"].into_iter().enumerate() {
+            let sign = place(Action::Explain(at));
+            panel.point(Some(sign), &settings, now);
+            let (text, y) = shown(&panel).unwrap();
+            assert!(text == words && y > sign[1]);
+        }
+        // At the lower edge there is room only above.
+        panel.scene.body.height -= 60.0;
+        let sign = place(Action::Explain(1));
+        assert!(shown(&panel).unwrap().1 < sign[1]);
+        panel.point(None, &settings, now);
+        assert_eq!(shown(&panel), None);
     }
 
     #[test]

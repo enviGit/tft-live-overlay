@@ -96,6 +96,15 @@ const ITEMS: Part = part(0.0, 0.15, 0.029, 0.65);
 const REROLL: Part = part(0.169, 0.937, 0.070, 0.052);
 const REROLL_PRICE: Part = part(0.1704, 0.9635, 0.0235, 0.0225);
 const REROLL_FREE: Part = part(0.2205, 0.9385, 0.0165, 0.0185);
+/// The button that leads back to the own board stands in place of the shop while
+/// the board of somebody else is in sight. This is its plain part at the left.
+const BACK: Part = part(0.4427, 0.888, 0.047, 0.042);
+/// Its colour is the same in every arena: blue, green and red.
+const BACK_PAINT: [u8; 3] = [92, 65, 37];
+const BACK_MATCH: u8 = 18;
+/// Looks without the button and without the gold until it counts as gone. The
+/// mouse on it changes its colour.
+const BACK_LASTS: u8 = 3;
 const WHOLE: Part = part(0.0, 0.0, 1.0, 1.0);
 /// Middle of the coin and the gold in a ranked match.
 const GOLD_MIDDLE: f32 = 0.4958;
@@ -119,6 +128,7 @@ const PATIENCE: u32 = 6;
 const OFFER_SIDE: u32 = 2460;
 const ITEMS_SIDE: u32 = 750;
 const ENCOUNTER_SIDE: u32 = 900;
+const BACK_SIDE: u32 = 90;
 /// Items are looked at only every third time.
 const ITEMS_EVERY: u32 = 3;
 const REROLL_EVERY: u32 = 2;
@@ -192,6 +202,8 @@ pub enum Seen {
     Anvil(Option<Vec<anvils::Card>>),
     /// Whether the interface is in sight, with no menu in front of the board.
     Clear(bool),
+    /// Whether the board of somebody else is in sight.
+    Away(bool),
     /// How far the interface is moved sideways, as a part of the width.
     Shift(f32),
     /// How many there are of each item on the bench.
@@ -532,6 +544,8 @@ pub struct Eyes {
     names_of_offer: Option<Part>,
     /// An anvil or a chest is open.
     choosing: bool,
+    /// Above zero while the board of somebody else is in sight.
+    away: u8,
     looks: u32,
     /// Text recognitions so far, for tests.
     pub texts: u32,
@@ -560,6 +574,7 @@ impl Eyes {
             raw_gold: None,
             names_of_offer: None,
             choosing: false,
+            away: 0,
             looks: 0,
             texts: 0,
         })
@@ -573,7 +588,7 @@ impl Eyes {
         self.told = 0.0;
         self.dragging = false;
         self.names_of_offer = None;
-        self.choosing = false;
+        (self.choosing, self.away) = (false, 0);
         (self.glance, self.kept) = (Glance::default(), None);
         self.raw_gold = None;
     }
@@ -581,7 +596,9 @@ impl Eyes {
     /// Whether the player seems to buy or to roll, so that quick looks at the
     /// shop are worth their price.
     pub fn is_busy(&self) -> bool {
-        self.clear == Some(true) && self.glance.is_busy(Instant::now(), BUSY)
+        self.clear == Some(true)
+            && self.away == 0
+            && self.glance.is_busy(Instant::now(), BUSY)
     }
 
     /// Looks at the shop and the gold only.
@@ -606,6 +623,9 @@ impl Eyes {
         let image = capture(&place(&area, GOLD), fit, u32::MAX)?;
         let read = |image: &Image| digits::gold(image, height * GOLD_DIGIT);
         let found = self.quick_gold.find(&image, read);
+        if found.is_none() && free(BACK) && self.see_back(&area, &mut seen)? {
+            return Ok(seen);
+        }
         let bright = found.filter(|found| found.bright >= BRIGHT_GOLD);
         self.raw_gold = bright.map(|found| found.value);
         let row = place(&area, SHOP.moved(self.told));
@@ -702,6 +722,14 @@ impl Eyes {
             seen.push(Seen::Shift(shift));
         }
 
+        // Next to the board of somebody else there are their items, and neither
+        // the shop nor the gold. Everything keeps the value it had.
+        if signs.gold.is_some() {
+            self.come_back(&mut seen);
+        } else if free(BACK) && self.see_back(&area, &mut seen)? {
+            return Ok(seen);
+        }
+
         // An anvil hides the level, the gold and the shop.
         match extras.anvils.filter(|_| self.clear != Some(false)) {
             Some(anvils) if signs.gold.is_none() && free(BAR) && free(ANVIL) => {
@@ -759,6 +787,31 @@ impl Eyes {
             }
         }
         Ok(seen)
+    }
+
+    /// Looks for the button that leads back, and tells whether the player is at
+    /// the board of somebody else.
+    fn see_back(&mut self, area: &RECT, seen: &mut Vec<Seen>) -> Result<bool, String> {
+        if capture(&place(area, BACK), 1.0, BACK_SIDE)?.is_back() {
+            if self.away == 0 {
+                seen.push(Seen::Away(true));
+            }
+            self.away = BACK_LASTS;
+        } else if self.away == 1 {
+            self.come_back(seen);
+        } else {
+            self.away = self.away.saturating_sub(1);
+        }
+        if self.away > 0 {
+            self.gold.misses = 0;
+        }
+        Ok(self.away > 0)
+    }
+
+    fn come_back(&mut self, seen: &mut Vec<Seen>) {
+        if std::mem::take(&mut self.away) > 0 {
+            seen.push(Seen::Away(false));
+        }
     }
 
     /// Tells how bright the round is when it can be read.
@@ -1191,6 +1244,17 @@ fn capture(from: &RECT, scale: f32, max_side: u32) -> Result<Image, String> {
 }
 
 impl Image {
+    /// Whether nearly all of it has the colour of the button that leads back.
+    fn is_back(&self) -> bool {
+        let pixels = self.pixels.as_chunks::<4>().0;
+        let fits = |pixel: &&[u8; 4]| {
+            let mut pairs = pixel.iter().zip(BACK_PAINT);
+            pairs.all(|(now, paint)| now.abs_diff(paint) <= BACK_MATCH)
+        };
+        let fitting = pixels.iter().filter(fits).count();
+        !pixels.is_empty() && fitting * 20 >= pixels.len() * 19
+    }
+
     /// Brightness of the picture in cells of `cell` pixels.
     fn look(&self, cell: u32) -> Vec<u8> {
         let (columns, rows) = (self.width.div_ceil(cell), self.height.div_ceil(cell));
@@ -1494,6 +1558,29 @@ mod tests {
         watch.misses = 5;
         assert!(!watch.is_due(vec![0; 4], at(60_400)));
         assert!(watch.is_due(vec![0; 4], at(60_800)));
+    }
+
+    /// Colours from a recording, on four arenas.
+    #[test]
+    fn the_button_that_leads_back_is_known_by_its_colour() {
+        let plain = |[r, g, b]: [u8; 3], odd: usize| {
+            let mut pixels = [b, g, r, 255].repeat(90 * 45);
+            pixels[..odd * 4].fill(200);
+            let (width, height) = (90, 45);
+            Image {
+                width,
+                height,
+                pixels,
+            }
+        };
+        for paint in [[38, 58, 88], [37, 61, 90], [36, 68, 95], [35, 71, 97]] {
+            assert!(plain(paint, 100).is_back());
+        }
+        assert!(!plain([36, 68, 95], 400).is_back());
+        // Cards of the shop, and the button under the mouse.
+        for paint in [[85, 50, 109], [76, 87, 138], [60, 110, 150], [0, 0, 0]] {
+            assert!(!plain(paint, 0).is_back());
+        }
     }
 
     /// The panel lies on the third card, and the cards glow.

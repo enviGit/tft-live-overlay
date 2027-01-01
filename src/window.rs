@@ -326,6 +326,7 @@ impl App {
             Action::Update => {}
             Action::CheckVersion => engine.check_version(),
             Action::CheckLists => engine.check_lists(),
+            Action::Explain(_) => return Then::Nothing,
             Action::Quit => return Then::Quit,
         }
         Then::Refresh

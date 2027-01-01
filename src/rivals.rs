@@ -19,6 +19,10 @@ use crate::{
 const HUNTS: u32 = 4;
 /// More warnings at once would only hide each other.
 const THREATS: usize = 3;
+/// Most of those with two stars stay there.
+const EARLY: usize = 2;
+/// Only a champion that carries is worth nine copies.
+const CARRIES: usize = 2;
 /// With so many champions a player is on level 7 or 8, where expensive ones
 /// show up often.
 const LATE_BOARD: usize = 7;
@@ -48,6 +52,14 @@ pub struct Threat {
     pub copies: u32,
     /// So many copies in other hands make it impossible.
     pub stops: u32,
+}
+
+impl Threat {
+    /// There are two stars and nothing else yet. More copies may lie on the
+    /// bench, which the game does not tell.
+    pub fn is_early(&self) -> bool {
+        self.copies < HUNTS
+    }
 }
 
 /// A champion of the chosen comp that others hold as well.
@@ -199,7 +211,8 @@ pub fn threats(
             let of = guide.copies(names.champions[champion].cost);
             // Copies that nobody is seen with. Some may be on a bench.
             let free = of.saturating_sub(all);
-            if copies >= whole || copies >= HUNTS && copies + free >= whole {
+            let hunts = copies >= HUNTS || carries(player, champion, names);
+            if copies >= whole || hunts && copies + free >= whole {
                 found.push(Threat {
                     name: player.name.clone(),
                     champion,
@@ -210,8 +223,16 @@ pub fn threats(
         }
     }
     found.sort_by_key(|threat| std::cmp::Reverse(threat.copies));
-    found.truncate(THREATS);
+    let close = found.iter().filter(|threat| !threat.is_early()).count();
+    found.truncate(THREATS.min(close + EARLY));
     found
+}
+
+/// Whether somebody plays around a champion, with two stars and items on it.
+fn carries(player: &Player, champion: usize, names: &Names) -> bool {
+    let id = &names.champions[champion].id;
+    let mut units = player.units.iter().filter(|unit| unit.id == *id);
+    units.any(|unit| unit.stars >= 2 && unit.worn() >= CARRIES)
 }
 
 /// Champions of the comp that others hold, the most wanted first.
@@ -394,6 +415,26 @@ mod tests {
         // A single one of two stars is nothing special.
         players[0].units.pop();
         assert_eq!(seen(&players, 0), []);
+        // With items on it more copies may be on the bench. The pool has to
+        // have enough of them left.
+        players[0].units = vec![unit(&names, &expensive, 2, 2)];
+        assert_eq!(seen(&players, 0), [(at, 3, 2)]);
+        assert_eq!(seen(&players, 1), [(at, 3, 1)]);
+        assert_eq!(seen(&players, 2), []);
+        players[1].units = vec![unit(&names, &expensive, 2, 0)];
+        assert_eq!(seen(&players, 0), []);
+        // Of many such players only some are shown, after those who are closer.
+        let others = names.champions.iter().filter(|one| one.cost == 4).skip(1);
+        players.extend(others.take(3).map(|one| {
+            let units = vec![unit(&names, &one.name, 2, 3)];
+            player(&one.name, 30, units)
+        }));
+        assert_eq!(seen(&players, 0).len(), EARLY);
+        players[1].units.clear();
+        players[0].units.push(unit(&names, &expensive, 1, 0));
+        let found = seen(&players, 0);
+        assert_eq!((found.len(), found[0]), (THREATS, (at, 4, 2)));
+        players.truncate(2);
         // It is too late to stop this one.
         players[0].units = vec![unit(&names, &expensive, 3, 0)];
         assert_eq!(seen(&players, 1)[0].1, 9);

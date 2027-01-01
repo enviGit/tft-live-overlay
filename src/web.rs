@@ -1,5 +1,6 @@
 //! Comps from BunnyMuffins and TFTAcademy, which also grades augments and items,
-//! numbers from DoubleUpBuddy and tactics.tools, icons from Riot's Data Dragon.
+//! numbers from DoubleUpBuddy and tactics.tools, icons from Riot's Data Dragon,
+//! the name of the newest patch from TFTips.
 //! Everything runs on background threads, once: what was downloaded stays on
 //! disk. New versions of the program come from GitHub. Nothing about the player
 //! or the game is sent, except for `Web::guests`: it looks up the other players
@@ -7,7 +8,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
+    fmt, fs,
     path::PathBuf,
     sync::{
         Mutex,
@@ -52,6 +53,8 @@ const SHAPE: u64 = 6;
 const BUNNY: &str = "https://bunnymuffins.lol/meta/";
 const DUO: &str = "https://doubleupbuddy.com/builds/";
 const ICONS: &str = "https://ddragon.leagueoflegends.com/cdn";
+/// Riot's list counts the patches of League of Legends. TFT has its own names.
+const PATCHES: &str = "https://tftips.app/en/patches";
 const VERSIONS: &str = "https://ddragon.leagueoflegends.com/api/versions.json";
 /// Comps change with a patch, not during an evening.
 const MAX_AGE_SECS: u64 = 12 * 60 * 60;
@@ -90,8 +93,49 @@ pub enum News {
     List(usize, Look),
     /// The same for the question whether this is the newest version.
     Version(Look),
-    /// The newest patch, such as "16.24".
-    Patch(String),
+    /// A patch of TFT that is out, such as "19.2c".
+    Patch(Patch),
+    /// The newest data of Riot, such as "16.24".
+    Data(String),
+}
+
+/// The set, the patch and the letter of a small one in between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Patch(u32, u32, Option<char>);
+
+impl Patch {
+    /// The newest one on a page. Its name follows right after `before`.
+    fn newest(page: &str, before: &str) -> Option<Self> {
+        let places = page.match_indices(before);
+        let rest = places.map(|(at, _)| &page[at + before.len()..]);
+        rest.filter_map(Self::read).max()
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        let number = |text: &str| -> Option<(u32, usize)> {
+            let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+            Some((text[..digits].parse().ok()?, digits))
+        };
+        let (set, end) = number(text)?;
+        let rest = text[end..].strip_prefix('.')?;
+        let (patch, end) = number(rest)?;
+        let mut after = rest[end..].chars();
+        let letter = after.next().filter(char::is_ascii_lowercase);
+        let next = if letter.is_some() {
+            after.next()
+        } else {
+            rest[end..].chars().next()
+        };
+        let is_whole = next.is_none_or(|next| !next.is_alphanumeric());
+        is_whole.then_some(Self(set, patch, letter))
+    }
+}
+
+impl fmt::Display for Patch {
+    fn fmt(&self, to: &mut fmt::Formatter) -> fmt::Result {
+        write!(to, "{}.{}", self.0, self.1)?;
+        self.2.map_or(Ok(()), |letter| write!(to, "{letter}"))
+    }
 }
 
 /// Files of the lists from TFTAcademy, of the comps from BunnyMuffins, and of
@@ -185,9 +229,11 @@ impl Web {
             let names = Names::embedded();
             news(ACADEMY, academy(&json_of(answer)?, set, &names), &names)
         });
+        let sender = self.sender.clone();
         let own = self.list(BUNNY_LIST, set, BUNNY, forced, move |answer| {
             let names = Names::embedded();
             let page = String::from_utf8_lossy(answer);
+            tell_patch(&sender, &page, "Patch ");
             news(OWN, bunny::comps(&page, set, &names), &names)
         });
         let names = Names::embedded();
@@ -220,9 +266,12 @@ impl Web {
 
     /// The same for how comps do in Double Up.
     pub fn teams(&self, set: u64, forced: bool) -> Vec<Team> {
+        let sender = self.sender.clone();
         let kept = self.list(DUO_LIST, set, DUO, forced, move |answer| {
             let names = Names::embedded();
-            let teams = duo::teams(&String::from_utf8_lossy(answer), set, &names);
+            let page = String::from_utf8_lossy(answer);
+            tell_patch(&sender, &page, "Patch ");
+            let teams = duo::teams(&page, set, &names);
             let data = teams.iter().map(|team| team.save(&names)).collect();
             (!teams.is_empty()).then_some((data, News::Teams(teams)))
         });
@@ -366,14 +415,18 @@ impl Web {
         });
     }
 
-    /// Asks which patch the game has.
+    /// Asks which patch the game has, and whether Riot has newer data than the
+    /// program.
     pub fn patch(&self) {
         let sender = self.sender.clone();
         spawn(move || {
+            if let Some(page) = download(&fresh(PATCHES)) {
+                tell_patch(&sender, &String::from_utf8_lossy(&page), "/patches/");
+            }
             let versions = download_json(&fresh(VERSIONS));
             let newest = versions.as_ref().and_then(|all| all[0].as_str());
             if let Some(newest) = newest {
-                let _ = sender.send(News::Patch(patch_of(newest)));
+                let _ = sender.send(News::Data(patch_of(newest)));
             }
         });
     }
@@ -422,6 +475,12 @@ impl Web {
             }
             let _ = sender.send(News::Icons(icons));
         });
+    }
+}
+
+fn tell_patch(sender: &Sender<News>, page: &str, before: &str) {
+    if let Some(patch) = Patch::newest(page, before) {
+        let _ = sender.send(News::Patch(patch));
     }
 }
 
@@ -540,6 +599,19 @@ mod tests {
         assert!(!now.is_over() && done(1).is_over() && Look::Failed.is_over());
         assert!(!done(super::now()).is_over());
         assert_eq!(patch_of("16.24.1"), "16.24");
+        let list = r#"<a href="/patches/19.2c">Patch 19.2c</a><a href="/patches/19.2b">
+            <a href="/patches/19.2"> <a href="/patches/19.10x1"> <a href="/patches/all">"#;
+        let newest = |page: &str, before| {
+            let patch = Patch::newest(page, before);
+            patch.map(|patch| patch.to_string())
+        };
+        assert_eq!(newest(list, "/patches/").as_deref(), Some("19.2c"));
+        let title = "Meta Snapshot Patch 19.2b - Patch notes";
+        assert_eq!(newest(title, "Patch ").as_deref(), Some("19.2b"));
+        assert_eq!(newest("Patch 19.10", "Patch ").as_deref(), Some("19.10"));
+        assert_eq!(newest("Patch of today", "Patch "), None);
+        let [old, small, new] = ["19.2", "19.2a", "19.10"].map(Patch::read);
+        assert!(old < small && small < new);
     }
 
     #[test]

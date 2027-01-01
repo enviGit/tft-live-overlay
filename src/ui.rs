@@ -31,6 +31,7 @@ pub const GREY: Color = rgb(0x98_989D);
 const DARK: Color = rgb(0x1C_1C1E);
 const FILL: Color = rgb(0x78_7880);
 const CARD: Color = WHITE.fade(0.075);
+const TIP: Color = rgb(0x3A_3A3C);
 const LINE: Color = WHITE.fade(0.085);
 
 /// Signs of the system's icon font, the same in Windows 10 and 11.
@@ -44,6 +45,7 @@ pub mod sign {
     pub const DOWN: char = '\u{e70d}';
     pub const SUN: char = '\u{e706}';
     pub const GEAR: char = '\u{e713}';
+    pub const INFO: char = '\u{e946}';
     pub const LEVEL: char = '\u{e74a}';
     pub const NEXT: char = '\u{e76c}';
     pub const PEOPLE: char = '\u{e716}';
@@ -62,7 +64,6 @@ pub enum Screen {
     Comps,
     /// The guide of the chosen comp.
     Guide,
-    Unlocks,
     /// Everything to look up, on tabs.
     Sheets,
     /// What is special in this match.
@@ -122,6 +123,8 @@ pub enum Action {
     CheckVersion,
     /// Downloads comps and grades again.
     CheckLists,
+    /// Only for the mouse on it: one of the `tips` of the screen shows up.
+    Explain(usize),
     Quit,
 }
 
@@ -280,6 +283,8 @@ pub struct Row {
     sub: String,
     /// Small signs below the text, as many as fit in one line.
     marks: Vec<Mark>,
+    /// Shows up with the mouse on a small sign behind the title.
+    tip: String,
     trail: Vec<Trail>,
     action: Option<Action>,
 }
@@ -293,6 +298,7 @@ impl Row {
             strong: false,
             sub: String::new(),
             marks: Vec::new(),
+            tip: String::new(),
             trail: Vec::new(),
             action: None,
         }
@@ -316,6 +322,11 @@ impl Row {
 
     pub fn color(mut self, color: Color) -> Self {
         self.color = color;
+        self
+    }
+
+    pub fn tip(mut self, tip: impl Into<String>) -> Self {
+        self.tip = tip.into();
         self
     }
 
@@ -343,7 +354,47 @@ impl Row {
 pub struct Part {
     pub ops: Vec<Op>,
     pub zones: Vec<Zone>,
+    /// Words that show up with the mouse on their sign.
+    pub tips: Vec<String>,
     pub height: f32,
+}
+
+/// Room around the words of a tip.
+const TIP_PAD: f32 = 10.0;
+
+/// The words of a tip on top of everything else. `sign` is the upper and the
+/// lower edge of its sign, `height` that of the panel.
+pub fn bubble(text: &str, sign: [f32; 2], height: f32) -> Vec<Op> {
+    let width = CARD_WIDTH - 2.0 * TIP_PAD;
+    let [_, high] = measure(text, Font::Small, Some(width));
+    let (high, [upper, lower]) = (high + 2.0 * TIP_PAD, sign);
+    let y = if lower + high + EDGE <= height {
+        lower
+    } else {
+        (upper - high).max(EDGE)
+    };
+    let at = Rect::new(EDGE, y, CARD_WIDTH, high);
+    vec![
+        Op::Box {
+            at,
+            radius: TIP_PAD,
+            color: TIP,
+        },
+        Op::Frame {
+            at,
+            radius: TIP_PAD,
+            color: WHITE.fade(0.18),
+            line: 1.0,
+        },
+        Op::Text {
+            at: at.inset(TIP_PAD),
+            text: text.to_owned(),
+            font: Font::Small,
+            color: WHITE.fade(0.86),
+            align: Align::Left,
+            wrap: true,
+        },
+    ]
 }
 
 /// The whole panel. The body scrolls under the head.
@@ -493,6 +544,27 @@ impl Part {
         self.height += 23.0;
     }
 
+    /// A heading with a sign that explains it.
+    pub fn heading_with(&mut self, text: &str, tip: String) {
+        let [width, _] = measure(text, Font::SmallStrong, None);
+        let middle = self.height + 10.0;
+        self.heading(text);
+        self.info(EDGE + PAD + width, middle, tip);
+    }
+
+    /// The sign of a tip, right behind a text that ends at `x`.
+    fn info(&mut self, x: f32, middle: f32, tip: String) {
+        let at = Rect::new(x + 2.0, middle - 11.0, 22.0, 22.0);
+        self.sign(at, sign::INFO, 12, SECOND);
+        self.zones.push(Zone {
+            at,
+            action: Action::Explain(self.tips.len()),
+            light: at,
+            radius: at.w / 2.0,
+        });
+        self.tips.push(tip);
+    }
+
     /// A heading that matters as much as what follows, such as a price.
     pub fn step(&mut self, text: &str) {
         let width = CARD_WIDTH - 2.0 * PAD;
@@ -627,6 +699,10 @@ impl Part {
                 light: at.inset(3.0),
                 radius: CARD_RADIUS - 3.0,
             });
+        }
+        if !row.tip.is_empty() {
+            let [width, _] = measure(&row.title, font, None);
+            self.info(start + width, y + title / 2.0, row.tip.clone());
         }
         let mut end = right - PAD;
         for one in row.trail.iter().rev() {
