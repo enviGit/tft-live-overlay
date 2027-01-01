@@ -334,7 +334,7 @@ fn size(area: &RECT) -> (f32, f32) {
     (fit, lines * fit / LINES)
 }
 
-fn overlap(a: &RECT, b: &RECT) -> bool {
+pub fn overlap(a: &RECT, b: &RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
@@ -542,6 +542,8 @@ pub struct Eyes {
     raw_gold: Option<u32>,
     /// Where the names of the augments are. Everything else on the cards moves.
     names_of_offer: Option<Part>,
+    /// The names look as they did when all of them were read.
+    is_offer_still: bool,
     /// An anvil or a chest is open.
     choosing: bool,
     /// Above zero while the board of somebody else is in sight.
@@ -573,6 +575,7 @@ impl Eyes {
             quick_gold: Strip::default(),
             raw_gold: None,
             names_of_offer: None,
+            is_offer_still: false,
             choosing: false,
             away: 0,
             looks: 0,
@@ -588,6 +591,7 @@ impl Eyes {
         self.told = 0.0;
         self.dragging = false;
         self.names_of_offer = None;
+        self.is_offer_still = false;
         (self.choosing, self.away) = (false, 0);
         (self.glance, self.kept) = (Glance::default(), None);
         self.raw_gold = None;
@@ -666,6 +670,12 @@ impl Eyes {
         Ok(())
     }
 
+    /// Whether all three cards were there in the last look and none of them
+    /// moved. They fade as soon as one is taken.
+    pub fn is_offer_still(&self) -> bool {
+        self.is_offer_still
+    }
+
     /// Neither the round nor the gold was found in this match so far.
     pub fn is_lost(&self) -> bool {
         self.clear.is_none() && self.blind > 100
@@ -692,6 +702,8 @@ impl Eyes {
         let free = |part: Part| own.is_none_or(|own| !overlap(&place(&area, part), own));
         let mut seen = Vec::new();
         self.looks = self.looks.wrapping_add(1);
+
+        self.is_offer_still = false;
 
         // The two strips with numbers. Text on a larger screen has more pixels
         // than are needed.
@@ -1075,6 +1087,9 @@ impl Eyes {
         let small = small.without(&place(area, part), own);
         let look = small.names_only(part).look(12);
         let misses = self.watches.offer.misses;
+        self.is_offer_still = self.names_of_offer.is_some()
+            && misses == 0
+            && !differ(&self.watches.offer.read, &look);
         // The same text will not turn into names by reading it again.
         let longest = if misses < TRIES {
             2 * HASTE
@@ -1473,7 +1488,7 @@ fn short_name(text: &str, names: &Names) -> Option<usize> {
         let same = letters
             .chunks_exact(length.max(1))
             .all(|part| part == &letters[..length]);
-        let whole = length >= 2 && letters.len() % 4 == 0 && same;
+        let whole = length >= 2 && letters.len().is_multiple_of(4) && same;
         names.closest(&whole.then(|| letters[..length].iter().collect::<String>())?)
     })
 }

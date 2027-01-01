@@ -41,9 +41,6 @@ pub enum Switch {
 /// Keys that may sell in the game. Windows knows them by the same numbers.
 pub const KEYS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-/// Sizes of the panel.
-pub const SCALES: [f32; 3] = [0.88, 1.0, 1.16];
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// See `Comp::key`.
@@ -79,8 +76,8 @@ pub struct Settings {
     pub transitions: bool,
     /// The code of one of `LANGUAGES`.
     pub language: &'static str,
-    /// Place in `SCALES`.
-    pub size: usize,
+    /// Everything side by side in a window for a second monitor.
+    pub wide: bool,
     /// The first steps and the plan in one line each.
     pub compact: bool,
     /// Only a narrow bar with the most important numbers.
@@ -92,6 +89,8 @@ pub struct Settings {
     pub sell_key: Option<u8>,
     /// Where the window was dragged to.
     pub place: Option<[i32; 2]>,
+    /// The same for the wide one.
+    pub wide_place: Option<[i32; 2]>,
     /// Whether narrow views keep the right edge of the panel in its place.
     pub right: Option<bool>,
 }
@@ -116,12 +115,13 @@ impl Default for Settings {
             animations: true,
             transitions: true,
             language: LANGUAGES[0].code,
-            size: 1,
+            wide: false,
             compact: false,
             small: false,
             every_rival: false,
             sell_key: None,
             place: None,
+            wide_place: None,
             right: None,
         }
     }
@@ -189,26 +189,35 @@ impl Settings {
         }
     }
 
-    /// How much of the match is on show: 0 for everything, 1 for the compact
-    /// view and 2 for the bar.
+    /// How much of the match is on show: 0 for the whole panel, 1 for the
+    /// compact view, 2 for the bar and 3 for the wide window.
     pub fn view(&self) -> usize {
         if self.small {
             2
+        } else if self.wide {
+            3
         } else {
             usize::from(self.compact)
         }
     }
 
-    /// The bar remembers what it unfolds to.
+    /// The bar remembers what it unfolds to. Only the wide window has a place
+    /// of its own, and the other three lie on the game.
     pub fn set_view(&mut self, view: usize) {
         self.small = view == 2;
+        self.wide = view == 3;
         if !self.small {
             self.compact = view == 1;
         }
     }
 
-    pub fn scale(&self) -> f32 {
-        SCALES[self.size.min(SCALES.len() - 1)]
+    /// Remembers where the player dragged the window to.
+    pub fn keep_place(&mut self, place: [i32; 2], is_right: bool) {
+        if self.wide {
+            self.wide_place = Some(place);
+        } else {
+            (self.place, self.right) = (Some(place), Some(is_right));
+        }
     }
 
     fn parse(data: &Value, default: &Self) -> Self {
@@ -217,7 +226,10 @@ impl Settings {
             let key = value.as_str()?.bytes().next()?;
             KEYS.as_bytes().contains(&key).then_some(key)
         };
-        let corner = |axis: usize| i32::try_from(data["place"][axis].as_i64()?).ok();
+        let corner = |key: &str| {
+            let side = |axis: usize| i32::try_from(data[key][axis].as_i64()?).ok();
+            Some([side(0)?, side(1)?])
+        };
         // The first versions knew only Polish besides English.
         let before = if data["polish"] == true { "pl" } else { "" };
         let language = data["language"].as_str().unwrap_or(before);
@@ -240,9 +252,7 @@ impl Settings {
             animations: switch("animations", default.animations),
             transitions: switch("transitions", default.transitions),
             language: LANGUAGES[place(language)].code,
-            size: data["size"]
-                .as_u64()
-                .map_or(default.size, |size| size as usize),
+            wide: switch("wide", default.wide),
             compact: switch("compact", default.compact),
             small: switch("small", default.small),
             every_rival: switch("every_rival", default.every_rival),
@@ -251,7 +261,8 @@ impl Settings {
                 // Up to 0.5.0 this was E for everybody who had not chosen one.
                 None => key(&data["sell_key"]).filter(|key| *key != b'E'),
             },
-            place: corner(0).zip(corner(1)).map(<[i32; 2]>::from),
+            place: corner("place"),
+            wide_place: corner("wide_place"),
             right: data["right"].as_bool(),
         }
     }
@@ -273,12 +284,13 @@ impl Settings {
             "animations": self.animations,
             "transitions": self.transitions,
             "language": self.language,
-            "size": self.size,
+            "wide": self.wide,
             "compact": self.compact,
             "small": self.small,
             "every_rival": self.every_rival,
             "sells_with": self.sell_key.map(|key| char::from(key).to_string()),
             "place": self.place,
+            "wide_place": self.wide_place,
             "right": self.right,
         })
     }
@@ -322,6 +334,25 @@ mod tests {
     }
 
     #[test]
+    fn the_wide_window_has_a_place_of_its_own() {
+        let mut settings = Settings::default();
+        settings.keep_place([40, 50], true);
+        settings.set_view(3);
+        settings.keep_place([2000, 60], false);
+        assert_eq!(settings.view(), 3);
+        assert_eq!(
+            (settings.place, settings.right),
+            (Some([40, 50]), Some(true))
+        );
+        assert_eq!(settings.wide_place, Some([2000, 60]));
+        // Folded it stays where it is, while the bar lies on the game.
+        settings.small = true;
+        assert!(settings.wide && settings.view() == 2);
+        settings.set_view(2);
+        assert!(!settings.wide && settings.view() == 2);
+    }
+
+    #[test]
     fn settings_survive_and_gaps_are_filled() {
         let chosen = Settings {
             comp: Some("BunnyMuffins/Test".into()),
@@ -332,10 +363,11 @@ mod tests {
             shots: true,
             transitions: false,
             language: "pl",
-            size: 2,
+            wide: true,
             compact: true,
             small: true,
             place: Some([-1200, 40]),
+            wide_place: Some([1930, -80]),
             right: Some(true),
             sell_key: Some(b'E'),
             ..Settings::default()
@@ -352,8 +384,8 @@ mod tests {
         assert!(earlier.advice && earlier.rivals);
         let polish = Settings::parse(&json!({ "polish": true }), &default);
         assert_eq!((default.language, polish.language), ("en", "pl"));
-        let odd = Settings::parse(&json!({ "size": 9 }), &default);
-        assert_eq!(odd.scale(), SCALES[2]);
+        let odd = Settings::parse(&json!({ "place": [7], "size": 9 }), &default);
+        assert_eq!(odd, default);
         let key = |data| Settings::parse(&data, &default).sell_key;
         assert_eq!(key(json!({ "sells_with": "\u{e9}" })), None);
         assert_eq!(key(json!({ "sells_with": null, "sell_key": "S" })), None);

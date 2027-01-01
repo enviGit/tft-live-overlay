@@ -10,6 +10,7 @@ mod augments;
 mod bench;
 mod board;
 mod bunny;
+mod choosing;
 mod client;
 mod coach;
 mod digits;

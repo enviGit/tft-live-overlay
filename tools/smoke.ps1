@@ -40,6 +40,12 @@ public static class Native {
     SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(200);
     SetCursorPos(toX, toY); System.Threading.Thread.Sleep(200); mouse_event(4, 0, 0, 0, IntPtr.Zero);
   }
+  // Over before the program hears of its first step.
+  public static void Flick(int x, int y, int toY) {
+    SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero);
+    for (int step = 1; step <= 4; step++) SetCursorPos(x, y + (toY - y) * step / 4);
+    mouse_event(4, 0, 0, 0, IntPtr.Zero);
+  }
   public static void Point(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, IntPtr.Zero); }
   public static void Wheel(int steps) { mouse_event(0x800, 0, 0, unchecked((uint)(steps * 120)), IntPtr.Zero); }
   [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
@@ -493,8 +499,11 @@ try {
     Expect "the second choice is over" { param($s) $null -eq $s.offer -and @($s.augments).Count -eq 0 }
     Move-Panel 300 0; Show-InPictures $false
     # Two augments that change the plan: two tanks in front, and a shuffled bench.
+    # A round has one of them, so the second one comes later.
     $places = (Get-State).stands
-    foreach ($taken in @("Twin Guardians", "Cooking Pot", "Iron Assets"), @("Pandora's Items", "Trade Sector", "Solo Plate")) {
+    foreach ($offer in @("3-2", "Twin Guardians", "Cooking Pot", "Iron Assets"), @("3-3", "Pandora's Items", "Trade Sector", "Solo Plate")) {
+        $now, $taken = $offer
+        Set-Round $now; Expect "round $now of the offer" { param($s) $s.round -eq $now }
         Set-Dark $true
         foreach ($at in 0..2) { $cards[$at].Text = $taken[$at]; $texts[$at].Text = "Gain 3 gold now." }
         Expect "$($taken[0]) on offer" { param($s) $s.offer -and $s.offer[0] -and $s.offer[0][0] -eq $taken[0] }
@@ -671,6 +680,17 @@ try {
     Push "Open(Guide)"; Save-Panel "guide"
     Expect "two variants in the guide" { param($s) @($s.panel.zones | Where-Object { $_[0] -like "Comp(Some(*" }).Count -eq 2 }
     Save-Scrolled "guide-2"; Save-Scrolled "guide-3"; Push "Back"
+    # Every pull counts, however quick it is. Only the upper part moves the window.
+    Push "Open(Guide)"; $panel = (Get-State).panel
+    foreach ($pull in 1..4) {
+        [Native]::Flick($panel.place[0] + 150, $panel.place[1] + 400, $panel.place[1] + 320)
+        Expect "pull $pull" { param($s) [Math]::Abs($s.panel.scroll - 80 * $pull) -lt 1 } 3
+    }
+    Expect "the same screen in the same place" { param($s) $s.panel.screen -eq "Guide" -and $s.panel.place -join "," -eq ($panel.place -join ",") }
+    Push "Back"; Push "Open(Settings)"; Push "Open(Languages)"; $panel = (Get-State).panel
+    [Native]::Drag($panel.place[0] + 150, $panel.place[1] + 100, $panel.place[0] + 90, $panel.place[1] + 180); Wait-Pumping 500
+    Expect "a short list does not move the window" { param($s) -not $s.panel.scrolls -and $s.panel.screen -eq "Languages" -and $s.panel.place -join "," -eq ($panel.place -join ",") }
+    Push "Back"; Push "Back"
     Push "Fold"; Expect "a narrow bar" { param($s) $s.panel.size[1] -eq 40 }
     Save-Panel "bar"; Push "Fold"; Expect "the whole panel" { param($s) $s.panel.size[1] -gt 200 }
     # The same match in the other views. Each keeps its edge of the screen.
@@ -684,6 +704,19 @@ try {
     Push "Fold"; Expect "the compact view again" { param($s) $s.panel.size[1] -gt 100 -and $s.panel.size[0] -lt $whole.size[0] }
     Push "Open(Settings)"; Save-Panel "settings-view"; Push "View(0)"; Push "Back"
     Expect "everything again" { param($s) $s.panel.size[0] -eq $whole.size[0] }
+    # The window for a second monitor. Without one it starts in the middle.
+    Push "Open(Settings)"; Push "View(3)"
+    Expect "the wide window" { param($s) $s.panel.size[0] -eq 932 -and $s.panel.place -join "," -eq "494,54" }
+    Save-Panel "wide-settings"; Push "Back"; Save-Panel "wide"; Save-Panel "wide-tip" "Explain(0)"
+    Push "Open(Guide)"; Save-Panel "wide-guide"; Push "Open(Comps)"; Save-Panel "wide-comps"; Go-Home
+    Push "Open(Sheets)"; Save-Panel "wide-sheets"; Push "Back"
+    Move-Panel 40 10
+    Expect "a place of its own" { param($s) $s.panel.place -join "," -eq "534,64" -and (Get-Content (Join-Path $beside "tft-live-settings.json") -Raw | ConvertFrom-Json).wide_place -join "," -eq "534,64" }
+    Push "Fold"; Expect "a bar in the place of the wide window" { param($s) $s.panel.size[1] -eq 40 -and $s.panel.place -join "," -eq "534,64" }
+    Push "Fold"; Expect "the wide window again" { param($s) $s.panel.size[0] -eq 932 }
+    Push "Open(Settings)"; Push "View(0)"; Push "Back"
+    Expect "the panel in its own place" { param($s) $s.panel.size[0] -eq $whole.size[0] -and $s.panel.place[0] -eq $whole.place[0] }
+    [Native]::Point(20, 1000)
 
     # A player who rolls does not wait until the shop was read.
     function Set-Shop([string[]]$Names) { foreach ($at in 0..4) { $shop[$at].Text = $Names[$at] } }
@@ -915,7 +948,7 @@ try {
     Push "CheckLists"; Expect "the lists again" { param($s) Test-Since $s.lists $since } 20
     Push "CheckVersion"; Expect "the version again" { param($s) (Test-Since $s.version $since) -or $s.version -eq "Failed" -or $s.update } 20
     "Version: $((Get-State).version)"
-    Save-Scrolled "updates"; Save-Panel "tip-license" "Explain(2)"; Push "Back"
+    Save-Scrolled "updates"; Save-Panel "tip-license" "Explain(4)"; Push "Back"
     Close-Program "after the download"
     if (Test-Path (Join-Path $beside "tft-live-report.txt")) { $failed += "a report was written" }
 

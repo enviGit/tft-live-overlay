@@ -52,8 +52,8 @@ FOUR = [
 # Hands of Twisted Fate: name, what has to be in the shop. English, Polish.
 HANDS = {
     "pair": (
-        ("Fewer than 3 of the same cost", "? A 3-star Twisted Fate gives 100 gold"),
-        ("Mniej niż 3 o tym samym koszcie", "? Twisted Fate na 3* daje 100 golda"),
+        ("Fewer than 3 of the same cost", "? The description promises 100 gold with a 3-star Twisted Fate, after a refresh in the same round and in a fight against a player. In our own tries it did not come, so do not count on it."),
+        ("Mniej niż 3 o tym samym koszcie", "? Opis obiecuje 100 golda z Twisted Fate na 3*, po odświeżeniu sklepu w tej samej rundzie i w walce z graczem. W naszych próbach gold nie przyszedł, więc na niego nie licz."),
     ),
     "three": (
         ("3 of the same cost", "Three different 4-costs, for example"),

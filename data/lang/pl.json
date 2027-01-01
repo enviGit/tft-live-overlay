@@ -656,7 +656,6 @@
   "Transparency": "Przezroczystość",
   "Animations": "Animacje",
   "Transitions": "Przejścia między ekranami",
-  "Size": "Rozmiar",
   "Language": "Język",
   "Visible in screenshots": "Widoczne na zrzutach",
   "While screenshots show the panel, the program cannot read what lies under it.": "Gdy okienko widać na zrzutach, program nie czyta tego, co pod nim leży.",
@@ -715,9 +714,6 @@
   " and ": " i ",
   "{name} needs {missing}": "{name}: brakuje {missing}",
   "{missing} gold missing": "Brakuje {missing} zł",
-  "Small": "Mały",
-  "Medium": "Średni",
-  "Large": "Duży",
   "Fewer than 3 of the same cost": "Mniej niż 3 o tym samym koszcie",
   "1 gold": "1 zł",
   "3 of the same cost": "3 o tym samym koszcie",
@@ -1180,6 +1176,7 @@
   "Which one did you take?": "Który wzięty?",
   "The program takes the card that your pointer was on. Choose another one if it is wrong.": "Program przyjmuje kartę, na której był kursor. Jeśli się pomylił, wybierz inną.",
   "Hold on to {item}": "Zachowaj: {item}",
+  "Hold on to this component": "Zachowaj ten komponent",
   "Put it on {name}.": "Załóż na: {name}.",
   "What stays on the bench changes every round.": "To, co zostaje na ławce, zmienia się co rundę.",
   "{item} frees a place": "{item} zwalnia miejsce",
@@ -1221,12 +1218,15 @@
   "Full": "Pełny",
   "Compact": "Zwarty",
   "Bar": "Pasek",
+  "Wide": "Szeroki",
   "View": "Widok",
+  "Full, Compact and Bar lie on the game. Wide is a window for a second monitor, with everything side by side.": "Pełny, Zwarty i Pasek leżą na grze. Szeroki to okno na drugi monitor, ze wszystkim obok siebie.",
   "For the next round": "Na następną rundę",
   "From the next carousel": "Z następnej karuzeli",
   "Take {name}": "Weź: {name}",
+  "Take this item": "Weź ten item",
   "The best of these": "Najlepszy wybór z tych",
-  "? A 3-star Twisted Fate gives 100 gold": "? Twisted Fate na 3* daje 100 golda",
-  "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? Tempo jest w plikach gry. Sam sposób znamy tylko od graczy, Riot go nie potwierdził."
+  "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? Tempo jest w plikach gry. Sam sposób znamy tylko od graczy, Riot go nie potwierdził.",
+  "? The description promises 100 gold with a 3-star Twisted Fate, after a refresh in the same round and in a fight against a player. In our own tries it did not come, so do not count on it.": "? Opis obiecuje 100 golda z Twisted Fate na 3*, po odświeżeniu sklepu w tej samej rundzie i w walce z graczem. W naszych próbach gold nie przyszedł, więc na niego nie licz."
  }
 }

@@ -15,6 +15,13 @@ const CARD_RADIUS: f32 = 13.0;
 /// Inside of a card, left and right.
 const PAD: f32 = 12.0;
 const GAP: f32 = 10.0;
+/// From one column of the wide window to the next one.
+const COLUMN: f32 = CARD_WIDTH + GAP;
+pub const COLUMNS: usize = 3;
+/// The window for a second monitor.
+pub const WIDE: f32 = WIDTH + (COLUMNS - 1) as f32 * COLUMN;
+/// A longer list goes on in the next column.
+const ROWS: usize = 8;
 /// Pictures at the start of a row.
 const LEAD: f32 = 30.0;
 const SLIM_LEAD: f32 = 24.0;
@@ -104,7 +111,6 @@ pub enum Action {
     View(usize),
     EveryRival,
     Toggle(Switch),
-    Size(usize),
     /// A place in `LANGUAGES`.
     Language(usize),
     /// The key that sells, or None for the one that the game has.
@@ -143,6 +149,16 @@ pub struct Zone {
     /// Of the light that shows up under the mouse.
     pub light: Rect,
     pub radius: f32,
+}
+
+impl Zone {
+    fn moved(self, x: f32, y: f32) -> Self {
+        Self {
+            at: self.at.moved(x, y),
+            light: self.light.moved(x, y),
+            ..self
+        }
+    }
 }
 
 pub fn cost_color(cost: u8) -> Color {
@@ -236,7 +252,6 @@ pub enum Trail {
     Champion(String, u8, f32),
     /// Whether a comp is pinned, and its place in the guide.
     Pin(bool, usize),
-    Choice(Vec<(&'static str, bool, Action)>),
 }
 
 /// The shop sells champions for 1 to 5 gold.
@@ -255,16 +270,8 @@ impl Trail {
             Self::Switch(_) => 40.0,
             Self::Tier(_) | Self::Pin(..) | Self::Champion(..) => 22.0,
             Self::Items(items) => items.len() as f32 * (ITEM + 3.0) - 3.0,
-            Self::Choice(all) => {
-                let widths = all.iter().map(|(text, ..)| choice_width(text));
-                widths.sum::<f32>() + 4.0
-            }
         }
     }
-}
-
-fn choice_width(text: &str) -> f32 {
-    measure(text, Font::SmallStrong, None)[0] + 18.0
 }
 
 /// A trait with the number of its champions, in the colour of its step.
@@ -378,6 +385,17 @@ impl Row {
         &self.lead
     }
 
+    /// The item in front of the row and the champion at its end.
+    pub fn item_for(&self) -> Option<(&str, &str)> {
+        let Lead::Item(item) = &self.lead else {
+            return None;
+        };
+        self.trail.iter().find_map(|one| match one {
+            Trail::Champion(id, ..) => Some((&**item, &**id)),
+            _ => None,
+        })
+    }
+
     pub fn portraits(mut self, portraits: Vec<Portrait>) -> Self {
         self.portraits = portraits;
         self
@@ -417,6 +435,27 @@ impl Row {
 
 // --------------------------------------------------------------------- parts
 
+/// How much room a part has from left to right.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Span {
+    /// With low rows, for the compact view.
+    Slim,
+    #[default]
+    Usual,
+    /// As wide as all columns together.
+    Wide,
+}
+
+/// The start of a heading or a card, where another column can begin.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Block {
+    op: usize,
+    zone: usize,
+    top: f32,
+    /// What follows belongs to it.
+    is_heading: bool,
+}
+
 /// Drawings from top to bottom, with the places to click.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
@@ -425,25 +464,29 @@ pub struct Part {
     /// Words that show up with the mouse on their sign.
     pub tips: Vec<String>,
     pub height: f32,
-    /// Narrow, with low rows, for the compact view.
-    pub slim: bool,
+    pub span: Span,
+    /// Becomes several columns, so long lists are cut into pieces.
+    pub is_flowing: bool,
+    blocks: Vec<Block>,
 }
 
 /// Room around the words of a tip.
 const TIP_PAD: f32 = 10.0;
 
-/// The words of a tip on top of everything else. `sign` is the upper and the
-/// lower edge of its sign, `height` that of the panel.
-pub fn bubble(text: &str, sign: [f32; 2], height: f32) -> Vec<Op> {
+/// The words of a tip on top of everything else, in the column of their sign.
+/// `height` is that of the panel.
+pub fn bubble(text: &str, sign: Rect, height: f32) -> Vec<Op> {
     let width = CARD_WIDTH - 2.0 * TIP_PAD;
     let [_, high] = measure(text, Font::Small, Some(width));
-    let (high, [upper, lower]) = (high + 2.0 * TIP_PAD, sign);
+    let high = high + 2.0 * TIP_PAD;
+    let (upper, lower) = (sign.y, sign.y + sign.h);
+    let column = ((sign.x - EDGE) / COLUMN).floor().max(0.0);
     let y = if lower + high + EDGE <= height {
         lower
     } else {
         (upper - high).max(EDGE)
     };
-    let at = Rect::new(EDGE, y, CARD_WIDTH, high);
+    let at = Rect::new(EDGE + column * COLUMN, y, CARD_WIDTH, high);
     vec![
         Op::Box {
             at,
@@ -475,6 +518,36 @@ pub struct Scene {
     pub body: Part,
 }
 
+/// Where each column begins when blocks with these upper edges, and the end
+/// after them, are spread so that the longest column is as short as possible.
+fn starts_of_columns(tops: &[f32]) -> Vec<usize> {
+    let count = tops.len() - 1;
+    let spread = |most: f32| {
+        let mut starts = vec![0];
+        for at in 1..count {
+            let first = tops[*starts.last().expect("never empty")];
+            if tops[at + 1] - first > most {
+                starts.push(at);
+            }
+        }
+        starts
+    };
+    let heights = tops.windows(2).map(|two| two[1] - two[0]);
+    let (mut low, mut high) = (heights.fold(0.0, f32::max), tops[count] - tops[0]);
+    if spread(low).len() <= COLUMNS {
+        return spread(low);
+    }
+    while high - low > 1.0 {
+        let middle = f32::midpoint(low, high);
+        if spread(middle).len() <= COLUMNS {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    spread(high)
+}
+
 /// A card that is still growing.
 pub struct Card {
     op: usize,
@@ -483,8 +556,102 @@ pub struct Card {
 }
 
 impl Part {
+    pub fn new(span: Span) -> Self {
+        Self {
+            span,
+            ..Self::default()
+        }
+    }
+
+    /// One that `flow` makes columns of.
+    pub fn flowing() -> Self {
+        Self {
+            is_flowing: true,
+            ..Self::default()
+        }
+    }
+
     pub fn width(&self) -> f32 {
-        if self.slim { SLIM } else { WIDTH }
+        match self.span {
+            Span::Slim => SLIM,
+            Span::Usual => WIDTH,
+            Span::Wide => WIDE,
+        }
+    }
+
+    /// A heading keeps the card below it.
+    fn begin(&mut self, is_heading: bool) {
+        if self.blocks.last().is_some_and(|last| last.is_heading) && !is_heading {
+            if let Some(last) = self.blocks.last_mut() {
+                last.is_heading = false;
+            }
+            return;
+        }
+        self.blocks.push(Block {
+            op: self.ops.len(),
+            zone: self.zones.len(),
+            top: self.height,
+            is_heading,
+        });
+    }
+
+    /// Puts parts next to each other, each of them in a column of its own.
+    pub fn beside(parts: impl IntoIterator<Item = Self>) -> Self {
+        let mut all = Self::new(Span::Wide);
+        for (place, part) in parts.into_iter().enumerate() {
+            all.join(part, [place as f32 * COLUMN, 0.0]);
+        }
+        all
+    }
+
+    /// Adds the drawings of another part at a place.
+    fn join(&mut self, part: Self, [x, y]: [f32; 2]) {
+        let known = self.tips.len();
+        self.height = self.height.max(y + part.height);
+        let ops = part.ops.into_iter().map(|op| op.moved(x, y));
+        self.ops.extend(ops);
+        self.zones.extend(part.zones.into_iter().map(|zone| Zone {
+            action: match zone.action {
+                Action::Explain(tip) => Action::Explain(known + tip),
+                action => action,
+            },
+            ..zone.moved(x, y)
+        }));
+        self.tips.extend(part.tips);
+    }
+
+    /// Spreads everything over the columns, from top to bottom and then to the
+    /// right, so that the longest one is as short as possible.
+    pub fn flow(mut self) -> Self {
+        let mut blocks = std::mem::take(&mut self.blocks);
+        if blocks.first().is_none_or(|first| first.op > 0) {
+            blocks.insert(0, Block::default());
+        }
+        blocks[0].top = 0.0;
+        let end = Block {
+            op: self.ops.len(),
+            zone: self.zones.len(),
+            top: self.height,
+            is_heading: false,
+        };
+        let tops: Vec<f32> = blocks.iter().chain([&end]).map(|one| one.top).collect();
+        let starts = starts_of_columns(&tops);
+        let mut all = Self {
+            tips: self.tips,
+            ..Self::new(Span::Wide)
+        };
+        let (mut ops, mut zones) = (self.ops.into_iter(), self.zones.into_iter());
+        for (place, first) in starts.iter().enumerate() {
+            let from = blocks[*first];
+            let to = starts.get(place + 1).map_or(end, |next| blocks[*next]);
+            let (x, y) = (place as f32 * COLUMN, -from.top);
+            let ops = ops.by_ref().take(to.op - from.op);
+            all.ops.extend(ops.map(|op| op.moved(x, y)));
+            let zones = zones.by_ref().take(to.zone - from.zone);
+            all.zones.extend(zones.map(|zone| zone.moved(x, y)));
+            all.height = all.height.max(to.top - from.top);
+        }
+        all
     }
 
     fn card_width(&self) -> f32 {
@@ -639,6 +806,7 @@ impl Part {
     }
 
     pub fn heading(&mut self, text: &str) {
+        self.begin(true);
         let at = Rect::new(
             EDGE + PAD,
             self.height + 2.0,
@@ -681,6 +849,7 @@ impl Part {
 
     /// A heading that matters as much as what follows, such as a price.
     pub fn step(&mut self, text: &str) {
+        self.begin(true);
         let width = self.card_width() - 2.0 * PAD;
         let [_, height] = measure(text, Font::Strong, Some(width));
         let at = Rect::new(EDGE + PAD, self.height + 3.0, width, height);
@@ -702,17 +871,18 @@ impl Part {
     }
 
     pub fn card(&mut self, rows: &[Row]) {
-        if rows.is_empty() {
-            return;
+        let size = if self.is_flowing { ROWS } else { usize::MAX };
+        for rows in rows.chunks(size) {
+            let mut card = self.open_card();
+            for row in rows {
+                self.row(&mut card, row);
+            }
+            self.close_card(card);
         }
-        let mut card = self.open_card();
-        for row in rows {
-            self.row(&mut card, row);
-        }
-        self.close_card(card);
     }
 
     pub fn open_card(&mut self) -> Card {
+        self.begin(false);
         let op = self.ops.len();
         self.fill(Rect::default(), CARD_RADIUS, CARD);
         Card {
@@ -740,7 +910,7 @@ impl Part {
     pub fn row(&mut self, card: &mut Card, row: &Row) {
         let top = self.height;
         let (left, right) = (EDGE, EDGE + self.card_width());
-        let (size, pad, low) = if self.slim {
+        let (size, pad, low) = if self.span == Span::Slim {
             (SLIM_LEAD, 10.0, [32.0, 34.0])
         } else {
             (LEAD, 14.0, [38.0, 46.0])
@@ -889,19 +1059,18 @@ impl Part {
                     radius: 8.0,
                 });
             }
-            Trail::Choice(all) => {
-                let widths: Vec<f32> = all.iter().map(|(text, ..)| choice_width(text)).collect();
-                let at = Rect::new(at.x, middle - 13.0, at.w, 26.0);
-                self.choice(at, all, &widths);
-            }
         }
     }
 
-    fn choice(&mut self, at: Rect, all: &[(&'static str, bool, Action)], widths: &[f32]) {
+    /// Words of which one is chosen, together as wide as the cards.
+    pub fn tabs(&mut self, all: &[(&'static str, bool, Action)]) {
+        self.begin(false);
+        let at = Rect::new(EDGE, self.height, self.card_width(), 32.0);
+        let width = (at.w - 4.0) / all.len() as f32;
         self.fill(at, 8.0, FILL.fade(0.26));
-        let mut x = at.x + 2.0;
-        for ((text, chosen, action), width) in all.iter().zip(widths) {
-            let one = Rect::new(x, at.y + 2.0, *width, at.h - 4.0);
+        for (place, (text, chosen, action)) in all.iter().enumerate() {
+            let x = at.x + 2.0 + place as f32 * width;
+            let one = Rect::new(x, at.y + 2.0, width, at.h - 4.0);
             if *chosen {
                 self.fill(one, 6.0, WHITE.fade(0.24));
             }
@@ -913,21 +1082,14 @@ impl Part {
                 light: one,
                 radius: 6.0,
             });
-            x += width;
         }
-    }
-
-    /// A choice as wide as the cards.
-    pub fn tabs(&mut self, all: &[(&'static str, bool, Action)]) {
-        let at = Rect::new(EDGE, self.height, self.card_width(), 32.0);
-        let width = (self.card_width() - 4.0) / all.len() as f32;
-        self.choice(at, all, &vec![width; all.len()]);
         self.height += 32.0 + GAP;
     }
 
     /// Tabs that take as many lines as they need.
     pub fn chips(&mut self, all: &[(&str, bool, Action)]) {
         const HEIGHT: f32 = 26.0;
+        self.begin(false);
         let (left, right) = (EDGE, EDGE + self.card_width());
         let mut x = left;
         for (text, chosen, action) in all {
@@ -1256,18 +1418,75 @@ mod tests {
     #[test]
     fn a_choice_has_a_zone_for_each_word() {
         let mut part = Part::default();
-        let all = [
-            ("Mały", false, Action::Size(0)),
-            ("Średni", true, Action::Size(1)),
-        ];
-        part.card(&[Row::new("Rozmiar").trail(Trail::Choice(all.to_vec()))]);
+        part.tabs(&[
+            ("Pełny", false, Action::View(0)),
+            ("Szeroki", true, Action::View(3)),
+        ]);
         let actions: Vec<Action> = part.zones.iter().map(|zone| zone.action).collect();
-        assert_eq!(actions, [Action::Size(0), Action::Size(1)]);
+        assert_eq!(actions, [Action::View(0), Action::View(3)]);
         let [first, second] = part.zones[..] else {
             panic!("two zones")
         };
         assert!(first.at.x + first.at.w <= second.at.x + 0.01);
-        assert!(second.at.x + second.at.w <= EDGE + CARD_WIDTH - PAD);
+        assert!(second.at.x + second.at.w <= EDGE + CARD_WIDTH);
+    }
+
+    #[test]
+    fn columns_are_as_even_as_the_blocks_allow() {
+        // Six of the same height, and one that is longer than all the others.
+        let even: Vec<f32> = (0..=6).map(|at| at as f32 * 50.0).collect();
+        assert_eq!(starts_of_columns(&even), [0, 2, 4]);
+        assert_eq!(starts_of_columns(&[0.0, 20.0, 40.0, 340.0]), [0, 2]);
+        assert_eq!(starts_of_columns(&[0.0, 300.0, 320.0, 340.0]), [0, 1]);
+        assert_eq!(starts_of_columns(&[0.0, 10.0]), [0]);
+        assert_eq!(starts_of_columns(&[0.0, 0.0]), [0]);
+    }
+
+    #[test]
+    fn a_long_list_goes_on_in_the_next_column() {
+        let rows: Vec<Row> = (0..3 * ROWS)
+            .map(|at| Row::new("Row").action(Action::Ask(at)))
+            .collect();
+        let mut part = Part::flowing();
+        part.heading_with("Heading", "Tip".into());
+        part.card(&rows);
+        let high = part.height;
+        let part = part.flow();
+        assert_eq!((part.width(), part.tips.len()), (WIDE, 1));
+        assert!(part.height < high / 2.0);
+        // Everything is still there, in the same order.
+        let asked = part.zones.iter().filter_map(|zone| match zone.action {
+            Action::Ask(at) => Some((at, zone.at)),
+            _ => None,
+        });
+        for (place, (at, zone)) in asked.enumerate() {
+            let column = (place / ROWS) as f32 * COLUMN;
+            assert_eq!(at, place);
+            assert!((zone.x - EDGE - column).abs() < 0.01, "{zone:?}");
+            assert!(zone.y >= 0.0 && zone.y + zone.h <= part.height);
+        }
+    }
+
+    #[test]
+    fn parts_beside_each_other_keep_their_tips() {
+        let column = |tip: &str| {
+            let mut part = Part::default();
+            part.heading_with("Heading", tip.into());
+            part
+        };
+        let part = Part::beside([column("one"), column("two"), Part::default()]);
+        assert_eq!(part.tips, ["one", "two"]);
+        let [first, second] = part.zones[..] else {
+            panic!("two signs")
+        };
+        assert_eq!(first.action, Action::Explain(0));
+        assert_eq!(second.action, Action::Explain(1));
+        assert_eq!(second.at, first.at.moved(COLUMN, 0.0));
+        // The words show up in the column of their sign.
+        let Op::Box { at, .. } = bubble("two", second.at, 400.0)[0] else {
+            panic!("the box of the tip")
+        };
+        assert!((at.x - EDGE - COLUMN).abs() < 0.01);
     }
 
     #[test]

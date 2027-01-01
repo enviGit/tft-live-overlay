@@ -13,8 +13,8 @@ use crate::{
     paint::Font,
     screen::Round,
     ui::{
-        Action, BLUE, GREEN, Lead, PURPLE, Part, Pill, Row, SECOND, Scene, Screen, Trail, WHITE,
-        YELLOW, sign,
+        Action, BLUE, GREEN, Lead, PURPLE, Part, Pill, Row, SECOND, Scene, Screen, Span, Trail,
+        WHITE, YELLOW, sign,
     },
 };
 
@@ -193,7 +193,12 @@ impl Pages<'_> {
         let (cards, best) = (engine.live.anvil.as_ref()?, view.best_item?);
         let id = &cards.get(best)?.id;
         let who = view.choices.get(best)?.champions.first();
-        let row = Row::new(take(&engine.names.item(id))).lead(Lead::Item(id.clone()));
+        let title = if self.needs_name(id) {
+            take(&engine.names.item(id))
+        } else {
+            tr("Take this item").to_owned()
+        };
+        let row = Row::new(title).lead(Lead::Item(id.clone()));
         let short = match who {
             Some(at) => row.clone().trail(self.face(*at, 1.0)),
             None => row.clone(),
@@ -345,7 +350,7 @@ impl Pages<'_> {
     /// The compact view: the first steps, one warning and the plan.
     pub(super) fn compact(&self, head: &mut Part, body: &mut Part) {
         let (engine, live) = (self.engine, &self.engine.live);
-        (head.slim, body.slim) = (true, true);
+        (head.span, body.span) = (Span::Slim, Span::Slim);
         let round = number(live.round).unwrap_or_else(|| tr("Match").into());
         let mut words = vec![(round, Font::Title, WHITE)];
         words.extend(
@@ -433,7 +438,15 @@ impl Pages<'_> {
         let first = steps.next();
         if let Some(step) = first.filter(|step| step.urgency < Urgency::Later) {
             pill.lead(step.short.picture());
-            pill.title(step.short.title());
+            // Without the name of the item there is room to say who gets it.
+            let who = step.short.item_for();
+            let who = who.filter(|(item, _)| !self.needs_name(item));
+            let who = who.and_then(|(_, id)| engine.names.by_id(id));
+            let title = step.short.title();
+            match who {
+                Some(at) => pill.title(&format!("{title} \u{b7} {}", self.name(at))),
+                None => pill.title(title),
+            }
             let next = steps.filter(|step| step.urgency < Urgency::Later);
             for step in next.take(NEXT) {
                 pill.lead(step.short.picture());
@@ -514,10 +527,13 @@ impl Pages<'_> {
             }
             None => rest.to_owned(),
         };
-        let name = self.engine.names.item(part);
-        let row = Row::new(fill("Hold on to {item}", &[("item", &name)]))
-            .sub(sub)
-            .lead(Lead::Item(part.clone()));
+        let title = if self.needs_name(part) {
+            let name = self.engine.names.item(part);
+            fill("Hold on to {item}", &[("item", &name)])
+        } else {
+            tr("Hold on to this component").to_owned()
+        };
+        let row = Row::new(title).sub(sub).lead(Lead::Item(part.clone()));
         Some(row)
     }
 }

@@ -178,6 +178,16 @@ impl Panel {
         self.longest_scroll() > 0.0
     }
 
+    /// How far the open screen is scrolled once it has come to rest.
+    pub fn scroll(&self) -> f32 {
+        self.scroll
+    }
+
+    /// Whether a point is on the upper part, which never scrolls.
+    pub fn is_head(&self, [_, y]: [f32; 2]) -> bool {
+        y < self.scene.head.height
+    }
+
     fn scrolled(&self, now: Instant) -> f32 {
         self.motions.value(Key::Scroll, self.scroll, now)
     }
@@ -415,10 +425,10 @@ impl Panel {
         let body = &self.scene.body;
         let mut zones = body.zones.iter();
         let sign = zones.find(|zone| zone.action == Action::Explain(at))?.at;
-        let top = self.scene.head.height - scroll + sign.y;
+        let sign = sign.moved(0.0, self.scene.head.height - scroll);
         let height = self.height_of(&self.scene);
         Some(Sheet {
-            ops: bubble(body.tips.get(at)?, [top, top + sign.h], height),
+            ops: bubble(body.tips.get(at)?, sign, height),
             clip: None,
             shift: [0.0; 2],
             alpha: 1.0,
@@ -557,6 +567,7 @@ mod tests {
         panel.scroll_by(38.0 * 3.0, &SETTINGS(), false, now);
         assert_eq!(panel.action_at(point, now), Some(Action::Ask(3)));
         assert_eq!(panel.action_at([26.0, 26.0], now), Some(Action::Back));
+        assert!(panel.is_head([26.0, 26.0]) && !panel.is_head(point));
         panel.scroll_by(1e6, &SETTINGS(), false, now);
         let last = panel.action_at([100.0, 465.0], now);
         assert_eq!(last, Some(Action::Ask(39)));
@@ -671,10 +682,8 @@ mod tests {
     #[test]
     fn the_bar_has_round_ends() {
         let mut panel = Panel::new(true);
-        let head = Part {
-            height: PILL,
-            ..Part::default()
-        };
+        let mut head = Part::default();
+        head.height = PILL;
         panel.scene = Scene {
             width: 150.0,
             head,

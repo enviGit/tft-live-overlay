@@ -21,6 +21,7 @@ use crate::{
     augments::{Augments, Cards},
     bench::Bench,
     board::{Move, Swap},
+    choosing::Choosing,
     client::{self, Log, Own, Phase, Player, RiotId, Stats},
     coach::{self, Chase, Fate, Fit, Money},
     duo,
@@ -149,55 +150,6 @@ pub struct Guest {
     /// The name of the comp that most of the last boards look like, and how
     /// many of them do.
     pub comp: Option<(String, usize)>,
-}
-
-/// The offer is gone for so long at most when the program notices it.
-const POINTED_LASTS: Duration = Duration::from_millis(2500);
-
-/// Notices which augment was taken. The game writes that nowhere, but the
-/// pointer was on its card.
-#[derive(Default)]
-struct Choosing {
-    /// Every card of the offer that is open.
-    shown: BTreeSet<usize>,
-    /// The last one under the pointer.
-    pointed: Option<(usize, Instant)>,
-    /// The last offer that went away and what seems to have been taken.
-    closed: Option<(BTreeSet<usize>, Option<usize>)>,
-}
-
-impl Choosing {
-    /// A card that was not read at this moment changes nothing.
-    fn point(&mut self, cards: &Cards, slot: usize, now: Instant) {
-        if let Some(at) = cards[slot] {
-            self.pointed = Some((at, now));
-        }
-    }
-
-    /// Somebody who looks at the board in between has taken nothing. Tells the
-    /// guess that was wrong.
-    fn open(&mut self, cards: &Cards) -> Option<usize> {
-        self.shown.extend(cards.iter().flatten());
-        let (before, _) = self.closed.as_ref()?;
-        // A single reroll changes one card.
-        let same = cards.iter().flatten().filter(|at| before.contains(at));
-        if same.count() > 1 {
-            return self.closed.take()?.1;
-        }
-        // The cards come up one by one.
-        if cards.iter().all(Option::is_some) {
-            self.closed = None;
-        }
-        None
-    }
-
-    fn close(&mut self, now: Instant, known: &[usize]) -> Option<usize> {
-        let pointed = self.pointed.take();
-        let pointed = pointed.filter(|(_, since)| now.duration_since(*since) < POINTED_LASTS);
-        let taken = pointed.map(|(at, _)| at).filter(|at| !known.contains(at));
-        self.closed = Some((std::mem::take(&mut self.shown), taken));
-        taken
-    }
 }
 
 /// A round as it was when the next one came.
@@ -362,6 +314,8 @@ pub struct Engine {
     pub hidden: bool,
     /// The panel stays open although it covers an augment.
     unfolded: bool,
+    /// The panel lies on the game, and not on another monitor.
+    is_on_game: bool,
     bench: Bench,
     fate: Fate,
     pub history: Vec<Past>,
@@ -454,6 +408,7 @@ impl Engine {
             cheap: 0,
             hidden: false,
             unfolded: false,
+            is_on_game: true,
             bench: Bench::default(),
             fate,
             history: Vec::new(),
@@ -586,9 +541,18 @@ impl Engine {
     }
 
     /// Whether only the narrow bar is on show. A choice of augments needs the
-    /// room, so the panel makes way by itself.
+    /// room, so a panel on the game makes way by itself.
     pub fn is_small(&self) -> bool {
-        self.settings.small || (self.live.offer.is_some() && !self.unfolded)
+        let covers = self.live.offer.is_some() && self.is_on_game;
+        self.settings.small || (covers && !self.unfolded)
+    }
+
+    /// Tells where the panel is. While it makes way, its place says nothing.
+    pub fn stands_at(&mut self, panel: &RECT) {
+        let game = screen::game_window().and_then(screen::area);
+        if let Some(game) = game.filter(|_| self.live.offer.is_none()) {
+            self.is_on_game = screen::overlap(&game, panel);
+        }
     }
 
     /// Between the whole panel and the bar.
@@ -1287,7 +1251,7 @@ impl Engine {
         self.meet();
         let fighting = self.live.phase == Some(Phase::Combat);
         if fighting {
-            self.live.offer = None;
+            self.see_offer(None, now);
         }
         // Little changes during a fight.
         self.looks = self.looks.wrapping_add(1);
@@ -1306,13 +1270,14 @@ impl Engine {
             bench: self.settings.advice.then_some(&mut self.bench),
             tockers: self.live.queue == Some(TOCKERS),
         };
-        if let Some(cards) = &self.live.offer
-            && let Some(slot) = screen::pointed_card(game)
-        {
-            self.choice.point(cards, slot, now);
-        }
+        let offer = self.live.offer;
+        let pointed = offer.and_then(|cards| Some((cards, screen::pointed_card(game)?)));
         let Some(eyes) = &mut self.eyes else { return };
-        match eyes.look(game, own_window, &self.names, extras) {
+        let seen = eyes.look(game, own_window, &self.names, extras);
+        if let Some((cards, slot)) = pointed {
+            self.choice.point(&cards, slot, eyes.is_offer_still(), now);
+        }
+        match seen {
             Ok(seen) => {
                 self.problem = None;
                 for new in seen {
@@ -1456,24 +1421,27 @@ impl Engine {
     }
 
     fn see_offer(&mut self, offer: Option<Cards>, now: Instant) {
-        if let Some(cards) = &offer {
-            self.live.offered.extend(cards.iter().flatten());
-            let wrong = self.choice.open(cards);
-            self.live.augments.retain(|at| Some(*at) != wrong);
-        } else if self.live.offer.is_some() {
-            let taken = self.choice.close(now, &self.live.augments);
-            self.live.augments.extend(taken);
+        match &offer {
+            Some(cards) => self.choice.open(cards),
+            None if self.live.offer.is_some() => {
+                let once = self.live.queue != Some(TOCKERS);
+                self.choice.close(now, self.live.round, once);
+            }
+            None => return,
         }
         self.live.offer = offer;
+        self.tell_choices();
+    }
+
+    fn tell_choices(&mut self) {
+        self.live.offered = self.choice.offered();
+        self.live.augments = self.choice.taken();
     }
 
     /// The player corrects what was taken.
     pub fn set_augment(&mut self, at: usize) {
-        let known = self.live.augments.len();
-        self.live.augments.retain(|other| *other != at);
-        if self.live.augments.len() == known {
-            self.live.augments.push(at);
-        }
+        self.choice.correct(at);
+        self.tell_choices();
         self.think();
     }
 
@@ -1689,30 +1657,6 @@ pub fn mode(queue: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_augment_under_the_pointer_was_taken() {
-        let (now, mut choice) = (Instant::now(), Choosing::default());
-        let later = |seconds| now + Duration::from_secs(seconds);
-        let cards = [Some(1), Some(2), Some(3)];
-        assert_eq!(choice.open(&cards), None);
-        choice.point(&cards, 1, now);
-        // The cards fade away, and one is not read any more.
-        choice.point(&[Some(1), None, None], 1, now);
-        assert_eq!(choice.close(later(1), &[]), Some(2));
-        // The same cards again, one after the other and one of them new.
-        assert_eq!(choice.open(&[Some(9), None, None]), None);
-        assert_eq!(choice.open(&[Some(9), Some(2), None]), None);
-        assert_eq!(choice.open(&[Some(9), Some(2), Some(3)]), Some(2));
-        choice.point(&[Some(9), Some(2), Some(3)], 0, later(5));
-        assert_eq!(choice.close(later(5), &[]), Some(9));
-        // The next offer has other cards.
-        assert_eq!(choice.open(&[Some(4), Some(5), Some(3)]), None);
-        assert_eq!(choice.open(&[Some(9), Some(2), Some(3)]), None);
-        // The pointer was there too long ago.
-        choice.point(&cards, 0, later(5));
-        assert_eq!(choice.close(later(9), &[]), None);
-    }
 
     #[test]
     fn gold_of_the_round_is_not_a_sale() {

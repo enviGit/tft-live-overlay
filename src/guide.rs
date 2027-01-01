@@ -532,18 +532,6 @@ impl Guide {
             .count()
     }
 
-    /// Who wrote the guides to this idea, the source of the comp itself first.
-    pub fn sources(&self, at: usize) -> Vec<&'static str> {
-        let mut found = vec![self.comps[at].source];
-        for other in self.variants(at) {
-            let source = self.comps[other].source;
-            if !found.contains(&source) {
-                found.push(source);
-            }
-        }
-        found
-    }
-
     pub fn set_item_tiers(&mut self, tiers: BTreeMap<String, String>) {
         self.item_tiers = tiers;
     }
@@ -875,8 +863,6 @@ mod tests {
         // Both are rated S, so TFTAcademy leads.
         assert_eq!((guide.lead(5), guide.variants(1)), (5, vec![5, 1]));
         assert_eq!((guide.lead(6), guide.variants(0)), (6, vec![0]));
-        assert_eq!(guide.sources(1), [OWN, ACADEMY]);
-        assert_eq!(guide.sources(0), [OWN]);
     }
 
     #[test]

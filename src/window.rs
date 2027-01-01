@@ -8,8 +8,9 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
-            MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint,
+            AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, EnumDisplayMonitors, GetMonitorInfoW, HDC,
+            HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO,
+            MonitorFromPoint,
         },
         System::{
             LibraryLoader::GetModuleHandleW,
@@ -35,9 +36,9 @@ use windows::{
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
                 DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos, GetForegroundWindow,
-                GetMessageW, GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST, IDC_ARROW,
-                IMAGE_ICON, IsWindowVisible, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW,
-                MA_NOACTIVATE, MB_ICONERROR, MF_STRING, MSG, MessageBoxW, PostMessageW,
+                GetMessagePos, GetMessageW, GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST,
+                IDC_ARROW, IMAGE_ICON, IsWindowVisible, KillTimer, LR_DEFAULTCOLOR, LoadCursorW,
+                LoadImageW, MA_NOACTIVATE, MB_ICONERROR, MF_STRING, MSG, MessageBoxW, PostMessageW,
                 PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
                 SM_SWAPBUTTON, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TPM_NONOTIFY,
@@ -58,9 +59,9 @@ use crate::{
     pages::titles,
     paint::{self, Layer, Surface},
     panel::{Content, Frame, Panel, Sheet},
-    screen::{game_window, keep_out},
+    screen::{area, game_window, keep_out},
     stats::REGIONS,
-    ui::{Action, Screen, WIDTH},
+    ui::{Action, Screen, WIDE, WIDTH},
 };
 
 const TITLE: PCWSTR = w!("TFT Live");
@@ -75,6 +76,8 @@ const HIDE_KEY: i32 = 1;
 const TRAY: u32 = WM_APP + 1;
 /// Lives in a module of Windows that nothing else here needs.
 const WM_MOUSELEAVE: u32 = 675;
+/// The button that clicks, in the messages about the mouse. As well from there.
+const MK_LBUTTON: usize = 1;
 /// The mouse may tremble this many pixels during a click.
 const TREMBLE: i32 = 4;
 /// One step of the wheel in the units of the panel.
@@ -82,7 +85,7 @@ const WHEEL: f32 = 64.0;
 
 /// The button is down.
 struct Grip {
-    /// The head always moves the window.
+    /// The head moves the window, and the rest what scrolls below it.
     is_head: bool,
     /// Of the mouse on the screen, and of the window at that moment.
     mouse: [i32; 2],
@@ -114,6 +117,10 @@ struct App {
     in_menu: bool,
     /// The upper left corner of the whole panel, as the player wants it.
     place: [i32; 2],
+    /// Whether that is the place of the wide window.
+    is_wide: bool,
+    /// Width of the monitor in pixels.
+    most: i32,
     /// Narrow views keep the right edge instead of the left one.
     is_right: bool,
     /// Where the window is, which can be further up to fit on the monitor.
@@ -188,9 +195,53 @@ enum Then {
 }
 
 impl App {
-    /// Pixels for each unit of the panel.
+    /// Pixels for each unit of the panel. All of the wide window has to fit.
     fn scale(&self) -> f32 {
-        self.dpi as f32 / 96.0 * self.engine.settings.scale()
+        let scale = self.dpi as f32 / 96.0;
+        if self.engine.settings.wide {
+            scale.min(self.most as f32 / WIDE)
+        } else {
+            scale
+        }
+    }
+
+    /// Goes to the place that the player chose for the present view, or to the
+    /// first one.
+    fn take_place(&mut self) {
+        let settings = &self.engine.settings;
+        let (is_wide, right) = (settings.wide, settings.right);
+        let known = if is_wide {
+            settings.wide_place
+        } else {
+            settings.place
+        };
+        // The monitor may be gone.
+        let known = known.filter(|&[x, y]| {
+            let at = POINT { x, y };
+            // SAFETY: a plain call.
+            !unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONULL) }.is_invalid()
+        });
+        self.is_wide = is_wide;
+        let width = if is_wide { WIDE } else { WIDTH } * self.scale();
+        self.place = known.unwrap_or_else(|| {
+            if !is_wide {
+                return first_place(&monitor([0; 2]), width);
+            }
+            let game = game_window().and_then(area);
+            let taken = monitor(game.map_or(self.shown, |game| {
+                [
+                    i32::midpoint(game.left, game.right),
+                    i32::midpoint(game.top, game.bottom),
+                ]
+            }));
+            let other = monitors().into_iter().find(|one| *one != taken);
+            in_the_middle(&other.unwrap_or(taken), width)
+        });
+        let side = monitor(self.place);
+        self.most = side.right - side.left;
+        let middle = i32::midpoint(side.left, side.right);
+        let is_right = right.unwrap_or(self.place[0] + width as i32 / 2 > middle);
+        self.is_right = !is_wide && is_right;
     }
 
     /// How far a narrow view stands to the right of where the whole panel would
@@ -214,7 +265,8 @@ impl App {
         let width = in_pixels(self.panel.size(), self.scale())[0];
         let monitor = monitor(self.shown);
         let [x, y] = self.shown;
-        self.is_right = x + width / 2 > i32::midpoint(monitor.left, monitor.right);
+        let is_right = x + width / 2 > i32::midpoint(monitor.left, monitor.right);
+        self.is_right = is_right && !self.is_wide;
         self.place = [x - self.lean(width), y];
     }
 
@@ -222,6 +274,49 @@ impl App {
     fn point(&self, lparam: LPARAM) -> [f32; 2] {
         let scale = self.scale();
         both(lparam).map(|side| side as f32 / scale)
+    }
+
+    /// Takes hold of the panel, or lets go of it. The game goes first as long as
+    /// nobody waits for the program.
+    fn hold(&mut self, grip: Option<Grip>) {
+        self.grip = grip;
+        let waits = self.grip.is_some() || self.timer_ms == OFFER_MS;
+        let priority = if waits {
+            THREAD_PRIORITY_NORMAL
+        } else {
+            THREAD_PRIORITY_BELOW_NORMAL
+        };
+        // SAFETY: a plain call for this thread.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+    }
+
+    /// Moves what the player holds to where the mouse is now.
+    fn follow(&mut self, at: [i32; 2], now: Instant) {
+        let scale = self.scale();
+        let Some(grip) = &mut self.grip else { return };
+        let far = [at[0] - grip.mouse[0], at[1] - grip.mouse[1]];
+        if grip.drag == Drag::No && far.iter().any(|side| side.abs() > TREMBLE) {
+            grip.drag = if grip.is_head {
+                Drag::Window
+            } else {
+                Drag::Scroll(grip.mouse[1])
+            };
+            self.panel.press(None);
+        }
+        match &mut grip.drag {
+            Drag::No => {}
+            Drag::Window => {
+                let to = [grip.window[0] + far[0], grip.window[1] + far[1]];
+                let width = in_pixels(self.panel.size(), scale)[0];
+                self.place = [to[0] - self.lean(width), to[1]];
+            }
+            Drag::Scroll(last) => {
+                let by = (*last - at[1]) as f32 / scale;
+                *last = at[1];
+                let settings = &self.engine.settings;
+                self.panel.scroll_by(by, settings, false, now);
+            }
+        }
     }
 
     /// Paints the window anew if it looks different, and says whether anything
@@ -234,7 +329,12 @@ impl App {
         if std::mem::replace(&mut self.icon_age, age) != age {
             (self.pictures, self.painted) = ([None, None], None);
         }
-        let (scale, monitor) = (self.scale(), monitor(self.place));
+        if self.is_wide != self.engine.settings.wide {
+            self.take_place();
+        }
+        let monitor = monitor(self.place);
+        self.most = monitor.right - monitor.left;
+        let scale = self.scale();
         self.panel.room = (monitor.bottom - monitor.top) as f32 / scale;
         if fresh || self.panel.has_knob() {
             self.panel.build(&self.engine, now);
@@ -304,7 +404,6 @@ impl App {
                 panel.turn(which, on, &engine.settings, now);
             }
             Action::View(view) => engine.change(|settings| settings.set_view(view)),
-            Action::Size(size) => engine.change(|settings| settings.size = size),
             Action::Language(at) => {
                 engine.change(|settings| settings.language = LANGUAGES[at].code);
                 panel.back(&engine.settings, now);
@@ -385,6 +484,7 @@ impl App {
             "size": size,
             "place": [left, top],
             "scrolls": self.panel.can_scroll(),
+            "scroll": self.panel.scroll() * scale,
             "seen": self.panel.is_seen,
             "steps": titles(&self.engine),
             "zones": zones.collect::<Vec<_>>(),
@@ -396,6 +496,27 @@ impl App {
 fn both(lparam: LPARAM) -> [i32; 2] {
     let half = |bits: isize| i32::from(bits as i16);
     [half(lparam.0), half(lparam.0 >> 16)]
+}
+
+/// All monitors, in the order of Windows.
+fn monitors() -> Vec<RECT> {
+    unsafe extern "system" fn add(
+        _: HMONITOR,
+        _: HDC,
+        place: *mut RECT,
+        all: LPARAM,
+    ) -> windows::core::BOOL {
+        let all = std::ptr::with_exposed_provenance_mut::<Vec<RECT>>(all.0 as usize);
+        // SAFETY: Windows gives a valid place, and the list outlives the call
+        // below, which is the only one that uses this function.
+        unsafe { (*all).push(*place) };
+        true.into()
+    }
+    let mut all: Vec<RECT> = Vec::new();
+    let list = LPARAM((&raw mut all).expose_provenance() as isize);
+    // SAFETY: the function is called back only before this call returns.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), list) };
+    all
 }
 
 /// The monitor at this place, or the nearest one.
@@ -430,12 +551,24 @@ fn fit([x, y]: [i32; 2], [width, height]: [i32; 2], monitor: &RECT) -> [i32; 2] 
     ]
 }
 
+fn is_inside([x, y]: [i32; 2], place: &RECT) -> bool {
+    (place.left..place.right).contains(&x) && (place.top..place.bottom).contains(&y)
+}
+
 /// Beside the board, left of the other players.
 fn first_place(monitor: &RECT, width: f32) -> [i32; 2] {
     let part = |start: i32, end: i32, part: f32| start + ((end - start) as f32 * part) as i32;
     [
         part(monitor.left, monitor.right, 0.915) - width as i32,
         part(monitor.top, monitor.bottom, 0.10),
+    ]
+}
+
+/// A little below the upper edge of a monitor.
+fn in_the_middle(monitor: &RECT, width: f32) -> [i32; 2] {
+    [
+        i32::midpoint(monitor.left, monitor.right) - width as i32 / 2,
+        monitor.top + (monitor.bottom - monitor.top) / 20,
     ]
 }
 
@@ -519,13 +652,8 @@ pub fn run() -> Result<()> {
     // SAFETY: the window belongs to this thread.
     unsafe {
         let has_key = RegisterHotKey(Some(window), HIDE_KEY, MOD_NOREPEAT, VK_F8.0.into()).is_ok();
-        let engine = Engine::new();
-        // The monitor may be gone.
-        let place = engine.settings.place.filter(|&[x, y]| {
-            !MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL).is_invalid()
-        });
         let mut app = App {
-            engine,
+            engine: Engine::new(),
             panel: Panel::new(has_key),
             dpi: GetDpiForWindow(window).max(96),
             timer_ms: 0,
@@ -534,6 +662,8 @@ pub fn run() -> Result<()> {
             out: false,
             in_menu: false,
             place: [0; 2],
+            is_wide: false,
+            most: i32::MAX,
             is_right: false,
             shown: [0; 2],
             grip: None,
@@ -544,12 +674,7 @@ pub fn run() -> Result<()> {
             moving: false,
             icon,
         };
-        let width = WIDTH * app.scale();
-        app.place = place.unwrap_or_else(|| first_place(&monitor([0; 2]), width));
-        let side = monitor(app.place);
-        let middle = i32::midpoint(side.left, side.right);
-        let right = app.engine.settings.right;
-        app.is_right = right.unwrap_or(app.place[0] + width as i32 / 2 > middle);
+        app.take_place();
         APP.with(|known| *known.borrow_mut() = Some(app));
         tick(window);
         refresh(window);
@@ -603,7 +728,7 @@ fn tick(window: HWND) {
     // up again.
     let busy = with_app(|app| {
         if app.grip.is_some() && !is_pressed() {
-            app.grip = None;
+            app.hold(None);
             app.panel.press(None);
         }
         app.moving || app.grip.is_some()
@@ -618,8 +743,13 @@ fn tick(window: HWND) {
         let covers = !app.out && !app.engine.hidden;
         let own = covers.then_some(&place);
         app.looks = app.looks.wrapping_add(1);
+        app.engine.stands_at(&place);
         let quick = app.timer_ms == QUICK_MS && !app.looks.is_multiple_of(QUICK_LOOKS);
-        let changed = if quick {
+        let changed = if quick && !app.engine.hidden && is_inside(mouse(), &place) {
+            // Nobody buys a card with the mouse on the panel, and the mouse would
+            // have to wait for the look.
+            false
+        } else if quick {
             app.engine.quick_look(own)
         } else {
             app.engine.tick(own)
@@ -635,23 +765,17 @@ fn tick(window: HWND) {
         };
         let timer = (app.timer_ms != wanted).then_some(wanted);
         app.timer_ms = wanted;
+        if timer.is_some() {
+            app.hold(None);
+        }
         (timer, changed)
     });
     let Some((timer, changed)) = update else {
         return;
     };
     if let Some(milliseconds) = timer {
-        // Nobody waits for the rest, so there the game goes first.
-        let priority = if milliseconds == OFFER_MS {
-            THREAD_PRIORITY_NORMAL
-        } else {
-            THREAD_PRIORITY_BELOW_NORMAL
-        };
         // SAFETY: the window belongs to this thread.
-        unsafe {
-            SetTimer(Some(window), LOOK, milliseconds, None);
-            let _ = SetThreadPriority(GetCurrentThread(), priority);
-        }
+        unsafe { SetTimer(Some(window), LOOK, milliseconds, None) };
     }
     if changed {
         refresh(window);
@@ -751,56 +875,44 @@ fn is_pressed() -> bool {
     }
 }
 
+/// Where the mouse was when it sent the present message. A look at the game can
+/// hold the messages up, and by now the mouse may be somewhere else.
+fn sent_from() -> [i32; 2] {
+    // SAFETY: a plain call.
+    both(LPARAM(unsafe { GetMessagePos() } as isize))
+}
+
 fn button_down(window: HWND, lparam: LPARAM) {
     with_app(|app| {
         let point = app.point(lparam);
         let action = app.panel.click_at(point, Instant::now());
         app.panel.press(action);
-        app.grip = Some(Grip {
-            is_head: point[1] < 50.0,
-            mouse: mouse(),
+        app.hold(Some(Grip {
+            is_head: app.panel.is_head(point),
+            mouse: sent_from(),
             window: app.shown,
             action,
             drag: Drag::No,
-        });
+        }));
     });
     // SAFETY: the window belongs to this thread and the app is not borrowed.
     unsafe { SetCapture(window) };
     animate(window);
 }
 
-fn mouse_moved(window: HWND, lparam: LPARAM) {
+fn mouse_moved(window: HWND, wparam: WPARAM, lparam: LPARAM) {
     let now = Instant::now();
     with_app(|app| {
-        let point = app.point(lparam);
-        let scale = app.scale();
-        let Some(grip) = &mut app.grip else {
-            app.panel.point(Some(point), &app.engine.settings, now);
-            return;
-        };
-        let at = mouse();
-        let far = [at[0] - grip.mouse[0], at[1] - grip.mouse[1]];
-        if grip.drag == Drag::No && far.iter().any(|side| side.abs() > TREMBLE) {
-            // What scrolls is pulled like on a phone, the rest moves the panel.
-            grip.drag = if app.panel.can_scroll() && !grip.is_head {
-                Drag::Scroll(grip.mouse[1])
-            } else {
-                Drag::Window
-            };
+        // Nobody told when the button went up.
+        if app.grip.is_some() && wparam.0 & MK_LBUTTON == 0 {
+            app.hold(None);
             app.panel.press(None);
         }
-        match &mut grip.drag {
-            Drag::No => {}
-            Drag::Window => {
-                let to = [grip.window[0] + far[0], grip.window[1] + far[1]];
-                let width = in_pixels(app.panel.size(), scale)[0];
-                app.place = [to[0] - app.lean(width), to[1]];
-            }
-            Drag::Scroll(last) => {
-                let by = (*last - at[1]) as f32 / scale;
-                *last = at[1];
-                app.panel.scroll_by(by, &app.engine.settings, false, now);
-            }
+        if app.grip.is_some() {
+            app.follow(sent_from(), now);
+        } else {
+            let point = app.point(lparam);
+            app.panel.point(Some(point), &app.engine.settings, now);
         }
     });
     let mut track = TRACKMOUSEEVENT {
@@ -818,19 +930,20 @@ fn button_up(window: HWND, lparam: LPARAM) {
     let now = Instant::now();
     let then = with_app(|app| {
         app.panel.press(None);
+        // A quick pull may be over before any message about its way.
+        app.follow(sent_from(), now);
         let Some(grip) = app.grip.take() else {
             return Then::Nothing;
         };
+        app.hold(None);
         let point = app.point(lparam);
         match grip.drag {
             Drag::No => {}
             Drag::Window => {
                 app.settle();
-                let (place, right) = (Some(app.place), Some(app.is_right));
-                app.engine.change(|settings| {
-                    settings.place = place;
-                    settings.right = right;
-                });
+                let (place, is_right) = (app.place, app.is_right);
+                app.engine
+                    .change(|settings| settings.keep_place(place, is_right));
                 return Then::Refresh;
             }
             Drag::Scroll(_) => return Then::Refresh,
@@ -939,14 +1052,16 @@ unsafe extern "system" fn procedure(
         WM_TIMER if wparam.0 == LOOK => tick(window),
         WM_TIMER => animate(window),
         WM_LBUTTONDOWN => button_down(window, lparam),
-        WM_MOUSEMOVE => mouse_moved(window, lparam),
+        WM_MOUSEMOVE => mouse_moved(window, wparam, lparam),
         WM_LBUTTONUP => button_up(window, lparam),
-        WM_CAPTURECHANGED => {
+        // Another window may ask for the mouse in the middle of a pull.
+        WM_CAPTURECHANGED if !is_pressed() => {
             with_app(|app| {
-                app.grip = None;
+                app.hold(None);
                 app.panel.press(None);
             });
         }
+        WM_CAPTURECHANGED => {}
         WM_MOUSELEAVE => {
             with_app(|app| {
                 if app.grip.is_none() {
@@ -1027,6 +1142,11 @@ mod tests {
     fn the_first_place_is_between_the_board_and_the_players() {
         let [x, y] = first_place(&MONITOR, 320.0);
         assert_eq!((x + 1920 + 320, y), (1756, 108));
+    }
+
+    #[test]
+    fn the_wide_window_starts_in_the_middle() {
+        assert_eq!(in_the_middle(&MONITOR, 900.0), [-1410, 54]);
     }
 
     #[test]

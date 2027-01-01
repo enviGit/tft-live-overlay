@@ -246,7 +246,7 @@ impl Hand {
             let keep = wanted.filter(|wanted| held >= wanted).unwrap_or(0);
             for stars in 1..=3_u8 {
                 let size = copies_for(stars);
-                if held / size % 3 > 0 && held - size >= keep {
+                if !(held / size).is_multiple_of(3) && held - size >= keep {
                     single.push((*at, size, worth(names.champions[*at].cost, stars)));
                 }
             }

@@ -385,6 +385,15 @@ impl Names {
         }
     }
 
+    /// Whether a picture is enough to know an item. Ordinary ones have been the
+    /// same for years, while artifacts and emblems change with the sets.
+    pub fn is_well_known(&self, id: &str) -> bool {
+        matches!(
+            self.kind(id),
+            Some(Kind::Component | Kind::Finished | Kind::Radiant)
+        )
+    }
+
     /// What two components become.
     pub fn made_of(&self, one: &str, other: &str) -> Option<&str> {
         let mut all = self.recipes.iter();

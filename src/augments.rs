@@ -290,11 +290,16 @@ pub fn academy(data: &Value, set: u64) -> BTreeMap<String, f32> {
 }
 
 /// Whether an id has the name of a trait in it as a word of its own, as in
-/// "DA_Renegade19_HighRolling".
+/// "DA_Renegade19_HighRolling". Only ids with the number of a set are about its
+/// traits: "DA_BodyguardTraining" is older than the trait and helps everybody.
 fn is_about(id: &str, name: &str) -> bool {
     let name: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
+    let mut pairs = id.as_bytes().windows(2);
+    let has_set = pairs.any(|pair| pair.iter().all(u8::is_ascii_digit));
     let mut found = id.match_indices(&*name);
-    !name.is_empty() && found.any(|(at, _)| !id[at + name.len()..].starts_with(char::is_lowercase))
+    has_set
+        && !name.is_empty()
+        && found.any(|(at, _)| !id[at + name.len()..].starts_with(char::is_lowercase))
 }
 
 fn grade(score: f32) -> &'static str {
@@ -425,9 +430,12 @@ mod tests {
         let mut kayle = comp("Jazz Kayle").clone();
         kayle.good_augments = vec!["DA_Renegade19_HighRolling".into()];
         assert!(!augments.is_for_others(rolling, &kayle, &names));
-        // Most are for everyone.
-        let trade = augments.by_id("DA_TradeSector").unwrap();
-        assert!(!augments.is_for_others(trade, &kayle, &names));
+        // Most are for everyone, also one that is called like a trait.
+        for id in ["DA_TradeSector", "DA_BodyguardTraining"] {
+            let at = augments.by_id(id).unwrap();
+            assert!(!augments.is_for_others(at, &kayle, &names), "{id}");
+        }
+        assert!(!is_about("DA_BodyguardTraining", "Bodyguard"));
         assert!(is_about("DA_19_RockCrown", "Rock") && !is_about("DA_Rocket", "Rock"));
         assert!(is_about("DA_19_KDACirclet", "K/DA"));
     }

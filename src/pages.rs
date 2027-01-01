@@ -18,8 +18,8 @@ use crate::{
     stats::{Profile, REGIONS},
     ui::{
         Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part,
-        Portrait, RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, YELLOW, chance_color,
-        look_color, share_color, sign,
+        Portrait, RED, Row, SECOND, Scene, Screen, Span, THIRD, Tab, Trail, WHITE, YELLOW,
+        chance_color, look_color, share_color, sign,
     },
     update::{self, Update},
     web::{Look, now},
@@ -184,12 +184,31 @@ fn favour(favour: Favour) -> &'static str {
     }
 }
 
+/// A card with a heading, unless there is nothing to tell.
+fn section(body: &mut Part, title: &str, rows: &[Row]) {
+    if !rows.is_empty() {
+        body.heading(title);
+        body.card(rows);
+    }
+}
+
+fn lines(texts: &[String]) -> Vec<Row> {
+    texts.iter().map(|text| Row::new(&**text)).collect()
+}
+
 impl Pages<'_> {
     pub fn build(&self) -> Scene {
         if self.screen == Screen::Main && self.engine.is_small() {
             return self.pill();
         }
         let mut scene = Scene::default();
+        if self.engine.settings.wide {
+            scene.head = Part::new(Span::Wide);
+            // During a match every column has its own things to tell.
+            if self.screen != Screen::Main || !self.engine.live.playing {
+                scene.body = Part::flowing();
+            }
+        }
         let (head, body) = (&mut scene.head, &mut scene.body);
         match self.screen {
             Screen::Main => self.main(head, body),
@@ -204,7 +223,10 @@ impl Pages<'_> {
             Screen::Encounters => self.encounters(head, body),
             Screen::Augments => self.augments(head, body),
         }
-        body.height += 2.0;
+        if scene.body.is_flowing {
+            scene.body = scene.body.flow();
+        }
+        scene.body.height += 2.0;
         scene.width = scene.body.width();
         scene
     }
@@ -254,7 +276,8 @@ impl Pages<'_> {
 
     fn main(&self, head: &mut Part, body: &mut Part) {
         let (engine, live) = (self.engine, &self.engine.live);
-        if live.playing && engine.settings.compact {
+        let is_wide = engine.settings.wide;
+        if live.playing && engine.settings.compact && !is_wide {
             self.compact(head, body);
         } else if live.playing {
             let round = number(live.round).unwrap_or_else(|| tr("Match").into());
@@ -269,46 +292,10 @@ impl Pages<'_> {
                 (sign::UP, Action::Fold),
             ];
             head.title(false, &round, &sub, &buttons);
-            self.numbers(body);
-            self.news(body);
-            // They change the plan, so somebody has to say which ones it were.
-            let is_asked = live.augments.is_empty();
-            if is_asked {
-                self.taken(body);
-            }
-            if engine.settings.advice {
-                self.now(body);
-            }
-            self.threats(body);
-            // During a fight there is time to see how it may end.
-            let is_fight = self.is_fight();
-            if is_fight {
-                self.chance(body);
-            }
-            // Who the others are matters most before the first decisions.
-            let is_new = engine.live.round.is_none_or(|round| round < NEWS);
-            if is_new {
-                self.table(body);
-            }
-            self.plan(body);
-            self.start(body);
-            if live.level.is_some_and(|level| level >= LATE) {
-                let mut rows = self.late();
-                rows.truncate(LATE_ROWS);
-                if !rows.is_empty() {
-                    body.heading(tr("Late game"));
-                    body.card(&rows);
-                }
-            }
-            self.locked(body);
-            if !is_fight {
-                self.chance(body);
-            }
-            if !is_new {
-                self.table(body);
-            }
-            if !is_asked {
-                self.taken(body);
+            if is_wide {
+                *body = Part::beside(self.columns());
+            } else {
+                self.match_now(body);
             }
         } else {
             let sub = if live.open {
@@ -328,10 +315,89 @@ impl Pages<'_> {
             }
             body.card(&rows);
             self.update(body);
+            // There is room for what is one click away elsewhere.
+            if is_wide {
+                match engine.comp() {
+                    Some(comp) => self.about(comp, body),
+                    None => section(body, tr("All"), &self.ranked()),
+                }
+            }
         }
         if let Some(problem) = &engine.problem {
             body.note(&first_up(problem), ORANGE);
         }
+    }
+
+    /// The match from top to bottom, the next step first.
+    fn match_now(&self, body: &mut Part) {
+        let (engine, live) = (self.engine, &self.engine.live);
+        self.numbers(body);
+        self.news(body);
+        // They change the plan, so somebody has to say which ones it were.
+        let is_asked = live.augments.is_empty();
+        if is_asked {
+            self.taken(body);
+        }
+        if engine.settings.advice {
+            self.now(body);
+        }
+        self.threats(body);
+        // During a fight there is time to see how it may end.
+        let is_fight = self.is_fight();
+        if is_fight {
+            self.chance(body);
+        }
+        // Who the others are matters most before the first decisions.
+        let is_new = engine.live.round.is_none_or(|round| round < NEWS);
+        if is_new {
+            self.table(body);
+        }
+        self.plan(body);
+        self.start(body);
+        if live.level.is_some_and(|level| level >= LATE) {
+            let mut rows = self.late();
+            rows.truncate(LATE_ROWS);
+            section(body, tr("Late game"), &rows);
+        }
+        self.locked(body);
+        if !is_fight {
+            self.chance(body);
+        }
+        if !is_new {
+            self.table(body);
+        }
+        if !is_asked {
+            self.taken(body);
+        }
+    }
+
+    /// The match side by side: what to do now, the way of the comp, and the
+    /// others with the items to aim for.
+    fn columns(&self) -> [Part; 3] {
+        let engine = self.engine;
+        let [mut now, mut way, mut others]: [Part; 3] = Default::default();
+        self.numbers(&mut now);
+        self.news(&mut now);
+        if engine.settings.advice {
+            self.now(&mut now);
+        }
+        self.threats(&mut now);
+        self.taken(&mut now);
+        self.plan(&mut way);
+        self.start(&mut way);
+        section(&mut way, tr("Late game"), &self.late());
+        self.locked(&mut way);
+        self.chance(&mut others);
+        self.table(&mut others);
+        if let Some(comp) = engine.comp() {
+            let best = self.holders(comp);
+            section(&mut way, tr("Stages"), &lines(engine.guide.hints(comp)));
+            section(&mut others, tr("Best items"), &self.kits(&best));
+            let instead = self.replacements(comp, &best);
+            section(&mut others, tr("Good replacements"), &self.kits(&instead));
+            section(&mut others, tr("Weaken the enemy"), &self.against(comp));
+        }
+        [now, way, others]
     }
 
     /// The chosen comp, or where to choose one.
@@ -725,6 +791,20 @@ impl Pages<'_> {
         }
     }
 
+    /// Whether the row of an item needs its name next to the picture.
+    fn needs_name(&self, id: &str) -> bool {
+        !self.engine.names.is_well_known(id) || with_icons(|icons| !icons.contains_key(id))
+    }
+
+    /// What to do with the item in front of the row.
+    fn with_item(&self, what: &str, id: &str) -> String {
+        if self.needs_name(id) {
+            format!("{what} {}", self.engine.names.item(id))
+        } else {
+            what.trim_end_matches([':', ' ', '\u{a0}']).to_owned()
+        }
+    }
+
     /// An item to build or to put on, with other choices at the end of the row.
     fn to_build(&self, one: &Build) -> Row {
         let what = if one.ready { tr("Put on") } else { tr("Build") };
@@ -735,7 +815,7 @@ impl Pages<'_> {
             Pick::Team => Some(tr("room for one more champion").into()),
             Pick::Emblem(cause) => Some(self.cause(cause)),
         };
-        let row = Row::new(format!("{what} {}", self.engine.names.item(&one.item)))
+        let row = Row::new(self.with_item(what, &one.item))
             .sub(self.whom(one.champion, why))
             .lead(Lead::Item(one.item.clone()));
         if one.others.is_empty() {
@@ -759,7 +839,7 @@ impl Pages<'_> {
             Some(Kind::Duplicator(_)) => tr("Use"),
             _ => tr("Put on"),
         };
-        let row = Row::new(format!("{what} {}", names.item(&one.item)))
+        let row = Row::new(self.with_item(what, &one.item))
             .sub(self.whom(one.champion?, Some(self.cause(&one.cause))))
             .lead(Lead::Item(one.item.clone()));
         Some(row)
@@ -1258,12 +1338,17 @@ impl Pages<'_> {
                 .trail(Trail::Text(region.to_owned()))
                 .opens(Screen::Regions),
         ]);
-        body.heading(tr("Appearance"));
-        let language = &LANGUAGES[place(engine.settings.language)];
-        let views = [tr("Full"), tr("Compact"), tr("Bar")];
+        let views = tr(
+            "Full, Compact and Bar lie on the game. Wide is a window for a second monitor, with everything side by side.",
+        );
+        body.heading_with(tr("View"), views.to_owned());
+        let views = [tr("Full"), tr("Compact"), tr("Bar"), tr("Wide")];
         let view = engine.settings.view();
         let views = views.into_iter().enumerate();
         let views = views.map(|(at, name)| (name, view == at, Action::View(at)));
+        body.tabs(&views.collect::<Vec<_>>());
+        body.heading(tr("Appearance"));
+        let language = &LANGUAGES[place(engine.settings.language)];
         let shots = self.switch(tr("Visible in screenshots"), Switch::Shots);
         // In colour when something is wrong.
         let shots = if self.is_seen {
@@ -1275,15 +1360,10 @@ impl Pages<'_> {
                 "While screenshots show the panel, the program cannot read what lies under it.",
             ))
         };
-        let sizes = [tr("Small"), tr("Medium"), tr("Large")];
-        let sizes = sizes.into_iter().enumerate();
-        let sizes = sizes.map(|(at, name)| (name, engine.settings.size == at, Action::Size(at)));
         body.card(&[
             self.switch(tr("Transparency"), Switch::Transparency),
             self.switch(tr("Animations"), Switch::Animations),
             self.switch(tr("Transitions"), Switch::Transitions),
-            Row::new(tr("View")).trail(Trail::Choice(views.collect())),
-            Row::new(tr("Size")).trail(Trail::Choice(sizes.collect())),
             Row::new(tr("Language"))
                 .trail(Trail::Text(language.name.to_owned()))
                 .opens(Screen::Languages),
@@ -1388,19 +1468,7 @@ impl Pages<'_> {
         }
         let rows: Vec<Row> = match tab {
             Tab::Fits => fits.iter().map(|fit| self.fitting(fit)).collect(),
-            Tab::All => {
-                let comps = &engine.guide.comps;
-                let mut all: Vec<usize> = (0..comps.len()).collect();
-                all.retain(|at| self.is_listed(*at));
-                all.sort_by_key(|at| guide::place_of(self.tier(*at, &comps[*at])));
-                let row = |at: usize| {
-                    let comp = &comps[at];
-                    let sources = engine.guide.sources(at).join(", ");
-                    let sub = format!("{} \u{b7} {sources}", tempo(comp));
-                    self.comp_row(at, comp).sub(sub)
-                };
-                all.into_iter().map(row).collect()
-            }
+            Tab::All => self.ranked(),
             Tab::Duo => {
                 let known = self.duos().into_iter();
                 let row = |(at, duo): (usize, &Duo)| {
@@ -1437,6 +1505,16 @@ impl Pages<'_> {
         if engine.comp().is_some() {
             body.card(&[Row::new(tr("Play without a comp")).action(Action::Comp(None))]);
         }
+    }
+
+    /// Every comp once, the best first.
+    fn ranked(&self) -> Vec<Row> {
+        let comps = &self.engine.guide.comps;
+        let mut all: Vec<usize> = (0..comps.len()).collect();
+        all.retain(|at| self.is_listed(*at));
+        all.sort_by_key(|at| guide::place_of(self.tier(*at, &comps[*at])));
+        let rows = all.into_iter().map(|at| self.comp_row(at, &comps[at]));
+        rows.collect()
     }
 
     /// Comps with numbers from Double Up, the best first and one of each kind.
@@ -1550,8 +1628,12 @@ impl Pages<'_> {
             match source {
                 Source::Item(id) => {
                     let have = tr("You have it");
-                    row.sub(format!("{have}: {}", names.item(&id)))
-                        .trail(Trail::Check)
+                    let row = if self.needs_name(&id) {
+                        row.sub(format!("{have}: {}", names.item(&id)))
+                    } else {
+                        row.sub(have)
+                    };
+                    row.trail(Trail::Items(vec![id])).trail(Trail::Check)
                 }
                 Source::Champion(at) => {
                     let have = tr("On your board");
@@ -1573,23 +1655,25 @@ impl Pages<'_> {
         rows.collect()
     }
 
-    /// The champion of a kit, its items in words and in pictures.
     /// Names of the items that have no picture yet. The others speak for
     /// themselves.
     fn without_icon(&self, items: &[String]) -> String {
-        let missing = with_icons(|icons| {
+        let missing: Vec<String> = with_icons(|icons| {
             let missing = items.iter().filter(|id| !icons.contains_key(*id));
             missing.map(|id| self.engine.names.item(id)).collect()
         });
-        let missing: Vec<String> = missing;
         missing.join(", ")
     }
 
-    fn kit(&self, kit: &Kit) -> Row {
-        Row::new(self.name(kit.champion))
-            .sub(self.without_icon(&kit.items))
-            .lead(self.champion(kit.champion))
-            .trail(Trail::Items(kit.items.clone()))
+    /// The champion of each kit, and its items in pictures.
+    fn kits(&self, kits: &[Kit]) -> Vec<Row> {
+        let rows = kits.iter().map(|kit| {
+            Row::new(self.name(kit.champion))
+                .sub(self.without_icon(&kit.items))
+                .lead(self.champion(kit.champion))
+                .trail(Trail::Items(kit.items.clone()))
+        });
+        rows.collect()
     }
 
     fn guide(&self, head: &mut Part, body: &mut Part) {
@@ -1606,14 +1690,11 @@ impl Pages<'_> {
                 .lead(Lead::Sign(sign::STAR, ORANGE))
                 .opens(Screen::Comps),
         ]);
-        let text =
-            |lines: &[String]| -> Vec<Row> { lines.iter().map(|line| Row::new(&**line)).collect() };
-        let kits = |kits: &[Kit]| -> Vec<Row> { kits.iter().map(|kit| self.kit(kit)).collect() };
-        let augments = |ids: &[String]| -> Vec<Row> {
-            ids.iter()
-                .filter_map(|id| Some(Row::new(engine.augments.name_of(id)?)))
-                .collect()
-        };
+        self.about(comp, body);
+    }
+
+    /// Who holds which items in the comp, the carry first.
+    fn holders(&self, comp: &Comp) -> Vec<Kit> {
         let mut best: Vec<Kit> = comp
             .board
             .iter()
@@ -1627,19 +1708,33 @@ impl Pages<'_> {
             let carry = comp.carry == Some(kit.champion);
             std::cmp::Reverse((carry, kit.items.len()))
         });
-        let instead: Vec<Kit> = best
-            .iter()
-            .take(3)
-            .map(|kit| {
-                let mut items = items::replacements(&engine.names, Some(comp), kit.champion);
-                items.truncate(REPLACEMENTS);
-                Kit {
-                    champion: kit.champion,
-                    items,
-                }
-            })
-            .filter(|kit| !kit.items.is_empty())
-            .collect();
+        best
+    }
+
+    /// What the first of them can hold instead.
+    fn replacements(&self, comp: &Comp, best: &[Kit]) -> Vec<Kit> {
+        let kits = best.iter().take(3).map(|kit| {
+            let names = &self.engine.names;
+            let mut items = items::replacements(names, Some(comp), kit.champion);
+            items.truncate(REPLACEMENTS);
+            Kit {
+                champion: kit.champion,
+                items,
+            }
+        });
+        kits.filter(|kit| !kit.items.is_empty()).collect()
+    }
+
+    /// Everything that the guides tell about a comp.
+    fn about(&self, comp: &Comp, body: &mut Part) {
+        let engine = self.engine;
+        let augments = |ids: &[String]| -> Vec<Row> {
+            ids.iter()
+                .filter_map(|id| Some(Row::new(engine.augments.name_of(id)?)))
+                .collect()
+        };
+        let best = self.holders(comp);
+        let instead = self.replacements(comp, &best);
         // An ordinary item stands with its champion below.
         let core = comp.core.iter().filter(|id| {
             let kind = engine.names.kind(id);
@@ -1665,37 +1760,27 @@ impl Pages<'_> {
                 .lead(Lead::Tier(duo.tier.into()))]);
         }
         self.variants(body);
-        let list = |body: &mut Part, parts: Vec<(&str, Vec<Row>)>| {
-            for (title, rows) in parts {
-                if !rows.is_empty() {
-                    body.heading(title);
-                    body.card(&rows);
-                }
-            }
-        };
-        let first = vec![
+        for (title, rows) in [
             (tr("The comp needs"), core.collect()),
-            (tr("Stages"), text(engine.guide.hints(comp))),
-            (tr("Hints"), text(&comp.tips)),
-            (tr("Best items"), kits(&best)),
-            (tr("Good replacements"), kits(&instead)),
+            (tr("Stages"), lines(engine.guide.hints(comp))),
+            (tr("Hints"), lines(&comp.tips)),
+            (tr("Best items"), self.kits(&best)),
+            (tr("Good replacements"), self.kits(&instead)),
             (tr("Good emblems"), self.emblems(comp)),
             (tr("Weaken the enemy"), self.against(comp)),
-            (tr("Early game"), kits(&comp.early)),
+            (tr("Early game"), self.kits(&comp.early)),
             (tr("Late game"), self.late()),
-        ];
-        list(body, first);
+        ] {
+            section(body, title, &rows);
+        }
         // The pictures need a single row, which is its own heading.
         if !comp.carousel.is_empty() {
             body.card(&[Row::new(tr("From the carousel"))
                 .sub(self.without_icon(&comp.carousel))
                 .trail(Trail::Items(comp.carousel.clone()))]);
         }
-        let last = vec![
-            (tr("Best augments"), augments(&comp.augments)),
-            (tr("Good augments"), augments(&comp.good_augments)),
-        ];
-        list(body, last);
+        section(body, tr("Best augments"), &augments(&comp.augments));
+        section(body, tr("Good augments"), &augments(&comp.good_augments));
         // The early and the late game may be from another guide.
         let mut sources = vec![comp.source];
         let late = engine.late.as_ref();
@@ -2028,7 +2113,7 @@ mod tests {
         duo::Team,
         lang::choose,
         stats::Past,
-        ui::{PILL, SLIM, WIDTH},
+        ui::{COLUMNS, PILL, SLIM, WIDE, WIDTH},
     };
 
     #[test]
@@ -2175,7 +2260,8 @@ mod tests {
             .collect();
         let all = LANGUAGES.iter();
         let all = all.flat_map(|one| screens.iter().map(move |at| (*at, one)));
-        for ((screen, sheet), language) in all {
+        let mut heights = Vec::new();
+        for ((screen, sheet), language) in all.clone() {
             choose(language.code);
             let scene = pages(&engine, screen, sheet, &knob).build();
             assert!(scene.head.height > 40.0 && scene.body.height > 40.0);
@@ -2187,6 +2273,7 @@ mod tests {
                     language.name
                 );
             }
+            heights.push(scene.body.height);
         }
         // The narrow views have room for every language as well.
         for (at, language) in LANGUAGES.iter().flat_map(|one| [(1, one), (2, one)]) {
@@ -2203,6 +2290,31 @@ mod tests {
                 assert!(scene.head.height == PILL && scene.width < WIDTH + 100.0);
             }
         }
+        // The wide window has the same in columns, and is lower for that.
+        let comp = engine.chosen();
+        let sides = |engine: &Engine, screen, sheet| {
+            let scene = pages(engine, screen, sheet, &knob).build();
+            assert_eq!((scene.width, scene.head.width()), (WIDE, WIDE));
+            for zone in &scene.body.zones {
+                let column = (zone.at.x / (WIDE / COLUMNS as f32)).floor();
+                let end = (zone.at.x + zone.at.w) / (WIDE / COLUMNS as f32);
+                assert!(end <= column + 1.05, "{screen:?} {zone:?}");
+            }
+            scene.body.height
+        };
+        engine.settings.set_view(3);
+        for (((screen, sheet), language), usual) in all.zip(heights) {
+            choose(language.code);
+            let wide = sides(&engine, screen, sheet);
+            assert!(wide <= usual + 0.1 || screen == Screen::Main, "{screen:?}");
+        }
+        engine.live.playing = false;
+        assert!(sides(&engine, Screen::Main, 0) > 300.0);
+        engine.change(|settings| settings.comp = None);
+        assert!(sides(&engine, Screen::Main, 0) > 300.0);
+        let comp = comp.map(|at| engine.guide.comps[at].key());
+        engine.change(|settings| settings.comp = comp);
+        engine.live.playing = true;
         engine.settings.set_view(0);
         choose(LANGUAGES[0].code);
         // Comps for Double Up have a list of their own.
