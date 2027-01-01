@@ -148,12 +148,14 @@ function Get-State {
     }
 }
 $failed = @()
-# The machines of GitHub sometimes complain about their paging file, in a window
-# in the middle of the screen.
+# The machines of GitHub sometimes complain about their paging file, in windows
+# that cover the cards of the augments.
 function Close-Complaint {
     if (-not $env:GITHUB_ACTIONS) { return }
-    $window = [Native]::FindWindowW("#32770", "System Properties")
-    if ($window -ne [IntPtr]::Zero) { [void][Native]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+    foreach ($title in "Virtual Memory", "Performance Options", "System Properties") {
+        $window = [Native]::FindWindowW("#32770", $title)
+        if ($window -ne [IntPtr]::Zero) { [void][Native]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+    }
 }
 function Expect([string]$What, [scriptblock]$Check, [int]$Seconds = 8) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
