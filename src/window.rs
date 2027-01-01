@@ -194,7 +194,11 @@ impl App {
     /// How far a narrow view stands to the right of where the whole panel would
     /// begin. Right of the middle it keeps the right edge.
     fn lean(&self, width: i32) -> i32 {
-        if self.is_right { in_pixels([WIDTH, 0.0], self.scale())[0] - width } else { 0 }
+        if self.is_right {
+            in_pixels([WIDTH, 0.0], self.scale())[0] - width
+        } else {
+            0
+        }
     }
 
     /// Takes the place where the panel stands now for the one it belongs to.

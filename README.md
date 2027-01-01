@@ -23,6 +23,7 @@ A companion for Teamfight Tactics that follows the match by itself. One native `
 - **Team Planner** - the code of your comp is copied when you choose it, ready to paste into the game
 - **Double Up** - its own list of comps, sorted by the average place there. During such a match the grades follow it as well
 - **Cheat sheets** - shop odds, Twisted Fate hands, loot orbs, hidden tricks and the history of the match, on tabs and with pictures
+- **Three views** - Full with every reason, Compact with the next three steps and your plan, or a Bar that only names the next step. The arrow in the corner folds the panel into the bar and back
 - **Updates** - a new version installs itself and starts the next time
 
 English, German, Spanish, French, Italian, Polish and Brazilian Portuguese. Made for Tocker's Trials, Ranked and Double Up.
@@ -33,6 +34,7 @@ Riot does not allow other programs to advise by the state of the game or to show
 
 **Tips**
 
+- **What comes first** - the panel sorts its tips by what cannot wait: an open choice, then the shop, the board, items and gold. The first step stands out, and what has time stands below. During a fight the moves on the board wait for its end, and components move up before a carousel
 - **Shop** - a label above the cards worth buying, and why: in plan, pair, star up, unlocks another champion
 - **Items** - what to build and for whom, a choice of good items when the best one is out of reach, and which component to look for next. Less healing, armor or magic resist is not suggested twice. Items that sit on the wrong champion are pointed out as well, and a remover from your bench comes before selling anybody
 - **Artifacts, radiant items and emblems** - who should get what lies on your bench, by how matches ended with it. An emblem can also free a place: the panel says who is not needed any more and who is better

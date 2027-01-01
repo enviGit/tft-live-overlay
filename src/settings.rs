@@ -169,7 +169,11 @@ impl Settings {
     /// How much of the match is on show: 0 for everything, 1 for the compact
     /// view and 2 for the bar.
     pub fn view(&self) -> usize {
-        if self.small { 2 } else { usize::from(self.compact) }
+        if self.small {
+            2
+        } else {
+            usize::from(self.compact)
+        }
     }
 
     /// The bar remembers what it unfolds to.

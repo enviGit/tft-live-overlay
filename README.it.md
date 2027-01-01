@@ -23,6 +23,7 @@ Un compagno per Teamfight Tactics che segue la partita da solo. Un unico `.exe` 
 - **Team Planner** - il codice della composizione viene copiato quando la scegli, pronto da incollare nel gioco
 - **Double Up** - una lista di composizioni a parte, secondo la posizione media in quella modalità. Durante una partita così anche i voti la seguono
 - **Schede rapide** - probabilità del negozio, mani di Twisted Fate, sfere, trucchi nascosti e cronologia della partita, in schede e con immagini
+- **Tre viste** - Completa con tutti i motivi, Compatta con i prossimi tre passi e il tuo piano, o una Barra che dice solo il prossimo passo. La freccia nell'angolo riduce il pannello a barra e lo riapre
 - **Aggiornamenti** - una nuova versione si installa da sola e parte la volta dopo
 
 Inglese, tedesco, spagnolo, francese, italiano, polacco e portoghese brasiliano. Fatto per Tocker's Trials, classificate e Double Up.
@@ -33,6 +34,7 @@ Riot non permette ad altri programmi di dare consigli in base allo stato della p
 
 **Consigli**
 
+- **Cosa viene prima** - il pannello ordina i consigli in base a ciò che non può aspettare: una scelta aperta, poi negozio, scacchiera, oggetti e oro. Il primo passo è in risalto, ciò che ha tempo sta sotto. Durante uno scontro i cambi sulla scacchiera aspettano la fine, e prima di un carosello salgono i componenti
 - **Negozio** - un'etichetta sopra le carte che vale la pena comprare, con il motivo: nel piano, coppia, stella, sblocca qualcuno
 - **Oggetti** - cosa costruire e per chi, più oggetti validi se il migliore non è possibile e quale componente cercare. Riduzione di cure, armatura o resistenza magica non viene consigliata due volte. Segnala anche gli oggetti sul campione sbagliato, e una rimozione oggetti in panchina viene prima della vendita
 - **Artefatti, oggetti radiosi ed emblemi** - a chi dare ciò che hai in panchina, in base a come sono finite le partite con quegli oggetti. Un emblema può anche liberare un posto: il pannello dice chi non serve più e chi è meglio

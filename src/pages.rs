@@ -1,7 +1,7 @@
 //! What the screens of the panel show.
 
 use crate::{
-    advice::{LATE, Why, copies_for},
+    advice::{LATE, copies_for},
     board::{self, Gain, Move, Swap},
     coach::{self, Aim, Chase, EARLY, Money, Reason},
     duo::{self, Duo},
@@ -17,9 +17,9 @@ use crate::{
     settings::{KEYS, Switch},
     stats::{Profile, REGIONS},
     ui::{
-        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part,
-        RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, YELLOW, chance_color,
-        look_color, share_color, sign,
+        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, RED,
+        Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, YELLOW, chance_color, look_color,
+        share_color, sign,
     },
     update::{self, Update},
     web::{Look, now},

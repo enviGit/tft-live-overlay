@@ -23,6 +23,7 @@ Um companheiro para Teamfight Tactics que acompanha a partida sozinho. Um único
 - **Team Planner** - o código da composição é copiado quando você a escolhe, pronto para colar no jogo
 - **Double Up** - uma lista própria de composições, pela posição média nesse modo. Durante uma partida assim, as notas também seguem isso
 - **Guias rápidos** - chances da loja, mãos do Twisted Fate, orbes, truques escondidos e histórico da partida, em abas e com imagens
+- **Três visuais** - Completo com todos os motivos, Compacto com os próximos três passos e o seu plano, ou uma Barra que só diz o próximo passo. A seta no canto recolhe o painel na barra e o abre de novo
 - **Atualizações** - uma versão nova se instala sozinha e abre na próxima vez
 
 Inglês, alemão, espanhol, francês, italiano, polonês e português do Brasil. Feito para Tocker's Trials, ranqueadas e Double Up.
@@ -33,6 +34,7 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 
 **Dicas**
 
+- **O que vem primeiro** - o painel ordena as dicas pelo que não pode esperar: uma escolha aberta, depois loja, tabuleiro, itens e ouro. O primeiro passo fica em destaque, e o que tem tempo fica abaixo. Durante um combate, as trocas no tabuleiro esperam o fim, e antes de um carrossel os componentes sobem
 - **Loja** - uma etiqueta sobre as cartas que valem a compra, com o motivo: no plano, par, estrela, desbloqueia alguém
 - **Itens** - o que montar e para quem, várias opções boas quando a melhor não dá e qual componente procurar. Reduzir cura, armadura ou resistência mágica não é sugerido duas vezes. Também aponta itens no campeão errado, e um removedor de item do seu banco vem antes da venda
 - **Artefatos, itens radiantes e emblemas** - quem deve receber o que está no seu banco, conforme as partidas com isso terminaram. Um emblema também pode liberar um lugar: o painel diz quem não é mais necessário e quem é melhor

@@ -23,6 +23,7 @@ Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine nativ
 - **Team Planner** - der Code deiner Aufstellung wird bei der Wahl kopiert, du fügst ihn nur noch im Spiel ein
 - **Double Up** - eine eigene Liste der Aufstellungen, nach dem durchschnittlichen Platz dort. In so einem Spiel richten sich auch die Noten danach
 - **Spickzettel** - Chancen im Shop, Hände von Twisted Fate, Beutekugeln, Geheimnisse und der Verlauf des Matches, in Tabs und mit Bildern
+- **Drei Ansichten** - Voll mit allen Gründen, Kompakt mit den nächsten drei Schritten und deinem Plan oder eine Leiste, die nur den nächsten Schritt nennt. Der Pfeil in der Ecke klappt das Fenster zur Leiste ein und wieder auf
 - **Updates** - eine neue Version installiert sich selbst und startet beim nächsten Mal
 
 Englisch, Deutsch, Spanisch, Französisch, Italienisch, Polnisch und brasilianisches Portugiesisch. Gemacht für Tocker's Trials, Rangspiele und Double Up.
@@ -33,6 +34,7 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 
 **Tipps**
 
+- **Was zuerst kommt** - das Fenster sortiert seine Tipps danach, was nicht warten kann: eine offene Auswahl, dann Shop, Feld, Items und Gold. Der erste Schritt ist hervorgehoben, was Zeit hat, steht weiter unten. Im Kampf warten Wechsel auf dem Feld bis zu dessen Ende, und vor einem Karussell rücken Komponenten nach oben
 - **Shop** - ein Schild über den Karten, die sich lohnen, mit Grund: im Plan, Paar, Stern, schaltet jemanden frei
 - **Items** - was du für wen baust, mehrere gute Items, wenn das beste nicht möglich ist, und welche Komponente du als nächste suchst. Weniger Heilung, Rüstung oder Magieresistenz wird nicht doppelt empfohlen. Auch Items am falschen Champion werden gezeigt, und ein Gegenstandsentferner von deiner Bank kommt vor dem Verkauf
 - **Artefakte, strahlende Items und Embleme** - wer bekommen soll, was auf deiner Bank liegt, danach, wie Spiele damit ausgingen. Ein Emblem kann auch einen Platz frei machen: Das Fenster zeigt, wer nicht mehr gebraucht wird und wer besser ist

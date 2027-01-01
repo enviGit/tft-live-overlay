@@ -23,6 +23,7 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 - **Team Planner** - kod kompozycji kopiuje się po jej wybraniu, wystarczy wkleić go w grze
 - **Double Up** - osobna lista kompozycji według średniego miejsca w tym trybie. W trakcie takiego meczu oceny też się do niego dopasowują
 - **Ściągi** - szanse w sklepie, układy Twisted Fate, kule z łupem, sekrety i historia meczu, w zakładkach i z obrazkami
+- **Trzy widoki** - Pełny ze wszystkimi powodami, Zwarty z trzema najbliższymi krokami i planem albo Pasek, który podaje tylko następny krok. Strzałka w rogu zwija panel do paska i rozwija go z powrotem
 - **Aktualizacje** - nowa wersja instaluje się sama i włącza przy następnym uruchomieniu
 
 Angielski, niemiecki, hiszpański, francuski, włoski, polski i brazylijski portugalski. Zrobiona pod Tocker's Trials, rankedy i Double Up.
@@ -33,6 +34,7 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 
 **Podpowiedzi**
 
+- **Co najpierw** - panel układa porady według tego, co nie może czekać: otwarty wybór, potem sklep, plansza, itemy i złoto. Pierwszy krok jest wyróżniony, a to, co ma czas, stoi niżej. W trakcie walki zmiany na planszy czekają na jej koniec, a przed karuzelą w górę idą komponenty
 - **Sklep** - etykieta nad kartami wartymi kupienia, z powodem: do planu, para, gwiazdka, odblokowuje inną postać
 - **Itemy** - co zbudować i dla kogo, kilka dobrych itemów do wyboru, gdy nie da się złożyć najlepszego, i jakiego komponentu szukać. Nie poleca drugi raz zmniejszania leczenia, pancerza ani odporności na magię. Pokazuje też itemy, które nosi nie ta postać, a usuwacz przedmiotów z Twojej ławki proponuje przed sprzedażą
 - **Artefakty, radianty i emblematy** - komu dać to, co leży na ławce, według tego, jak kończyły się mecze z tym itemem. Emblemat potrafi też zwolnić miejsce: panel mówi, kto nie jest już potrzebny i kto będzie lepszy

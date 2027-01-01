@@ -72,6 +72,7 @@ Riot does not document these files and may change or drop them in any patch. Tha
 - **BunnyMuffins** has no list for programs, only a page. Every board on it links to a team builder, and the program reads the board from that link: places, items, stars, augments, idol. The text of the guides stays on their page. When the page changes its form or does not answer, the last comps stay.
 - **Variants.** Guides to the same idea share one place in the list, whoever wrote them: those that a source puts together, those made for the same augment, and those with the same levelling plan and one other champion at most, or two when each carry wears items in both. The one with the best tier leads, and with equal tiers the one from TFTAcademy, because its guides say more.
 - **Advice** follows plain rules from the guide of the comp, not statistics.
+- **What comes first** goes by the time that is left for it. An open choice comes before the shop, which the next roll takes away, then the board, items and gold. Advice that cannot be followed yet, such as a level without the gold for it, is at the end. A carousel is expected in the fourth round of every stage from the second on, except in Tocker's Trials.
 
 ## Languages
 

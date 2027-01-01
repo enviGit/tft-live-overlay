@@ -605,7 +605,12 @@ impl Part {
     }
 
     pub fn heading(&mut self, text: &str) {
-        let at = Rect::new(EDGE + PAD, self.height + 2.0, self.card_width() - 2.0 * PAD, 16.0);
+        let at = Rect::new(
+            EDGE + PAD,
+            self.height + 2.0,
+            self.card_width() - 2.0 * PAD,
+            16.0,
+        );
         self.text(at, text, Font::SmallStrong, SECOND, Align::Left);
         self.height += 23.0;
     }
@@ -1058,7 +1063,12 @@ impl Part {
             zone.at.h = height;
             zone.light.h = height - 6.0;
         }
-        let bar = Rect::new(EDGE + PAD, top + 37.0, self.card_width() - 2.0 * PAD - trail, 5.0);
+        let bar = Rect::new(
+            EDGE + PAD,
+            top + 37.0,
+            self.card_width() - 2.0 * PAD - trail,
+            5.0,
+        );
         self.fill(bar, 2.5, WHITE.fade(0.14));
         let at = |percent: u8| bar.x + bar.w * f32::from(percent.min(100)) / 100.0;
         let wide = (at(high) - at(low)).max(5.0);
@@ -1117,8 +1127,7 @@ impl Pill {
         let [width, _] = measure(text, Font::Strong, None);
         let width = (width + 1.0).min(LONGEST);
         let at = Rect::new(self.x, 0.0, width, PILL - 1.0);
-        self.part
-            .text(at, text, Font::Strong, WHITE, Align::Left);
+        self.part.text(at, text, Font::Strong, WHITE, Align::Left);
         self.x += width;
     }
 
@@ -1229,7 +1238,10 @@ mod tests {
         let short = pill.finish().width;
         let mut pill = Pill::default();
         pill.text("3-2", Font::Title, WHITE);
-        pill.champion("DA_Jax19", 2);
+        pill.lead(&Lead::Champion {
+            id: "DA_Jax19".into(),
+            cost: 2,
+        });
         let scene = pill.finish();
         assert!(scene.width > short + 30.0 && scene.head.height == PILL);
     }

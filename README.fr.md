@@ -23,6 +23,7 @@ Un compagnon pour Teamfight Tactics qui suit la partie tout seul. Un seul `.exe`
 - **Team Planner** - le code de la composition est copié dès que vous la choisissez, prêt à coller dans le jeu
 - **Double Up** - une liste de compositions à part, selon la place moyenne dans ce mode. Pendant une telle partie, les notes la suivent aussi
 - **Antisèches** - chances de la boutique, mains de Twisted Fate, orbes, astuces cachées et historique de la partie, en onglets et en images
+- **Trois affichages** - Complet avec toutes les raisons, Compact avec les trois prochaines étapes et votre plan, ou une Barre qui ne donne que la prochaine étape. La flèche dans le coin replie le panneau en barre et le rouvre
 - **Mises à jour** - une nouvelle version s'installe seule et démarre la fois suivante
 
 Anglais, allemand, espagnol, français, italien, polonais et portugais du Brésil. Fait pour Tocker's Trials, les parties classées et Double Up.
@@ -33,6 +34,7 @@ Riot n'autorise pas d'autres programmes à conseiller selon l'état de la partie
 
 **Conseils**
 
+- **Ce qui passe d'abord** - le panneau trie ses conseils selon ce qui ne peut pas attendre : un choix ouvert, puis la boutique, le plateau, les objets et l'or. La première étape ressort, et ce qui a le temps reste en bas. Pendant un combat, les changements sur le plateau attendent la fin, et les composants remontent avant un carrousel
 - **Boutique** - une étiquette au-dessus des cartes à acheter, avec la raison : dans le plan, paire, étoile, débloque quelqu'un
 - **Objets** - quoi fabriquer et pour qui, plusieurs bons objets quand le meilleur est hors de portée, et le composant à chercher. La réduction des soins, de l'armure ou de la résistance magique n'est pas conseillée deux fois. Les objets portés par le mauvais champion sont signalés aussi, et un suppresseur d'objet de votre banc passe avant la vente
 - **Artéfacts, objets radieux et emblèmes** - à qui donner ce qui attend sur votre banc. Un emblème peut aussi libérer une place : le panneau dit qui n'est plus nécessaire et qui est meilleur

@@ -13,8 +13,8 @@ use crate::{
     paint::Font,
     screen::Round,
     ui::{
-        Action, BLUE, GREEN, Lead, PURPLE, Part, Pill, Row, SECOND, Scene, Screen, Trail,
-        WHITE, YELLOW, sign,
+        Action, BLUE, GREEN, Lead, PURPLE, Part, Pill, Row, SECOND, Scene, Screen, Trail, WHITE,
+        YELLOW, sign,
     },
 };
 
@@ -225,11 +225,7 @@ impl Pages<'_> {
                     .trail(Trail::Value(price.clone(), WHITE))
             };
             let long = row(name).sub(format!("{} \u{b7} {reason}", tr("Buy")));
-            Step::new(
-                Urgency::Shop,
-                long,
-                row(&format!("{} {name}", tr("Buy"))),
-            )
+            Step::new(Urgency::Shop, long, row(&format!("{} {name}", tr("Buy"))))
         });
         steps.collect()
     }
@@ -295,7 +291,11 @@ impl Pages<'_> {
             one.cause,
             Cause::Last(_) | Cause::Full | Cause::Opens { now: false, .. }
         );
-        let urgency = if waits { Urgency::Later } else { Urgency::Items };
+        let urgency = if waits {
+            Urgency::Later
+        } else {
+            Urgency::Items
+        };
         let short = Row::new(row.title())
             .lead(Lead::Item(one.item.clone()))
             .trail(self.face(one.champion?, 1.0));
@@ -348,7 +348,10 @@ impl Pages<'_> {
         (head.slim, body.slim) = (true, true);
         let round = number(live.round).unwrap_or_else(|| tr("Match").into());
         let mut words = vec![(round, Font::Title, WHITE)];
-        words.extend(live.gold.map(|gold| (gold.to_string(), Font::Title, YELLOW)));
+        words.extend(
+            live.gold
+                .map(|gold| (gold.to_string(), Font::Title, YELLOW)),
+        );
         if let Some((mean, ..)) = engine.view.chance {
             words.push((format!("{mean}%"), Font::Strong, chance_color(mean)));
         }
@@ -545,7 +548,10 @@ mod tests {
     fn what_cannot_wait_comes_first() {
         use Urgency::{Answer, Board, Gold, Items, Later, Shop};
         let all = [Later, Gold, Items, Board, Shop, Answer];
-        assert_eq!(order(&all, false), [Answer, Shop, Board, Items, Gold, Later]);
+        assert_eq!(
+            order(&all, false),
+            [Answer, Shop, Board, Items, Gold, Later]
+        );
         // The board rests during a fight, while the shop is open.
         assert_eq!(order(&all, true), [Answer, Shop, Items, Gold, Board, Later]);
     }
@@ -553,7 +559,11 @@ mod tests {
     #[test]
     fn the_same_urgency_keeps_its_order() {
         let steps = ["level", "roll", "buy"].map(|title| {
-            let urgency = if title == "buy" { Urgency::Shop } else { Urgency::Gold };
+            let urgency = if title == "buy" {
+                Urgency::Shop
+            } else {
+                Urgency::Gold
+            };
             Step::plain(urgency, Row::new(title))
         });
         let mut steps = Vec::from(steps);
