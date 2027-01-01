@@ -371,6 +371,7 @@ function New-Number([string]$Text, [int]$Height, [bool]$Coin) {
     $to.Dispose(); $picture
 }
 $env:TFT_LIVE_LOGS = $logs; $env:TFT_LIVE_TRACE = $trace; $env:TFT_LIVE_WINDOW = "TFT smoke"
+$env:TFT_LIVE_DUMP = $env:TEMP
 $process = Start-Process $Exe -PassThru
 try {
     Start-Sleep 2
@@ -532,6 +533,16 @@ try {
     $cards = 0..2 | ForEach-Object { Add-Text $names[$_] (0.24 + 0.22 * $_) 0.493 }
     $texts = 0..2 | ForEach-Object { Add-Text "Gain 3 gold now." (0.24 + 0.22 * $_) 0.6 }
     Expect "grades of the augments" { param($s) $s.offer -and ($s.offer | ForEach-Object { if ($_) { $_[1] } }) -join "," -eq "S,C,A+" -and $s.best -eq 0 }
+    "PANEL $((Get-State).panel | ConvertTo-Json -Compress)"
+    "WINDOWS $((Get-State).out) $((Get-State).offer | ConvertTo-Json -Compress)"
+    foreach ($name in "new", "old") {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $env:TFT_LIVE_DUMP "$name.grey"))
+        $small = New-Object IO.MemoryStream; $zip = New-Object IO.Compression.GZipStream $small, ([IO.Compression.CompressionLevel]::Optimal)
+        $zip.Write($bytes, 0, $bytes.Length); $zip.Dispose()
+        $text = [Convert]::ToBase64String($small.ToArray())
+        for ($at = 0; $at -lt $text.Length; $at += 4000) { "DUMP $name $($text.Substring($at, [Math]::Min(4000, $text.Length - $at)))" }
+    }
+    throw "enough"
     Expect "the grades are drawn, the plan is not" { (Test-Drawing "TFT Live augments") -and -not (Test-Drawing "TFT Live board") }
     Expect "the panel makes way for the cards" { param($s) $s.panel.size[1] -eq 40 }
     Push "Fold"; Expect "the panel stays open on demand" { param($s) $s.panel.size[1] -gt 200 }

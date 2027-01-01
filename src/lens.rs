@@ -426,6 +426,10 @@ fn resize(image: &Image, width: i32, height: i32) -> Option<Image> {
         .then(|| Image::opaque(width as u32, height as u32, to.pixels().to_vec()))
 }
 
+pub fn old(from: &RECT, width: u32, height: u32) -> Image {
+    copy(from, width as i32, height as i32).unwrap()
+}
+
 /// The old way.
 fn copy(from: &RECT, width: i32, height: i32) -> Option<Image> {
     GRABS.fetch_add(1, Ordering::Relaxed);
