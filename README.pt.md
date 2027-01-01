@@ -6,7 +6,7 @@ Um companheiro para Teamfight Tactics que acompanha a partida sozinho. Um único
 
 ![Plano de uma composição no tabuleiro, dicas na loja e o painel](docs/plan.png)
 
-![O painel durante uma partida, o guia de uma composição e a lista de campeões bloqueados](docs/panels.png)
+![Os três visuais do painel e o guia de uma composição](docs/panels.png)
 
 <sub>Imagens do teste automático, que joga uma partida simulada sobre um fundo vazio.</sub>
 
@@ -58,11 +58,11 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 | | Um núcleo da CPU | |
 |---|---|---|
 | Esperando o jogo | 0,01% | |
-| Parte calma de uma partida | 0,8% | |
-| Ouro e loja mudam o tempo todo | 2,5% | |
-| A tela inteira pisca | 8% | |
-| Memória | | 45 MB |
-| Download | | 1 MB |
+| Parte calma de uma partida | 0,7% | |
+| Ouro e loja mudam o tempo todo | 2,6% | |
+| A tela inteira pisca | 9% | |
+| Memória | | 48 MB |
+| Download | | 1,4 MB |
 
 Medido no teste automático em uma máquina do GitHub, em 1920x1080. O programa olha poucas partes pequenas da tela e só lê uma depois que ela muda. Animações, transparência e transições podem ser desligadas uma a uma.
 

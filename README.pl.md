@@ -6,7 +6,7 @@ Nakładka do Teamfight Tactics, która sama śledzi mecz. Jeden natywny plik `.e
 
 ![Plan kompozycji na planszy, podpowiedzi w sklepie i okienko](docs/plan.png)
 
-![Okienko w trakcie meczu, poradnik kompozycji i lista zablokowanych postaci](docs/panels.png)
+![Trzy widoki okienka i poradnik kompozycji](docs/panels.png)
 
 <sub>Obrazki z automatycznego testu, który rozgrywa udawany mecz na pustym tle.</sub>
 
@@ -58,11 +58,11 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 | | Jeden rdzeń CPU | |
 |---|---|---|
 | Czekanie na grę | 0,01% | |
-| Spokojna część meczu | 0,8% | |
-| Złoto i sklep zmieniają się bez przerwy | 2,5% | |
-| Miga cały ekran | 8% | |
-| Pamięć | | 45 MB |
-| Plik do pobrania | | 1 MB |
+| Spokojna część meczu | 0,7% | |
+| Złoto i sklep zmieniają się bez przerwy | 2,6% | |
+| Miga cały ekran | 9% | |
+| Pamięć | | 48 MB |
+| Plik do pobrania | | 1,4 MB |
 
 Zmierzone w automatycznym teście na maszynie GitHuba, w 1920x1080. Program patrzy na kilka małych fragmentów ekranu i czyta fragment dopiero, gdy się zmieni. Animacje, przezroczystość i przejścia mają osobne wyłączniki.
 

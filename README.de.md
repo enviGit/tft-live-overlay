@@ -6,7 +6,7 @@ Ein Begleiter für Teamfight Tactics, der dem Match von selbst folgt. Eine nativ
 
 ![Plan einer Aufstellung auf dem Feld, Tipps im Shop und das Fenster](docs/plan.png)
 
-![Das Fenster im Match, der Guide einer Aufstellung und die Liste gesperrter Champions](docs/panels.png)
+![Die drei Ansichten des Fensters und der Guide einer Aufstellung](docs/panels.png)
 
 <sub>Bilder aus dem automatischen Test, der ein simuliertes Match auf leerem Hintergrund spielt.</sub>
 
@@ -58,11 +58,11 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 | | Ein CPU-Kern | |
 |---|---|---|
 | Warten auf das Spiel | 0,01 % | |
-| Ruhiger Teil eines Matches | 0,8 % | |
-| Gold und Shop ändern sich ständig | 2,5 % | |
-| Der ganze Bildschirm flackert | 8 % | |
-| Arbeitsspeicher | | 45 MB |
-| Download | | 1 MB |
+| Ruhiger Teil eines Matches | 0,7 % | |
+| Gold und Shop ändern sich ständig | 2,6 % | |
+| Der ganze Bildschirm flackert | 9 % | |
+| Arbeitsspeicher | | 48 MB |
+| Download | | 1,4 MB |
 
 Gemessen im automatischen Test auf einem Rechner von GitHub, bei 1920x1080. Das Programm sieht sich wenige kleine Teile des Bildschirms an und liest einen erst, wenn er sich geändert hat. Animationen, Transparenz und Übergänge lassen sich einzeln ausschalten.
 
