@@ -60,7 +60,7 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 | Czekanie na grę | 0,01% | |
 | Spokojna część meczu | 2,0% | |
 | Złoto i sklep zmieniają się bez przerwy | 3,7% | |
-| Miga cały ekran | 9% | |
+| Miga cały ekran | 11% | |
 | Pamięć | | 48 MB |
 | Plik do pobrania | | 1,4 MB |
 
