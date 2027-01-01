@@ -58,10 +58,10 @@ Riot nie pozwala innym programom doradzać na podstawie stanu gry ani pokazywać
 | | Jeden rdzeń CPU | |
 |---|---|---|
 | Czekanie na grę | 0,01% | |
-| Spokojna część meczu | 2,3% | |
-| Złoto i sklep zmieniają się bez przerwy | 3,7% | |
+| Spokojna część meczu | 0,7% | |
+| Złoto i sklep zmieniają się bez przerwy | 3,0% | |
 | Miga cały ekran | 11% | |
-| Pamięć | | 48 MB |
+| Pamięć | | 63 MB |
 | Plik do pobrania | | 1,4 MB |
 
 Zmierzone w automatycznym teście na maszynie GitHuba, w 1920x1080. Program patrzy na kilka małych fragmentów ekranu i czyta fragment dopiero, gdy się zmieni. Animacje, przezroczystość i przejścia mają osobne wyłączniki.

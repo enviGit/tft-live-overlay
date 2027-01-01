@@ -58,10 +58,10 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 | | Ein CPU-Kern | |
 |---|---|---|
 | Warten auf das Spiel | 0,01 % | |
-| Ruhiger Teil eines Matches | 2,3 % | |
-| Gold und Shop ändern sich ständig | 3,7 % | |
+| Ruhiger Teil eines Matches | 0,7 % | |
+| Gold und Shop ändern sich ständig | 3,0 % | |
 | Der ganze Bildschirm flackert | 11 % | |
-| Arbeitsspeicher | | 48 MB |
+| Arbeitsspeicher | | 63 MB |
 | Download | | 1,4 MB |
 
 Gemessen im automatischen Test auf einem Rechner von GitHub, bei 1920x1080. Das Programm sieht sich wenige kleine Teile des Bildschirms an und liest einen erst, wenn er sich geändert hat. Animationen, Transparenz und Übergänge lassen sich einzeln ausschalten.
