@@ -34,6 +34,6 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 - The target is always `x86_64-pc-windows-msvc`. Prefer pure Rust or `windows` crate APIs over C and C++ dependencies.
 - CI runs fmt, clippy, tests and `tools/smoke.ps1`, which starts the real `.exe` against a simulated match and saves screenshots. It runs on Windows Server 2025, which is close to Windows 11, and on 2022, which behaves like Windows 10.
 - `data/game.json` is made by `tools/make_data.py` from the data of [tft-lite-overlay](https://github.com/enviGit/tft-lite-overlay). Never edit it by hand.
-- A release has one file, `TFT-Live.zip` with `TFT Live.exe` and `LICENSE.txt`. The updater looks for these names.
+- A release has one file, `TFT-Live.zip` with `TFT Live.exe` and `LICENSE.txt`. The updater looks for these names. The build workflow makes a draft of it when it is started with `release`; write the notes and publish it by hand.
 - Places on the screen come from recorded games at 1920x1080 and are fractions of the window.
 - The icon is drawn in `assets/icon.svg` (`icon-small.svg` for small sizes). `tools/make_icon.py` renders the rest.

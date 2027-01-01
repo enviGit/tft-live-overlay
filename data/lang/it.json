@@ -567,7 +567,7 @@
   "Twisted Fate hands": "Mani di Twisted Fate",
   "When combat starts, the 5 champions in the shop count, as long as the shop was refreshed this round. There is no need to buy them.": "All'inizio del combattimento contano i 5 campioni nel negozio, se l'hai aggiornato in questo round. Non serve comprarli.",
   "Fewer than 3 of the same cost": "Meno di 3 dello stesso costo",
-  "The description promises 100 gold with a 3-star Twisted Fate, after a refresh in the same round and in a fight against a player. In our own tries it did not come, so do not count on it.": "La descrizione promette 100 oro con un Twisted Fate 3 stelle, dopo un aggiornamento del negozio nello stesso round e in uno scontro con un giocatore. Nelle nostre prove non è arrivato, quindi non contarci.",
+  "With a 3-star Twisted Fate it is 100 gold, as long as the shop was refreshed this round and the fight is against a player. Tocker's Trials do not count.": "Con un Twisted Fate 3 stelle sono 100 oro, se hai aggiornato il negozio in questo round e lo scontro è contro un giocatore. Nelle Tocker's Trials non funziona.",
   "3 of the same cost": "3 dello stesso costo",
   "Three different 4-costs, for example": "Tre da 4 diversi, per esempio",
   "4 of the same cost": "4 dello stesso costo",
@@ -1280,6 +1280,6 @@
   "Take this item": "Prendi questo oggetto",
   "The best of these": "La scelta migliore qui",
   "? The speed is in the files of the game. How to get it is known from players only, Riot has not confirmed it.": "? La velocità è nei file del gioco. Come ottenerla si sa solo dai giocatori, Riot non l'ha confermato.",
-  "? The description promises 100 gold with a 3-star Twisted Fate, after a refresh in the same round and in a fight against a player. In our own tries it did not come, so do not count on it.": "? La descrizione promette 100 oro con un Twisted Fate 3 stelle, dopo un aggiornamento del negozio nello stesso round e in uno scontro con un giocatore. Nelle nostre prove non è arrivato, quindi non contarci."
+  "? With a 3-star Twisted Fate it is 100 gold, as long as the shop was refreshed this round and the fight is against a player. Tocker's Trials do not count.": "? Con un Twisted Fate 3 stelle sono 100 oro, se hai aggiornato il negozio in questo round e lo scontro è contro un giocatore. Nelle Tocker's Trials non funziona."
  }
 }
