@@ -58,8 +58,8 @@ Riot erlaubt anderen Programmen nicht, nach dem Stand des Spiels zu beraten oder
 | | Ein CPU-Kern | |
 |---|---|---|
 | Warten auf das Spiel | 0,01 % | |
-| Ruhiger Teil eines Matches | 0,7 % | |
-| Gold und Shop ändern sich ständig | 2,6 % | |
+| Ruhiger Teil eines Matches | 1,5 % | |
+| Gold und Shop ändern sich ständig | 2,7 % | |
 | Der ganze Bildschirm flackert | 9 % | |
 | Arbeitsspeicher | | 48 MB |
 | Download | | 1,4 MB |

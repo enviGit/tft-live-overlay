@@ -49,7 +49,7 @@ use crate::{
 /// How often there is a look at the game.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Pace {
-    /// Between two looks.
+    /// Between two looks. Windows rounds it up to its own steps of about 16.
     pub milliseconds: u32,
     /// Every so many of them are looks at everything, the others at the shop.
     pub whole: u32,
@@ -69,7 +69,7 @@ const CALM: Pace = Pace {
 /// have just done it.
 const PLANNING: Pace = Pace {
     milliseconds: 65,
-    whole: 6,
+    whole: 5,
 };
 /// A choice of augments may come up or is there.
 const CHOOSING: Pace = Pace {

@@ -58,8 +58,8 @@ A Riot não permite que outros programas aconselhem conforme o estado da partida
 | | Um núcleo da CPU | |
 |---|---|---|
 | Esperando o jogo | 0,01% | |
-| Parte calma de uma partida | 0,7% | |
-| Ouro e loja mudam o tempo todo | 2,6% | |
+| Parte calma de uma partida | 1,5% | |
+| Ouro e loja mudam o tempo todo | 2,7% | |
 | A tela inteira pisca | 9% | |
 | Memória | | 48 MB |
 | Download | | 1,4 MB |

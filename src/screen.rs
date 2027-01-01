@@ -129,7 +129,7 @@ const OFFER_SIDE: u32 = 2460;
 const ITEMS_SIDE: u32 = 750;
 const ENCOUNTER_SIDE: u32 = 900;
 const BACK_SIDE: u32 = 90;
-/// Items are looked at only every third time.
+/// Items are looked at only every third time, unless they have just changed.
 const ITEMS_EVERY: u32 = 3;
 const REROLL_EVERY: u32 = 2;
 /// The box with the encounter fades, and its text stays for several seconds.
@@ -419,6 +419,11 @@ impl Watch {
             self.is_new = false;
         }
         due
+    }
+
+    /// It looks different from what was read.
+    fn is_open(&self) -> bool {
+        differ(&self.read, &self.last)
     }
 
     /// What was read is not on the screen any more, even if it comes back.
@@ -783,7 +788,7 @@ impl Eyes {
         }
         if self.clear != Some(false)
             && let Some(bench) = extras.bench.filter(|bench| bench.is_ready())
-            && self.looks.is_multiple_of(ITEMS_EVERY)
+            && (self.looks.is_multiple_of(ITEMS_EVERY) || self.watches.items.is_open())
             && free(ITEMS)
         {
             let image = capture(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
