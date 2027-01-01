@@ -39,7 +39,7 @@ Riot does not document these files and may change or drop them in any patch. Tha
 
 - A part is copied, reduced and compared with how it looked before. Only a change that has settled is read.
 - All of this happens on a thread of its own (`src/sight.rs`), so the panel answers the mouse in the meantime. During a match it looks two or three times a second. From the moment when the gold or the shop changes until three seconds after the last change, it looks at these two about eight times a second.
-- Every copy of the screen makes Windows put the picture together once more. That is work for the graphics card and does not show up as work of this program, so parts that lie side by side are copied as one, and nothing is copied more often without a reason.
+- The picture comes from Desktop Duplication (`src/lens.rs`): the graphics card hands over what is on the screen anyway, and all parts of a look are cut out of this one picture. Windows also has an older way (GDI), which [puts the whole picture together once more](https://devblogs.microsoft.com/oldnewthing/20211223-00/?p=106050) for every part. That slows the game down and does not show up as work of this program. It is only used where the first way does not work, for example for a window that lies across two screens. After five seconds without a look the program lets go of the screen.
 - Gold, XP and the names in the shop change from one picture of the game to the next, without steps or a fade (measured in two recordings at 60 pictures a second). So two looks in a row that agree are enough.
 - Round and gold are read by the shape of their digits. The rest goes through the text recognition of Windows.
 - Items on the bench are found by comparing them with the icons.

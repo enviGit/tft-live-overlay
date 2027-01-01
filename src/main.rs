@@ -21,6 +21,7 @@ mod guide;
 mod hotkeys;
 mod items;
 mod lang;
+mod lens;
 mod live;
 mod marks;
 mod motion;

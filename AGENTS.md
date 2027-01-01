@@ -20,6 +20,7 @@ TFT companion that updates by itself during a match. No ads, no paid features. R
 
 - Staying light is a feature. Measure the CPU time of every live source and keep the numbers in the README true.
 - Only the thread in `src/sight.rs` copies and reads the screen. The thread of the window never waits for it.
+- The CPU time does not show what a copy of the screen costs the graphics card, and the machines of CI have none. The `CPU` lines of the smoke test count the copies. Keep them few, and keep `src/lens.rs` free of GDI copies where Desktop Duplication works.
 - `tools/smoke.ps1` measures how long a change takes to show up in the panel, in the lines with `TIME`. Compare them before and after a change to the scanning.
 - No full-screen scans on a timer. Read a small area, compare it, and recognise text only after a change.
 - Nothing runs when TFT is not running, apart from a rare check whether it started.

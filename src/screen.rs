@@ -5,19 +5,13 @@
 
 use std::{
     collections::BTreeMap,
-    ffi::c_void,
-    sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
 use windows::{
     Win32::{
         Foundation::{HWND, POINT, RECT},
-        Graphics::Gdi::{
-            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
-            CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HALFTONE,
-            ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
-        },
+        Graphics::Gdi::ClientToScreen,
         UI::WindowsAndMessaging::{
             FindWindowExW, FindWindowW, GWL_EXSTYLE, GetClientRect, GetCursorPos,
             GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW, SetWindowDisplayAffinity,
@@ -34,6 +28,7 @@ use crate::{
     digits,
     encounters::Encounters,
     glance::{Bought, Glance, Glimpse, Note},
+    lens::Lens,
     names::Names,
     ocr::{Line, Ocr, Word},
 };
@@ -573,6 +568,7 @@ pub struct Extras<'a> {
 
 pub struct Eyes {
     ocr: Ocr,
+    lens: Lens,
     watches: Watches,
     round_strip: Strip<digits::Stage>,
     gold_strip: Strip<digits::Gold>,
@@ -614,6 +610,7 @@ impl Eyes {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
             ocr: Ocr::new()?,
+            lens: Lens::default(),
             watches: Watches::default(),
             round_strip: Strip::default(),
             gold_strip: Strip::default(),
@@ -686,8 +683,9 @@ impl Eyes {
         if !free(SHOP) || !free(BAR) {
             return Ok(seen);
         }
+        self.lens.open(&area);
         let (fit, height) = size(&area);
-        let bottom = capture(&place(&area, BOTTOM), fit, u32::MAX)?;
+        let bottom = self.lens.capture(&place(&area, BOTTOM), fit, u32::MAX)?;
         let image = bottom.part(inside(GOLD, BOTTOM));
         let read = |image: &Image| digits::gold(image, height * GOLD_DIGIT);
         let found = self.quick_gold.find(&image, read);
@@ -744,6 +742,16 @@ impl Eyes {
         self.is_offer_still
     }
 
+    /// Nobody asks for a look at the moment.
+    pub fn rest(&mut self) {
+        self.lens.rest();
+    }
+
+    /// Whether the graphics card hands over the screen without extra work.
+    pub fn is_quick(&self) -> bool {
+        self.lens.is_quick()
+    }
+
     /// Neither the round nor the gold was found in this match so far.
     pub fn is_lost(&self) -> bool {
         self.clear.is_none() && self.blind > 100
@@ -764,10 +772,12 @@ impl Eyes {
         extras: Extras,
     ) -> Result<Vec<Seen>, String> {
         if !in_front(game) {
+            self.lens.rest();
             return Ok(Vec::new());
         }
         let area = area(game).ok_or("the game window is gone")?;
         let free = |part: Part| own.is_none_or(|own| !overlap(&place(&area, part), own));
+        self.lens.open(&area);
         let mut seen = Vec::new();
         self.looks = self.looks.wrapping_add(1);
 
@@ -779,11 +789,11 @@ impl Eyes {
         let usual = if extras.tockers { TOCKERS_SHIFT } else { 0.0 };
         let mut signs = Signs::default();
         if free(ROUND) {
-            let image = capture(&place(&area, ROUND), fit, u32::MAX)?;
+            let image = self.lens.capture(&place(&area, ROUND), fit, u32::MAX)?;
             signs.round = self.see_round(&image, height * ROUND_DIGIT, &mut seen);
         }
         let bottom = if free(BAR) || free(SHOP) {
-            Some(capture(&place(&area, BOTTOM), fit, u32::MAX)?)
+            Some(self.lens.capture(&place(&area, BOTTOM), fit, u32::MAX)?)
         } else {
             None
         };
@@ -841,7 +851,7 @@ impl Eyes {
             && (self.looks.is_multiple_of(ITEMS_EVERY) || self.watches.items.is_open())
             && free(ITEMS)
         {
-            let image = capture(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
+            let image = self.lens.capture(&place(&area, ITEMS), 1.0, ITEMS_SIDE)?;
             let (now, watch) = (Instant::now(), &mut self.watches.items);
             if watch.is_due(image.look(8), now) || watch.is_worth_a_second_look(now) {
                 watch.done(true);
@@ -853,7 +863,7 @@ impl Eyes {
             && self.looks.is_multiple_of(TAKEN_EVERY)
             && free(TAKEN)
         {
-            let image = capture(&place(&area, TAKEN), fit, u32::MAX)?;
+            let image = self.lens.capture(&place(&area, TAKEN), fit, u32::MAX)?;
             let taken = row.taken(&image, height * TAKEN_SIDE);
             if !taken.is_empty() {
                 seen.push(Seen::Taken(taken));
@@ -884,7 +894,11 @@ impl Eyes {
     /// Looks for the button that leads back, and tells whether the player is at
     /// the board of somebody else.
     fn see_back(&mut self, area: &RECT, seen: &mut Vec<Seen>) -> Result<bool, String> {
-        if capture(&place(area, BACK), 1.0, BACK_SIDE)?.is_back() {
+        if self
+            .lens
+            .capture(&place(area, BACK), 1.0, BACK_SIDE)?
+            .is_back()
+        {
             if self.away == 0 {
                 seen.push(Seen::Away(true));
             }
@@ -1001,12 +1015,12 @@ impl Eyes {
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
         let place = place(area, ENCOUNTER);
-        let look = capture(&place, 1.0, u32::MAX)?.look(8);
+        let look = self.lens.capture(&place, 1.0, u32::MAX)?.look(8);
         if !self.watches.encounter.is_due(look, Instant::now()) {
             return Ok(());
         }
         let side = ENCOUNTER_SIDE.min(self.ocr.max_side);
-        let image = capture(&place, 2.0, side)?;
+        let image = self.lens.capture(&place, 2.0, side)?;
         let found = encounters.find(&self.read(&image)?);
         self.watches.encounter.done(found.is_some());
         seen.extend(found.map(Seen::Encounter));
@@ -1058,12 +1072,14 @@ impl Eyes {
             return Ok(());
         }
         let row = place(area, SHOP.moved(shift));
-        let large = capture(&row, 2.0, self.ocr.max_side)?;
+        let large = self.lens.capture(&row, 2.0, self.ocr.max_side)?;
         let shop = self.read_shop(&large, &small, names)?;
         let whole = shop != Shop::default() && !shop.contains(&Card::Unread);
         self.watches.shop.done(whole);
         if shop == Shop::default() {
-            let panel = capture(&place(area, SALE.moved(shift)), 2.0, self.ocr.max_side)?;
+            let panel =
+                self.lens
+                    .capture(&place(area, SALE.moved(shift)), 2.0, self.ocr.max_side)?;
             let price = sale(&self.read(&panel)?);
             if price.is_some() || self.dragging {
                 // The cards come back as soon as the champion is let go.
@@ -1136,11 +1152,11 @@ impl Eyes {
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
         let place = place(area, ANVIL);
-        let look = capture(&place, 1.0, u32::MAX)?.look(8);
+        let look = self.lens.capture(&place, 1.0, u32::MAX)?.look(8);
         if !self.watches.anvil.is_due(look, Instant::now()) {
             return Ok(());
         }
-        let image = capture(&place, 2.0, self.ocr.max_side)?;
+        let image = self.lens.capture(&place, 2.0, self.ocr.max_side)?;
         let mut cards = anvils.find(&self.read(&image.clear_text(WHOLE, 1, PADDING))?);
         // From parts of the text to parts of the picture without its edge, and
         // then to parts of the screen.
@@ -1176,7 +1192,7 @@ impl Eyes {
         seen: &mut Vec<Seen>,
     ) -> Result<(), String> {
         let part = self.names_of_offer.unwrap_or(OFFER_NAMES);
-        let small = capture(&place(area, part), 1.0, u32::MAX)?;
+        let small = self.lens.capture(&place(area, part), 1.0, u32::MAX)?;
         let small = small.without(&place(area, part), own);
         let look = small.names_only(part).look(12);
         let misses = self.watches.offer.misses;
@@ -1197,7 +1213,7 @@ impl Eyes {
         let whole = self.names_of_offer.is_none() && misses % WHOLE_EVERY == WHOLE_EVERY - 1;
         let part = if whole { OFFER } else { part };
         let side = OFFER_SIDE.min(self.ocr.max_side);
-        let image = capture(&place(area, part), 2.0, side)?;
+        let image = self.lens.capture(&place(area, part), 2.0, side)?;
         let image = image.without(&place(area, part), own);
         let found = augments.find(&self.read(&image)?);
         let count = found.cards.iter().flatten().count();
@@ -1276,88 +1292,20 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
-static GRABS: AtomicU32 = AtomicU32::new(0);
-
-/// Copies of the screen so far, for tests.
-pub fn grabs() -> u32 {
-    GRABS.load(Ordering::Relaxed)
-}
-
-/// Copies a part of the screen, enlarged `scale` times, within `max_side` pixels.
-fn capture(from: &RECT, scale: f32, max_side: u32) -> Result<Image, String> {
-    GRABS.fetch_add(1, Ordering::Relaxed);
-    let (w, h) = (from.right - from.left, from.bottom - from.top);
-    let fit = (max_side as f32 / w.max(h) as f32).min(scale);
-    let out_w = ((w as f32 * fit) as i32).max(1);
-    let out_h = ((h as f32 * fit) as i32).max(1);
-    let mut pixels = vec![0u8; out_w as usize * out_h as usize * 4];
-    let mut header = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: out_w,
-            biHeight: -out_h, // negative = top-down
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    // SAFETY: every handle is released below on all paths, and `pixels` holds
-    // exactly out_w * out_h 32-bit pixels, as described by `header`.
-    let (copied, lines) = unsafe {
-        let screen = GetDC(None);
-        let memory = CreateCompatibleDC(Some(screen));
-        let bitmap = CreateCompatibleBitmap(screen, out_w, out_h);
-        let previous = SelectObject(memory, bitmap.into());
-        // Smooths what is resized; a plain copy is cheaper without it.
-        if (out_w, out_h) != (w, h) {
-            SetStretchBltMode(memory, HALFTONE);
-        }
-        let copied = StretchBlt(
-            memory,
-            0,
-            0,
-            out_w,
-            out_h,
-            Some(screen),
-            from.left,
-            from.top,
-            w,
-            h,
-            SRCCOPY,
-        )
-        .as_bool();
-        SelectObject(memory, previous);
-        let lines = GetDIBits(
-            memory,
-            bitmap,
-            0,
-            out_h as u32,
-            Some(pixels.as_mut_ptr().cast::<c_void>()),
-            &mut header,
-            DIB_RGB_COLORS,
-        );
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(memory);
-        ReleaseDC(None, screen);
-        (copied, lines)
-    };
-    if !copied || lines != out_h {
-        return Err("Windows returned no screen image".into());
-    }
-    // GDI leaves alpha at 0; OCR expects opaque pixels.
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel[3] = 255;
-    }
-    Ok(Image {
-        width: out_w as u32,
-        height: out_h as u32,
-        pixels,
-    })
-}
-
 impl Image {
+    /// Windows leaves alpha at any value; the text recognition expects opaque
+    /// pixels.
+    pub fn opaque(width: u32, height: u32, mut pixels: Vec<u8>) -> Self {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
     /// Whether nearly all of it has the colour of the button that leads back.
     fn is_back(&self) -> bool {
         let pixels = self.pixels.as_chunks::<4>().0;

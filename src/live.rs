@@ -1620,6 +1620,7 @@ impl Engine {
                 "hp": live.own.as_ref().map(|own| own.hp),
                 "units": live.own.as_ref().map(|own| own.units.len()),
                 "grabs": self.grabs(),
+                "quick": self.sight.as_ref().map(|sight| sight.state.is_quick),
                 "reads": self.sight.as_ref().map(|sight| sight.state.texts),
                 "comp": self.comp().map(|comp| &comp.name),
                 "comps": self.guide.comps.len(),

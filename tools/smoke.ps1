@@ -177,7 +177,7 @@ function Measure-Cpu([string]$What, [int]$Seconds, [scriptblock]$EverySecond = {
     }
     $percent = ([Native]::Busy($process.Handle) - $before) / $watch.ElapsedMilliseconds * 100
     $grabs = ((Get-Grabs) - $grabbed) / $watch.Elapsed.TotalSeconds
-    "CPU   {0}: {1:N2}% of one core, {2:N1} copies of the screen a second" -f $What, $percent, $grabs | Tee-Object -Variable line | Out-Host
+    "CPU   {0}: {1:N2}% of one core, {2:N1} copies of the screen a second{3}" -f $What, $percent, $grabs, $(if ((Get-State).quick) { ", by duplication" }) | Tee-Object -Variable line | Out-Host
     $script:costs += $line
 }
 $costs = @()

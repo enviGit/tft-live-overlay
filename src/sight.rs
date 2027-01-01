@@ -5,9 +5,10 @@
 use std::{
     sync::{
         Arc,
-        mpsc::{self, Receiver, Sender},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
+    time::Duration,
 };
 
 use windows::Win32::{
@@ -22,8 +23,9 @@ use crate::{
     augments::{Augments, Cards},
     bench::Bench,
     encounters::Encounters,
+    lens::grabs,
     names::Names,
-    screen::{Extras, Eyes, Seen, grabs, pointed_card},
+    screen::{Extras, Eyes, Seen, pointed_card},
 };
 
 /// The names that can stand on the screen.
@@ -95,7 +97,11 @@ pub struct State {
     /// Text recognitions and copies of the screen so far, for tests.
     pub texts: u32,
     pub grabs: u32,
+    pub is_quick: bool,
 }
+
+/// Without an order for so long, nobody is playing.
+const PAUSE: Duration = Duration::from_secs(6);
 
 pub struct Report {
     pub number: u32,
@@ -189,7 +195,18 @@ fn watch(
 ) {
     let (mut bench, mut row) = (Bench::default(), Bench::default());
     let mut hurry = true;
-    for ask in orders {
+    loop {
+        let ask = match orders.recv_timeout(PAUSE) {
+            Ok(ask) => ask,
+            Err(RecvTimeoutError::Timeout) => {
+                eyes.rest();
+                match orders.recv() {
+                    Ok(ask) => ask,
+                    Err(_) => return,
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
         match ask {
             Ask::Look(order) => {
                 // The game goes first as long as nobody waits for the program.
@@ -256,6 +273,7 @@ fn look(eyes: &mut Eyes, texts: &Texts, bench: &mut Bench, row: &Bench, order: &
             is_curious: eyes.is_curious(),
             texts: eyes.texts,
             grabs: grabs(),
+            is_quick: eyes.is_quick(),
         },
     }
 }
