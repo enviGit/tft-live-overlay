@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     advice::copies_for,
-    client::{PLACES, Unit},
+    client::{PLACES, Unit, is_gloves},
     coach::Facts,
     guide::Comp,
     names::{Effect, Kind, Names, Needs},
@@ -126,6 +126,11 @@ pub enum Source {
 
 fn is_part(id: &str) -> bool {
     id.starts_with("DA_Component_")
+}
+
+/// How many places an item takes.
+fn places(id: &str) -> usize {
+    if is_gloves(id) { PLACES } else { 1 }
 }
 
 /// Good items for a champion besides those that the comp gives it: first the
@@ -359,6 +364,16 @@ impl Stock<'_> {
 
     fn can_build(&self, recipe: &[String; 2], champion: usize) -> bool {
         self.has_both(recipe) || self.has_half(recipe, champion)
+    }
+
+    /// Components that a champion wears and that no item was made of yet. Each
+    /// one is in the way of a finished item.
+    fn open(&self, champion: usize) -> usize {
+        let on = |halves: &Halves| {
+            let same = halves.iter().filter(|(on, _)| *on == Some(champion));
+            same.count()
+        };
+        on(&self.single).abs_diff(on(&self.fresh))
     }
 
     /// Takes a component off the champion.
@@ -617,9 +632,9 @@ impl<'a> Facts<'a> {
         let mut found = Items::default();
         let mut missing: Vec<(&[String; 2], usize)> = Vec::new();
         let mut room = Room::new();
-        let fill = |room: &mut Room, at: usize| {
+        let fill = |room: &mut Room, at: usize, id: &str| {
             let left = room.entry(at).or_insert_with(|| self.room(comp, at));
-            *left = left.saturating_sub(1);
+            *left = left.saturating_sub(places(id));
         };
         for (item, champion) in self.wanted(comp) {
             let id = names.plain(&item);
@@ -631,13 +646,21 @@ impl<'a> Facts<'a> {
             let left = room
                 .entry(champion)
                 .or_insert_with(|| self.room(comp, champion));
-            if *left == 0 {
+            let left = *left;
+            if left == 0 {
                 continue;
             }
-            if take(&mut stock.held, id) {
+            if count(&stock.held, id) > 0 {
+                // It waits for the place, or goes to somebody else.
+                if !self.takes(comp, &stock, &room, champion, id) {
+                    continue;
+                }
+                take(&mut stock.held, id);
                 found.covered += 1;
                 let to = self.one_first(comp, id, champion, &room, &found.builds);
-                fill(&mut room, to);
+                let is_free = self.takes(comp, &stock, &room, to, id);
+                let to = if is_free { to } else { champion };
+                fill(&mut room, to, id);
                 found.builds.push(Build {
                     item: stock.real(id).to_owned(),
                     champion: to,
@@ -650,7 +673,7 @@ impl<'a> Facts<'a> {
             // Somebody has this effect already, and a second one adds nothing.
             let done = names.effect(id).filter(|one| effects.contains(one));
             let best = done.is_none() && names.recipes.contains_key(id);
-            let (why, choices) = if best {
+            let (why, mut choices) = if best {
                 (Pick::Best, vec![id.to_owned()])
             } else {
                 let mut choices = self.choices(comp, champion, &effects);
@@ -661,6 +684,8 @@ impl<'a> Facts<'a> {
                 choices.retain(|id| !twice(id));
                 (done.map_or(Pick::Parts, Pick::Has), choices)
             };
+            // Thief's Gloves need all places.
+            choices.retain(|id| places(id) <= left);
             if choices.iter().any(|id| take(&mut stock.worn, id)) {
                 found.covered += 1;
                 continue;
@@ -690,7 +715,7 @@ impl<'a> Facts<'a> {
                 };
                 stock.take_parts(recipe, champion);
                 found.covered += 1;
-                fill(&mut room, to);
+                fill(&mut room, to, id);
                 effects.extend(names.effect(id));
                 let same = to == champion;
                 let others = ready[1..].iter().take(if same { CHOICES } else { 0 });
@@ -738,12 +763,33 @@ impl<'a> Facts<'a> {
             let usual = || self.use_of(comp?, &one.item)?.champion;
             one.to.or_else(usual) == Some(champion)
         });
+        let new: usize = new.map(|one| places(&one.item)).sum();
         // So is the second half of an item.
         let halves = self.here().filter(same).flat_map(|unit| &unit.items);
         let halves = halves.filter(|id| is_part(id)).count();
         let parts = self.placed.parts.iter();
         let parts = parts.filter(|part| part.to == Some(champion)).count();
-        PLACES.saturating_sub(worn + new.count() + halves.min(parts))
+        PLACES.saturating_sub(worn + new + halves.min(parts))
+    }
+
+    /// Whether a champion can put on a finished item right now. `room` knows
+    /// more than the board once other items were given away.
+    fn takes(
+        &self,
+        comp: Option<&Comp>,
+        stock: &Stock,
+        room: &Room,
+        champion: usize,
+        id: &str,
+    ) -> bool {
+        let left = room.get(&champion).copied();
+        let left = left.unwrap_or_else(|| self.room(comp, champion));
+        left >= places(id) + stock.open(champion)
+    }
+
+    /// The same before anything was given away.
+    pub fn can_take(&self, comp: Option<&Comp>, champion: usize, id: &str) -> bool {
+        self.takes(comp, &self.stock(), &Room::new(), champion, id)
     }
 
     /// How many items of the comp are there.
@@ -972,14 +1018,20 @@ impl<'a> Facts<'a> {
             **count > 0 && !is_part(id) && !is_remover
         });
         let mut found: Vec<Use> = left
-            .filter_map(|(id, _)| self.give(comp, stock.real(id), &mut room))
+            .filter_map(|(id, _)| self.give(comp, stock.real(id), stock, &mut room))
             .collect();
         found.sort_by(|a, b| b.worth.total_cmp(&a.worth));
         found.truncate(GIVES);
         found
     }
 
-    fn give(&self, comp: Option<&Comp>, id: &str, room: &mut Room) -> Option<Use> {
+    fn give(
+        &self,
+        comp: Option<&Comp>,
+        id: &str,
+        stock: &Stock,
+        room: &mut Room,
+    ) -> Option<Use> {
         let found = |champion, cause, worth| Use {
             item: id.to_owned(),
             champion: Some(champion),
@@ -1004,16 +1056,11 @@ impl<'a> Facts<'a> {
             };
             return Some(found(champion, cause, 1.0));
         }
-        let mut has_room = |champion: usize| {
-            let left = room
-                .entry(champion)
-                .or_insert_with(|| self.room(comp, champion));
-            *left > 0
-        };
+        let has_room = |champion: usize| self.takes(comp, stock, room, champion, id);
         let mut planned = comp.and_then(|comp| {
             let mut found = self.use_of(comp, id)?;
             found.champion = found.champion.or_else(|| self.idle(comp, id));
-            found.champion.is_some_and(&mut has_room).then_some(found)
+            found.champion.is_some_and(has_room).then_some(found)
         });
         // Emblems and artifacts of the guide are for one champion only.
         let is_usual = self.names.recipes.contains_key(self.names.plain(id));
@@ -1023,16 +1070,10 @@ impl<'a> Facts<'a> {
             && let Some(champion) = found.champion
         {
             let to = self.one_first(comp, id, champion, room, &[]);
-            if to != champion {
+            if to != champion && has_room(to) {
                 (found.champion, found.cause) = (Some(to), Cause::Suits);
             }
         }
-        let mut has_room = |champion: usize| {
-            let left = room
-                .entry(champion)
-                .or_insert_with(|| self.room(comp, champion));
-            *left > 0
-        };
         // An artifact is made for a few champions and wasted on the others, so
         // it waits for its owner. Anything else is better worn than kept.
         let is_artifact = self.names.trait_of(id).is_none()
@@ -1081,9 +1122,12 @@ impl<'a> Facts<'a> {
             };
             Some(found(champion, cause, 0.5))
         })?;
-        let left = one.champion.and_then(|champion| room.get_mut(&champion));
-        left.into_iter()
-            .for_each(|left| *left = left.saturating_sub(1));
+        if let Some(champion) = one.champion {
+            let left = room
+                .entry(champion)
+                .or_insert_with(|| self.room(comp, champion));
+            *left = left.saturating_sub(places(id));
+        }
         Some(one)
     }
 
@@ -1156,6 +1200,14 @@ impl<'a> Facts<'a> {
         let champions = &self.names.champions;
         let spots = comp.board.iter();
         let spots = spots.filter(|spot| !self.has_trait_of(&champions[spot.champion], id));
+        // Nobody can wear two emblems of a trait.
+        let given = self.names.trait_of(id);
+        let wears = |at: usize| {
+            let mut worn = self.here().filter(|unit| self.names.by_id(&unit.id) == Some(at));
+            let same = |item: &String| self.names.trait_of(item) == given;
+            given.is_some() && worn.any(|unit| unit.items.iter().any(same))
+        };
+        let spots = spots.filter(|spot| !wears(spot.champion));
         let best = spots.min_by_key(|spot| {
             let has = self.hand.has(spot.champion);
             let cost = champions[spot.champion].cost;
@@ -1538,6 +1590,33 @@ mod tests {
         game.units.clear();
         game.field(carry, 2, &["DA_ThiefsGlovesRadiant"]);
         assert_eq!(game.facts().room(Some(&comp), carry), 0);
+    }
+
+    #[test]
+    fn a_loose_component_is_in_the_way_of_a_finished_item() {
+        let mut game = Game::new();
+        let (sword, gloves) = ("DA_Component_BFSword", "DA_ThiefsGloves");
+        let edge = "DA_InfinityEdge";
+        let ahri = game.names.by_id("DA_Ahri19").unwrap();
+        let takes = |game: &Game, id: &str| game.facts().can_take(None, ahri, id);
+        assert!(takes(&game, edge) && takes(&game, gloves));
+        game.field(ahri, 2, &[sword]);
+        assert!(takes(&game, edge) && !takes(&game, gloves));
+        game.units.clear();
+        game.field(ahri, 2, &[edge, edge, sword]);
+        assert!(!takes(&game, edge));
+        // The component can still become an item there.
+        assert_eq!(game.facts().room(None, ahri), 1);
+        // The gloves were put on since the last fight.
+        game.units.clear();
+        game.field(ahri, 2, &[]);
+        game.placed.finished.push(Worn {
+            item: gloves.into(),
+            parts: None,
+            to: Some(ahri),
+            since: Instant::now(),
+        });
+        assert!(!takes(&game, edge));
     }
 
     /// From a real match: an artifact for tanks went to Twisted Fate, because

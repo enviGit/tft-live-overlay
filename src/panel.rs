@@ -137,6 +137,11 @@ impl Panel {
             self.motions.stop(Key::Scroll);
             self.scroll = 0.0;
         }
+        // The lists stay where they are while the player reads.
+        if self.screen == Screen::Comps && self.tab.is_none() {
+            let fits = !engine.view.fits.is_empty();
+            self.tab = Some(if fits { Tab::Fits } else { Tab::All });
+        }
         let knob = |which, on| {
             let rest = f32::from(u8::from(on));
             self.motions.value(Key::Knob(which), rest, now)

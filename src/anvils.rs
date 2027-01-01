@@ -182,7 +182,7 @@ impl Facts<'_> {
             worn.any(|item| self.names.plain(item) == plain)
         };
         let has_room =
-            |champion: &usize| !advice || (self.room(comp, *champion) > 0 && !wears(*champion));
+            |champion: &usize| !advice || (self.can_take(comp, *champion, id) && !wears(*champion));
         let planned = comp.and_then(|comp| self.use_of(comp, id));
         let planned = planned.filter(|one| one.champion.is_none_or(|at| has_room(&at)));
         let mut champions: Vec<usize> = planned.iter().filter_map(|one| one.champion).collect();

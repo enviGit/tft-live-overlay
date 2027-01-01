@@ -17,9 +17,9 @@ use crate::{
     settings::{KEYS, Switch},
     stats::{Profile, REGIONS},
     ui::{
-        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part, Portrait, RED,
-        Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, YELLOW, chance_color, look_color,
-        share_color, sign,
+        Action, BLUE, Face, GREEN, GREY, Lead, Mark, Number, ORANGE, PRICES, PURPLE, Part,
+        Portrait, RED, Row, SECOND, Scene, Screen, THIRD, Tab, Trail, WHITE, YELLOW, chance_color,
+        look_color, share_color, sign,
     },
     update::{self, Update},
     web::{Look, now},

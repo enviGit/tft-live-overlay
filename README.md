@@ -46,12 +46,12 @@ Riot does not allow other programs to advise by the state of the game or to show
 
 **Rivals and chance**
 
-- The chance to win against each opponent, what they play, AD or AP, and who holds your champions
+- The chance to win against each opponent, what they play with portraits and stars, AD or AP, and who holds your champions
 - A warning when somebody is close to three stars on a 4- or 5-cost, and how many copies you have to hold to stop it
 
 **Who is in the lobby**
 
-- Rank, average place, favourite carries and one-tricks among the other players at the start of a match, and who is likely to want your champions. For this the names of the other players go to [tactics.tools](https://tactics.tools/), which has their public profiles
+- Rank, average and last places, favourite carries with portraits, one-tricks and their place with that champion, all at the start of a match, and who is likely to want your champions. For this the names of the other players go to [tactics.tools](https://tactics.tools/), which has their public profiles
 
 ## Light on resources
 

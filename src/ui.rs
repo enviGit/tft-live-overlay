@@ -955,7 +955,12 @@ impl Part {
         let font = Font::Bold(9);
         let width = measure(&one.text, font, None)[0] + 6.0;
         let middle = x + Portrait::SIZE / 2.0;
-        let edge = Rect::new(middle - width / 2.0, y + Portrait::HEIGHT - 12.0, width, 12.0);
+        let edge = Rect::new(
+            middle - width / 2.0,
+            y + Portrait::HEIGHT - 12.0,
+            width,
+            12.0,
+        );
         self.fill(edge, 6.0, DARK);
         self.text(edge, &one.text, font, one.color, Align::Center);
     }

@@ -274,8 +274,17 @@ impl Hand {
                 *stars = unit.stars.max(*stars);
             }
         }
-        for (champion, (copies, stars)) in board {
+        for (&champion, &(copies, stars)) in &board {
+            // The shop does not tell one form of a champion from another, but
+            // the board does.
+            let name = &names.champions[champion].name;
+            let forms = names.champions.iter().enumerate();
+            let forms = forms.filter(|(_, one)| one.name == *name);
+            let forms = forms.filter(|(at, _)| !board.contains_key(at));
+            let bought = forms.filter_map(|(at, _)| self.copies.remove(&at));
+            let bought: u32 = bought.sum();
             let known = self.copies.entry(champion).or_default();
+            *known += bought;
             let guess = self.guessed.remove(&champion).unwrap_or(0);
             // With that copy there would be one more star.
             if *known >= copies_for(stars + 1) {
@@ -960,6 +969,19 @@ mod tests {
         assert_eq!(game.buys(), [(0, Why::New)]);
         game.hand.copies.insert(forms[1], 3);
         assert!(game.buys().is_empty());
+        // Bought as the first form, and fielded as the other one.
+        game.hand = Hand::default();
+        game.hand.copies.insert(forms[0], 1);
+        let unit = Unit {
+            id: game.names.champions[forms[1]].id.clone(),
+            stars: 1,
+            items: Vec::new(),
+        };
+        for _ in 0..2 {
+            game.hand.see_board(std::slice::from_ref(&unit), &game.names);
+            let copies = forms.iter().map(|at| game.hand.copies(*at));
+            assert_eq!(copies.collect::<Vec<_>>(), [0, 1]);
+        }
     }
 
     #[test]

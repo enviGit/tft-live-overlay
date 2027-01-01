@@ -87,7 +87,8 @@ pub enum News {
     Worn(Vec<(String, Kit)>),
     /// Another player of the match. None when the site does not know them.
     Guest(RiotId, Option<Profile>),
-    Icons(Icons),
+    /// Those that are there, and those that no answer came for.
+    Icons(Icons, Vec<(&'static str, String)>),
     Update(Update),
     /// How it goes with one of the lists, by its place in `LISTS`.
     List(usize, Look),
@@ -190,7 +191,7 @@ impl Look {
         match self {
             Self::Never | Self::Failed => true,
             Self::Now => false,
-            Self::Done(at) => now().saturating_sub(at) >= AGAIN_SECS,
+            Self::Done(at) => age(at) >= AGAIN_SECS,
         }
     }
 }
@@ -213,6 +214,12 @@ fn folder() -> Option<PathBuf> {
 pub fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs())
+}
+
+/// Seconds since then. A time ahead of now comes from a clock that was wrong,
+/// so it counts as old, too.
+fn age(since: u64) -> u64 {
+    now().abs_diff(since)
 }
 
 impl Web {
@@ -290,13 +297,11 @@ impl Web {
     pub fn worn(&self, set: u64, champions: Vec<String>) {
         /// Two comps in a row must not write the file at the same time.
         static ONE_BY_ONE: Mutex<()> = Mutex::new(());
-        let Some(path) = folder().map(|folder| folder.join(WORN)) else {
-            return;
-        };
+        let path = folder().map(|folder| folder.join(WORN));
         let sender = self.sender.clone();
         spawn(move || {
             let _turn = ONE_BY_ONE.lock();
-            let text = fs::read(&path).ok();
+            let text = path.as_ref().and_then(|path| fs::read(path).ok());
             let kept = text.and_then(|text| json_of(&text));
             let fits = |kept: &Value| {
                 kept["set"].as_u64() == Some(set) && kept["shape"].as_u64() == Some(SHAPE)
@@ -305,7 +310,7 @@ impl Web {
             let mut all = kept.map_or_else(|| json!({}), |mut kept| kept["champions"].take());
             let is_old = |id: &&String| {
                 let fetched = all[id.as_str()]["fetched"].as_u64().unwrap_or(0);
-                now().saturating_sub(fetched) > WORN_AGE_SECS
+                age(fetched) > WORN_AGE_SECS
             };
             let wanted: Vec<String> = champions.iter().filter(is_old).cloned().collect();
             let known = champions.into_iter().filter_map(|id| {
@@ -321,13 +326,19 @@ impl Web {
                 let page = download(&stats::champion_page(&id));
                 let page = page.map(|page| String::from_utf8_lossy(&page).into_owned());
                 if let Some(kit) = page.and_then(|page| stats::worn(&page, &id)) {
+                    // Right after a patch there may be no numbers yet.
+                    if kit.is_empty() && !stats::parse(&all[id.as_str()]["items"]).is_empty() {
+                        continue;
+                    }
                     all[id.as_str()] = json!({ "fetched": now(), "items": stats::save(&kit) });
                     new.push((id, kit));
                 }
             }
             if !new.is_empty() {
                 let data = json!({ "shape": SHAPE, "set": set, "champions": all });
-                let _ = fs::write(path, data.to_string());
+                if let Some(path) = path {
+                    let _ = fs::write(path, data.to_string());
+                }
                 let _ = sender.send(News::Worn(new));
             }
         });
@@ -378,7 +389,7 @@ impl Web {
         };
         let mut kept = kept.filter(fits).unwrap_or_default();
         let fetched = kept["fetched"].as_u64().unwrap_or(0);
-        if !forced && now().saturating_sub(fetched) <= MAX_AGE_SECS {
+        if !forced && age(fetched) <= MAX_AGE_SECS {
             let _ = self.sender.send(News::List(which, Look::Done(fetched)));
         } else {
             let sender = self.sender.clone();
@@ -456,7 +467,8 @@ impl Web {
                 let _ = fs::create_dir_all(folder);
             }
             let mut http = None;
-            let mut icons = Icons::new();
+            let (mut is_online, mut last) = (true, None);
+            let (mut icons, mut missing) = (Icons::new(), Vec::new());
             for (kind, id) in wanted {
                 // Ids are made of letters, digits, _ and +.
                 let path = folder
@@ -464,24 +476,41 @@ impl Web {
                     .map(|folder| folder.join(format!("{id}.rgba")));
                 let kept = path.as_ref().and_then(|path| fs::read(path).ok());
                 let kept = kept.filter(|pixels| pixels.len() == ICON_BYTES);
-                let pixels = kept.or_else(|| {
-                    if http.is_none() {
-                        http = client().ok();
+                if let Some(pixels) = kept {
+                    icons.insert(id, pixels);
+                    continue;
+                }
+                if http.is_none() {
+                    http = client().ok();
+                }
+                let Some(http) = http.as_ref().filter(|_| is_online) else {
+                    missing.push((kind, id));
+                    continue;
+                };
+                // A plus would be read as a space.
+                let name = id.replace('+', "%2B");
+                let url = format!("{ICONS}/{version}/img/{kind}/{name}.png");
+                match get(http, &url) {
+                    Ok(picture) => {
+                        let Ok(pixels) = decode(&picture) else {
+                            continue;
+                        };
+                        if let Some(path) = &path {
+                            let _ = fs::write(path, &pixels);
+                        }
+                        icons.insert(id, pixels);
                     }
-                    // A plus would be read as a space.
-                    let name = id.replace('+', "%2B");
-                    let url = format!("{ICONS}/{version}/img/{kind}/{name}.png");
-                    let pixels = get(http.as_ref()?, &url)
-                        .and_then(|picture| decode(&picture))
-                        .ok()?;
-                    if let Some(path) = &path {
-                        let _ = fs::write(path, &pixels);
+                    Err(error) if is_answer(&error) => {}
+                    // Without a network there is no need to try the others.
+                    Err(_) => {
+                        is_online = false;
+                        last = Some((kind, id));
                     }
-                    Some(pixels)
-                });
-                icons.extend(pixels.map(|pixels| (id, pixels)));
+                }
             }
-            let _ = sender.send(News::Icons(icons));
+            // The others go first the next time.
+            missing.extend(last);
+            let _ = sender.send(News::Icons(icons, missing));
         });
     }
 }
@@ -569,6 +598,12 @@ pub fn get(client: &HttpClient, url: &str) -> windows::core::Result<IBuffer> {
     client
         .GetBufferAsync(&Uri::CreateUri(&HSTRING::from(url))?)?
         .join()
+}
+
+/// Whether the server did answer, but has no such file. Windows turns the status
+/// into an error with this beginning.
+fn is_answer(error: &windows::core::Error) -> bool {
+    error.code().0.cast_unsigned() >> 16 == 0x8019
 }
 
 fn decode(picture: &IBuffer) -> windows::core::Result<Vec<u8>> {

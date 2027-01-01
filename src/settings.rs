@@ -1,6 +1,10 @@
 //! What the player chose, kept next to the program.
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
 use serde_json::{Value, json};
 use windows::{
@@ -133,6 +137,20 @@ fn windows_animates() -> bool {
     asked.is_err() || on.as_bool()
 }
 
+/// Writes a file so that a crash leaves either the old or the new one.
+fn replace(path: &Path, text: &str) -> io::Result<()> {
+    let new = path.with_extension("new");
+    let mut file = fs::File::create(&new)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    // Another program may hold the old one open without letting it go.
+    fs::rename(&new, path).or_else(|_| {
+        fs::write(path, text)?;
+        fs::remove_file(&new)
+    })
+}
+
 const FILE: &str = "tft-live-settings.json";
 /// The name that the first versions used.
 const OLD_FILE: &str = "tft-live-ustawienia.json";
@@ -141,7 +159,12 @@ impl Settings {
     pub fn load() -> Self {
         let read = |name| fs::read(beside(name)?).ok();
         let text = read(FILE).or_else(|| read(OLD_FILE));
-        let data = text.and_then(|text| serde_json::from_slice(&text).ok());
+        let data = text.map(|text| serde_json::from_slice(&text));
+        // The next change would write over it.
+        if let (Some(Err(_)), Some(path)) = (&data, beside(FILE)) {
+            let _ = fs::copy(&path, path.with_extension("bak"));
+        }
+        let data = data.and_then(Result::ok);
         let animates = windows_animates();
         let default = Self {
             animations: animates,
@@ -262,7 +285,7 @@ impl Settings {
 
     pub fn save(&self) {
         if let Some(path) = beside(FILE) {
-            let _ = fs::write(path, format!("{:#}\n", self.data()));
+            let _ = replace(&path, &format!("{:#}\n", self.data()));
         }
     }
 }
@@ -270,6 +293,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_replaced_as_a_whole() {
+        let name = format!("tft-live-settings-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.json");
+        for text in ["one", "two"] {
+            replace(&path, text).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn the_bar_unfolds_to_the_view_before_it() {

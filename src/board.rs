@@ -7,7 +7,7 @@ use std::{cmp::Reverse, collections::BTreeMap};
 
 use crate::{
     advice::{Hand, LATE},
-    client::Unit,
+    client::{Unit, extra_places},
     coach::Facts,
     guide::Comp,
     names::{Kind, Names, Needs},
@@ -471,7 +471,8 @@ impl Facts<'_> {
         };
         let mut board: Vec<Unit> = self.units.iter().filter(is_there).cloned().collect();
         let (mut all, gold) = (self.waiting(), self.gold.unwrap_or(0));
-        let free = |board: &[Unit]| usize::from(level).saturating_sub(board.len());
+        let places = |board: &[Unit]| usize::from(level) + extra_places(board);
+        let free = |board: &[Unit]| places(board).saturating_sub(board.len());
         let mut found = Vec::new();
         // The board is known from the last fight only. Whoever waits on the bench
         // has a free place by now, or gets it from the game when the next fight
@@ -592,7 +593,8 @@ impl Facts<'_> {
                 };
                 let stars = stars_of(self.hand.copies(to));
                 let items = found.entry(to).or_default();
-                let fits = items.len() < self.room(Some(comp), to);
+                let fits = items.len() < self.room(Some(comp), to)
+                    && self.can_take(Some(comp), to, item);
                 if fits && bare(to, stars) >= EQUAL * bare(from, unit.stars) {
                     items.push(item.clone());
                 }
@@ -726,6 +728,7 @@ pub fn spread(
     let Some(level) = level.filter(|_| have < goal && !units.is_empty()) else {
         return found(&first);
     };
+    let places = usize::from(level) + extra_places(units);
     // Everyone who could come in, with the effort to get them.
     let new = names.champions.iter().enumerate().filter_map(|(at, one)| {
         let effort = if hand.has(at) {
@@ -750,7 +753,7 @@ pub fn spread(
                 if trial.units.iter().any(|(at, ..)| at == champion) {
                     continue;
                 }
-                let is_full = trial.units.len() >= usize::from(level);
+                let is_full = trial.units.len() >= places;
                 let outs = if is_full { trial.units.len() } else { 1 };
                 for out in 0..outs {
                     let mut one = trial.clone();

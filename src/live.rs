@@ -225,6 +225,7 @@ struct Till {
     last: Option<Instant>,
     /// When the player came back from the board of somebody else.
     back: Option<Instant>,
+    fighting: bool,
 }
 
 struct Income {
@@ -232,6 +233,8 @@ struct Income {
     at: Instant,
     /// Right after the key that sells.
     by_key: bool,
+    /// Wins and orbs pay during a fight.
+    in_fight: bool,
 }
 
 impl Till {
@@ -272,6 +275,7 @@ impl Till {
             gold,
             at: now,
             by_key: key.is_some_and(|key| now.duration_since(key) < Self::KEY_LASTS),
+            in_fight: self.fighting,
         });
     }
 
@@ -297,7 +301,10 @@ impl Till {
             return Some((self.income.remove(at).gold, Proof::Key));
         }
         // Several champions may be sold in a row.
-        while let Some(&Income { gold, at, .. }) = self.income.first() {
+        while let Some(&Income {
+            gold, at, in_fight, ..
+        }) = self.income.first()
+        {
             if now.duration_since(at) < Self::ROUND_PAYS / 2 {
                 break;
             }
@@ -305,7 +312,7 @@ impl Till {
             let calm = self
                 .planning
                 .is_some_and(|start| start < at && at.duration_since(start) >= Self::ROUND_PAYS);
-            if calm {
+            if calm && !in_fight {
                 return Some((gold, Proof::Calm));
             }
         }
@@ -315,6 +322,10 @@ impl Till {
 
 const DOUBLE_UP: u64 = 1160;
 const TOCKERS: u64 = 1220;
+/// No interest, and levels come by themselves.
+const HYPER_ROLL: u64 = 1130;
+/// What could not be downloaded is asked for again after this time.
+const ICONS_AGAIN: Duration = Duration::from_secs(60);
 /// After the client wrote the board down, its items are known. What the bench
 /// loses right then is on that board already.
 const BOARD_IS_NEW: Duration = Duration::from_secs(3);
@@ -370,6 +381,12 @@ pub struct Engine {
     /// a purchase, or the boards of the others.
     stale: bool,
     others: Vec<Player>,
+    /// The partner in Double Up, once it is clear who it is.
+    mate: Option<Player>,
+    /// Icons that are still missing, and when they were asked for.
+    missing: Vec<(&'static str, String)>,
+    is_offline: bool,
+    asked_icons: Instant,
     partner: Partner,
     /// Who else plays, once somebody has asked for it.
     pub lobby: Vec<Guest>,
@@ -451,6 +468,10 @@ impl Engine {
             hand: Hand::default(),
             stale: false,
             others: Vec::new(),
+            mate: None,
+            missing: Vec::new(),
+            is_offline: false,
+            asked_icons: Instant::now(),
             partner: Partner::default(),
             lobby: Vec::new(),
             asked: None,
@@ -675,7 +696,14 @@ impl Engine {
                 // Pages with comps are often slower than the game.
                 News::Patch(patch) => self.patch = self.patch.max(Some(patch)),
                 News::Data(data) => self.is_dated = data != patch_of(&self.guide.version),
-                News::Icons(icons) => {
+                News::Icons(icons, missing) => {
+                    // The network is there again, so the lists can come as well.
+                    let is_back = missing.is_empty() && !icons.is_empty() && self.is_offline;
+                    self.is_offline = !missing.is_empty() || self.is_offline && !is_back;
+                    if is_back && self.looks_at_lists.contains(&Look::Failed) {
+                        self.look_at_lists(false);
+                    }
+                    self.missing.extend(missing);
                     for (id, pixels) in &icons {
                         if self.names.kind(id).is_some() {
                             self.bench.learn(id, ICON, pixels);
@@ -777,6 +805,7 @@ impl Engine {
             hand: &self.hand,
             units: live.own.as_ref().map_or(&[][..], |own| &own.units[..]),
             others: &self.others,
+            mate: self.mate.as_ref(),
             shop: &live.shop,
             items: live.items.as_ref(),
             placed: &self.placed,
@@ -827,6 +856,15 @@ impl Engine {
         let comp = self.comp();
         let mut left = None;
         if live.playing && self.settings.advice {
+            let asked = self.settings.asked.iter();
+            let asked: Vec<usize> = asked.filter_map(|id| self.names.by_id(id)).collect();
+            view.spare = comp.and_then(|comp| self.facts().spare(comp));
+            // Whoever is not needed gets no gold, no items and no place, and has
+            // not to be unlocked. The player may still want them.
+            let spare = view.spare.as_ref();
+            let spare = spare.filter(|one| !asked.contains(&one.champion));
+            left = spare.zip(comp).map(|(one, comp)| one.left(comp));
+            let wanted = left.as_ref().or(comp);
             let late: Vec<usize> = self.late().iter().map(|one| one.champion).collect();
             let facts = Facts {
                 late: &late,
@@ -834,42 +872,34 @@ impl Engine {
                 hand: &self.hand,
                 units,
                 shop: &live.shop,
-                comp,
+                comp: wanted,
                 level: live.level,
                 gold: live.gold,
                 round: live.round,
                 hunts: self.hunts(),
             };
-            let asked = self.settings.asked.iter();
-            let asked: Vec<usize> = asked.filter_map(|id| self.names.by_id(id)).collect();
             view.unlocks = facts.unlocks(&asked);
             view.buy = facts.buy(&view.unlocks);
-            if let (Some(comp), Some(round), Some(level)) = (comp, live.round, live.level) {
+            let has_bank = live.queue != Some(HYPER_ROLL);
+            if let (Some(comp), Some(round), Some(level)) = (comp, live.round, live.level)
+                && has_bank
+            {
                 let needed = &self.needed;
                 view.level = self.guide.level_up(comp, round, level, live.xp, needed);
             }
             let facts = self.facts();
-            view.spare = comp.and_then(|comp| facts.spare(comp));
-            left = view
-                .spare
-                .as_ref()
-                .zip(comp)
-                .map(|(one, comp)| one.left(comp));
-            // Whoever is not needed gets no items and has not to be unlocked.
-            if let Some(spare) = &view.spare {
-                let is_needed = |at: usize| at != spare.champion || asked.contains(&at);
-                view.unlocks.retain(|one| is_needed(one.champion));
+            if let Some(spare) = spare {
+                view.unlocks.retain(|one| one.champion != spare.champion);
             }
-            let wearers = left.as_ref().or(comp);
-            view.items = facts.items(wearers);
-            view.against = facts.against(wearers);
+            view.items = facts.items(wanted);
+            view.against = facts.against(wanted);
             // Saving for a level and rolling exclude each other.
-            view.money = comp
-                .filter(|_| view.level.is_none())
+            view.money = wanted
+                .filter(|_| view.level.is_none() && has_bank)
                 .and_then(|comp| facts.money(comp));
-            view.chase = facts.chase(comp);
+            view.chase = facts.chase(wanted);
             // The board is known from the last fight, so there is none before it.
-            view.swaps = facts.swaps(comp);
+            view.swaps = facts.swaps(wanted);
             let price = |at: usize| self.names.price(at);
             let spent = view.buy.iter().filter(|buy| buy.affordable);
             let spent: u32 = spent.map(|buy| price(buy.champion)).sum();
@@ -888,7 +918,7 @@ impl Engine {
                     });
                 }
             }
-            view.misplaced = wearers.and_then(|comp| facts.misplaced(comp));
+            view.misplaced = wanted.and_then(|comp| facts.misplaced(comp));
             view.fits = facts.fits();
             view.plan_b = self
                 .chosen
@@ -913,7 +943,11 @@ impl Engine {
             view.rivals = rivals::compare(units, &self.others, comp, &self.guide, &self.names);
             view.chance = rivals::overall(&view.rivals);
             if self.hunts() {
-                let own = |at: usize| self.hand.copies(at);
+                // The partner holds copies back as well.
+                let mate = self.mate.as_ref().map_or(&[][..], std::slice::from_ref);
+                let own = |at: usize| {
+                    self.hand.copies(at) + rivals::copies(mate, at, &self.names)
+                };
                 view.threats = rivals::threats(&self.others, own, &self.guide, &self.names);
             }
             if let Some(comp) = comp {
@@ -1123,6 +1157,11 @@ impl Engine {
         if changed {
             self.think();
         }
+        if !self.missing.is_empty() && now.duration_since(self.asked_icons) >= ICONS_AGAIN {
+            self.asked_icons = now;
+            let missing = std::mem::take(&mut self.missing);
+            self.web.icons(&self.guide.version, missing);
+        }
         let is_time = now.duration_since(self.checked_version) >= UPDATE_EVERY;
         if !self.live.playing && is_time {
             self.checked_version = now;
@@ -1209,6 +1248,7 @@ impl Engine {
             self.placed = items::Placed::default();
             self.board_since = None;
             self.others.clear();
+            self.mate = None;
             self.history.clear();
             self.partner = Partner::default();
             self.lobby.clear();
@@ -1219,8 +1259,12 @@ impl Engine {
         }
         self.live.playing = current.running;
         if !current.running {
+            // Nobody is remembered longer than the match.
+            self.lobby.clear();
+            stats.names.clear();
             return;
         }
+        self.till.fighting = current.phase == Some(Phase::Combat);
         if self.live.phase != current.phase && current.phase == Some(Phase::Planning) {
             self.till.begin(now);
         }
@@ -1233,7 +1277,7 @@ impl Engine {
             self.hand.see_board(&table.own.units, &self.names);
             self.live.queue = self.live.queue.or(table.own.queue);
             if self.live.queue == Some(DOUBLE_UP) {
-                self.partner.take_out(table.own.hp, &mut table.others);
+                self.mate = self.partner.take_out(table.own.hp, &mut table.others);
             }
             // Everything that was put on since the last fight is in there.
             self.placed = items::Placed::default();
@@ -1637,7 +1681,7 @@ pub fn mode(queue: u64) -> String {
     match queue {
         1090 => "Normal".into(),
         1100 => "Ranked".into(),
-        1130 => "Hyper Roll".into(),
+        HYPER_ROLL => "Hyper Roll".into(),
         DOUBLE_UP => "Double Up".into(),
         TOCKERS => "Tocker's Trials".into(),
         other => fill("Queue {other}", &[("other", &other)]),
@@ -1709,6 +1753,13 @@ mod tests {
         assert_eq!(till.sold(at(70)), None);
         till.earn(3, at(80));
         assert_eq!(till.sold(at(83)), Some((3, Proof::Calm)));
+        // A fight pays for a win, and orbs fall. The key still tells.
+        till.fighting = true;
+        till.earn(1, at(90));
+        assert_eq!(till.sold(at(95)), None);
+        till.key = Some(at(96));
+        till.earn(1, at(96));
+        assert_eq!(till.sold(at(96)), Some((1, Proof::Key)));
     }
 
     /// The key tells about a sale at once, also right after the round has paid.

@@ -4,6 +4,7 @@
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
+    slice,
 };
 
 use crate::{
@@ -47,6 +48,8 @@ pub struct Facts<'a> {
     /// The own board of the last combat.
     pub units: &'a [Unit],
     pub others: &'a [Player],
+    /// The partner in Double Up, who buys from the same pool.
+    pub mate: Option<&'a Player>,
     pub shop: &'a Shop,
     /// Unknown until the bench was read.
     pub items: Option<&'a Held>,
@@ -177,7 +180,8 @@ impl Reason {
 impl Facts<'_> {
     /// Copies of a champion, or of all champions of a price, that somebody has.
     fn gone(&self, counts: impl Fn(usize) -> bool) -> u32 {
-        let alive = self.others.iter().filter(|player| player.hp > 0);
+        let all = self.others.iter().chain(self.mate);
+        let alive = all.filter(|player| player.hp > 0);
         let theirs = alive
             .flat_map(|player| &player.units)
             .filter(|unit| self.names.by_id(&unit.id).is_some_and(&counts))
@@ -271,10 +275,6 @@ impl Facts<'_> {
         let pool = self.pool(Some(comp), champion, level)?;
         let cost = self.names.champions[champion].cost;
         let mut need = copies_for(stars).checked_sub(self.hand.copies(champion))?;
-        // Three stars are out of reach when others hold the copies.
-        if stars == 3 && cost >= 4 && pool.left < need {
-            return None;
-        }
         // A duplicator waits for the last copy. Used earlier it only makes the
         // others rarer.
         let spare = self.duplicators(cost).filter(|(id, _)| {
@@ -289,6 +289,10 @@ impl Facts<'_> {
             // Enough of them, and the advice on items says what to do.
             need = need.checked_sub(count).filter(|need| *need > 0)?;
             then = Some(id.to_owned());
+        }
+        // Out of reach while others hold the copies.
+        if pool.left < need {
+            return None;
         }
         let chance = chance(pool, cost.into(), need, purse);
         let aim = Aim {
@@ -317,7 +321,9 @@ impl Facts<'_> {
         let need = copies_for(3) - copies(champion);
         // Enough duplicators, and the advice on items says what to do.
         let need = need.checked_sub(spare).filter(|need| *need > 0)?;
-        let others = rivals::copies(self.others, champion, self.names);
+        let others = [self.others, self.mate.map_or(&[][..], slice::from_ref)];
+        let others = others.map(|all| rivals::copies(all, champion, self.names));
+        let others = others.iter().sum::<u32>();
         let of = self.guide.copies(cost);
         let purse = Purse {
             gold: self.gold.unwrap_or(0),
@@ -729,6 +735,7 @@ pub mod testing {
         pub hand: Hand,
         pub units: Vec<Unit>,
         pub others: Vec<Player>,
+        pub mate: Option<Player>,
         pub items: Held,
         pub placed: Placed,
         pub shop: Shop,
@@ -752,6 +759,7 @@ pub mod testing {
                 hand: Hand::default(),
                 units: Vec::new(),
                 others: Vec::new(),
+                mate: None,
                 items: Held::new(),
                 placed: Placed::default(),
                 shop: Shop::default(),
@@ -774,6 +782,7 @@ pub mod testing {
                 hand: &self.hand,
                 units: &self.units,
                 others: &self.others,
+                mate: self.mate.as_ref(),
                 shop: &self.shop,
                 items: Some(&self.items),
                 placed: &self.placed,
@@ -975,6 +984,29 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn nobody_rolls_for_copies_that_are_gone() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll2");
+        let carry = comp.carry.unwrap();
+        game.field(carry, 2, &[]);
+        let all = game.guide.copies(game.names.champions[carry].cost);
+        let hold = |game: &Game, copies: u32| Player {
+            name: "A".into(),
+            hp: 50,
+            units: (0..copies).map(|_| game.unit(carry, 1, &[])).collect(),
+        };
+        let rolls = |game: &Game| aims(game, &comp).contains(&(carry, 3, 6));
+        // Three are here and six are missing.
+        game.others = vec![hold(&game, all - 9)];
+        assert!(rolls(&game));
+        game.others = vec![hold(&game, all - 8)];
+        assert!(!rolls(&game));
+        // The partner buys from the same pool.
+        game.mate = game.others.pop();
+        assert!(!rolls(&game));
     }
 
     /// From a real match: level 7, three copies of a 3-cost, a few gold more

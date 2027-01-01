@@ -34,7 +34,7 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW,
+                DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos, GetForegroundWindow, GetMessageW,
                 GetSystemMetrics, GetWindowRect, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
                 IsWindowVisible, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW,
                 MA_NOACTIVATE, MB_ICONERROR, MF_STRING, MSG, MessageBoxW, PostMessageW,
@@ -123,6 +123,8 @@ struct App {
     /// The open screen, and the last one.
     pictures: [Option<Picture>; 2],
     painted: Option<(Frame, [i32; 2], f32)>,
+    /// Of the icons in the pictures.
+    icon_age: u32,
     moving: bool,
     icon: HICON,
 }
@@ -225,6 +227,13 @@ impl App {
     /// Paints the window anew if it looks different, and says whether anything
     /// still moves. `fresh` when there may be something new on the screen.
     fn paint(&mut self, window: HWND, fresh: bool, now: Instant) -> bool {
+        // Windows tells about a new monitor in the middle of a painting as well.
+        // SAFETY: a plain call.
+        self.dpi = unsafe { GetDpiForWindow(window) }.max(96);
+        let age = paint::icon_age();
+        if std::mem::replace(&mut self.icon_age, age) != age {
+            (self.pictures, self.painted) = ([None, None], None);
+        }
         let (scale, monitor) = (self.scale(), monitor(self.place));
         self.panel.room = (monitor.bottom - monitor.top) as f32 / scale;
         if fresh || self.panel.has_knob() {
@@ -466,6 +475,17 @@ pub fn run() -> Result<()> {
         // The game wins any fight for processor time.
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
+    // A second copy would draw everything twice. The first one shows itself when
+    // it was hidden.
+    // SAFETY: plain calls with static strings.
+    unsafe {
+        if let Ok(first) = FindWindowW(w!("TftLiveOverlay"), PCWSTR::null()) {
+            if !IsWindowVisible(first).as_bool() {
+                let _ = PostMessageW(Some(first), WM_HOTKEY, WPARAM(0), LPARAM(0));
+            }
+            return Ok(());
+        }
+    }
     // SAFETY: the class and all strings are static, and the window procedure
     // lives as long as the program.
     let (window, icon) = unsafe {
@@ -520,6 +540,7 @@ pub fn run() -> Result<()> {
             surface: None,
             pictures: [None, None],
             painted: None,
+            icon_age: 0,
             moving: false,
             icon,
         };
@@ -941,6 +962,12 @@ unsafe extern "system" fn procedure(
                 let now = Instant::now();
                 let by = -steps * WHEEL;
                 app.panel.scroll_by(by, &app.engine.settings, true, now);
+                // Something else lies under the pointer now.
+                if app.grip.is_none() {
+                    let (at, scale) = (mouse(), app.scale());
+                    let point = [0, 1].map(|side| (at[side] - app.shown[side]) as f32 / scale);
+                    app.panel.point(Some(point), &app.engine.settings, now);
+                }
             });
             animate(window);
             write_trace();
@@ -953,10 +980,8 @@ unsafe extern "system" fn procedure(
             _ => {}
         },
         WM_HOTKEY => hide_or_show(window),
-        WM_DPICHANGED => {
-            with_app(|app| app.dpi = (wparam.0 as u32 & 0xFFFF).max(96));
-            animate(window);
-        }
+        // The next painting asks for the new scale.
+        WM_DPICHANGED => animate(window),
         WM_DESTROY => {
             tray(window, false);
             // SAFETY: only ends the message loop.

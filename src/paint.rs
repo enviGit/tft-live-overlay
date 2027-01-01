@@ -2,7 +2,7 @@
 //! all of it, so the graphics card is left to the game, and nothing runs
 //! between two pictures.
 
-use std::{cell::RefCell, collections::HashMap, ffi::c_void};
+use std::{cell::{Cell, RefCell}, collections::HashMap, ffi::c_void};
 
 use windows::{
     Foundation::Numerics::{Matrix3x2, Vector2},
@@ -358,11 +358,20 @@ thread_local! {
     static PAINTER: RefCell<Option<Painter>> = const { RefCell::new(None) };
     /// Icons of champions and items by id.
     static ICONS: RefCell<Icons> = RefCell::new(Icons::new());
+    static ICON_AGE: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Hands over icons for the next pictures.
 pub fn add_icons(icons: Icons) {
+    if !icons.is_empty() {
+        ICON_AGE.set(ICON_AGE.get() + 1);
+    }
     ICONS.with_borrow_mut(|known| known.extend(icons));
+}
+
+/// Changes whenever icons come in, as everything painted before lacks them.
+pub fn icon_age() -> u32 {
+    ICON_AGE.get()
 }
 
 pub fn with_icons<T>(action: impl FnOnce(&Icons) -> T) -> T {

@@ -156,10 +156,10 @@ fn download(archive: &Archive, work: &Path) -> Option<()> {
     // Part of Windows since 10 version 1803, so nothing is shipped to unpack.
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let status = Command::new(Path::new(&system).join("System32").join("tar.exe"))
-        .arg("-xf")
-        .arg(&zip)
-        .arg("-C")
-        .arg(work)
+        // It reads names with other letters than English ones in its own way, so
+        // it gets no path at all.
+        .args(["-xf", "update.zip"])
+        .current_dir(work)
         .creation_flags(CREATE_NO_WINDOW)
         .status();
     (status.ok()?.success() && work.join(PROGRAM).is_file()).then_some(())
@@ -170,7 +170,9 @@ fn replace(exe: &Path, new: &Path) -> Option<()> {
     let old = exe.with_extension("old");
     let _ = fs::remove_file(&old);
     fs::rename(exe, &old).ok()?;
-    if fs::copy(new, exe).is_err() {
+    // A renamed file is there as a whole or not at all.
+    let done = fs::rename(new, exe).or_else(|_| fs::copy(new, exe).map(drop));
+    if done.is_err() {
         // Back to the version that works.
         let _ = fs::remove_file(exe);
         let _ = fs::rename(&old, exe);

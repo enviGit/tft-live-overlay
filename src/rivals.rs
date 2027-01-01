@@ -83,16 +83,18 @@ pub struct Partner {
 
 impl Partner {
     /// Takes the partner out of the list as soon as it is clear who it is.
-    pub fn take_out(&mut self, own_hp: i64, others: &mut Vec<Player>) {
+    pub fn take_out(&mut self, own_hp: i64, others: &mut Vec<Player>) -> Option<Player> {
         let same = others.iter().filter(|other| other.hp == own_hp);
         let same: Vec<String> = same.map(|other| other.name.clone()).collect();
         match &mut self.maybe {
             Some(maybe) => maybe.retain(|name| same.contains(name)),
             None => self.maybe = Some(same),
         }
-        if let Some([partner]) = self.maybe.as_deref() {
-            others.retain(|other| other.name != *partner);
-        }
+        let Some([partner]) = self.maybe.as_deref() else {
+            return None;
+        };
+        let at = others.iter().position(|other| other.name == *partner)?;
+        Some(others.remove(at))
     }
 }
 
@@ -167,9 +169,10 @@ pub fn compare(
                 // Whoever wears the items does the damage.
                 Some((names.by_id(&unit.id)?, 1 + 3 * unit.worn() as u32))
             });
-            let known = player.units.iter().filter_map(|unit| {
-                Some((names.by_id(&unit.id)?, unit.worn(), unit.stars.into()))
-            });
+            let known = player
+                .units
+                .iter()
+                .filter_map(|unit| Some((names.by_id(&unit.id)?, unit.worn(), unit.stars.into())));
             let known: Vec<_> = known.collect();
             let strong = strongest(&player.units, names);
             let first = strong.first().map(|(at, _)| *at);
@@ -389,7 +392,10 @@ mod tests {
         assert_eq!(strong.units[0], (of("Ahri").unwrap(), 3));
         assert_eq!(strong.units.len(), if first == "Ahri" { 1 } else { 2 });
         let weak = found.iter().find(|one| one.name == "weak").unwrap();
-        assert_eq!((weak.carry, &*weak.units), (of("Elise"), &[(of("Elise").unwrap(), 1)][..]));
+        assert_eq!(
+            (weak.carry, &*weak.units),
+            (of("Elise"), &[(of("Elise").unwrap(), 1)][..])
+        );
         let order: Vec<&str> = found.iter().map(|rival| &*rival.name).collect();
         assert_eq!(order, ["strong", "weak"]);
         assert!(found[0].chance < 50 && found[1].chance > 50);

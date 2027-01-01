@@ -261,9 +261,20 @@ pub const PLACES: usize = 3;
 /// nobody. The radiant ones begin the same way.
 const GLOVES: &str = "DA_ThiefsGloves";
 
+/// Whether an item takes all places of a champion.
+pub fn is_gloves(id: &str) -> bool {
+    id.starts_with(GLOVES)
+}
+
+/// How many more champions the worn items allow on the board.
+pub fn extra_places(units: &[Unit]) -> usize {
+    let items = units.iter().flat_map(|unit| &unit.items);
+    items.filter(|id| id.starts_with("DA_Tacticians")).count()
+}
+
 impl Unit {
     pub fn has_gloves(&self) -> bool {
-        self.items.iter().any(|id| id.starts_with(GLOVES))
+        self.items.iter().any(|id| is_gloves(id))
     }
 
     /// How many places for items are taken.
@@ -442,7 +453,7 @@ fn units(player: &Value) -> Vec<Unit> {
                     .collect(),
             };
             if unit.has_gloves() {
-                unit.items.retain(|id| id.starts_with(GLOVES));
+                unit.items.retain(|id| is_gloves(id));
             }
             Some(unit)
         })
