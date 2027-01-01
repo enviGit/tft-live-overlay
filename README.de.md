@@ -75,7 +75,7 @@ Braucht 64-Bit-Windows 10 oder 11, zum Lesen hinter dem Fenster mindestens Versi
 
 **F8** versteckt und zeigt alles.
 
-Verkaufst du mit einer anderen Taste als E? Wähle sie in den Einstellungen, dann bemerkt das Programm Verkäufe sofort. Es achtet nur auf diese eine Taste, während eines Matches.
+Die Taste zum Verkaufen übernimmt das Programm aus den Tastenbelegungen des Spiels, so bemerkt es Verkäufe sofort. Du kannst sie auch in den Einstellungen wählen. Es achtet nur auf diese eine Taste, während eines Matches.
 
 ## Stand
 

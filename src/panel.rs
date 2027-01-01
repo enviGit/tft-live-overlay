@@ -627,7 +627,7 @@ mod tests {
             })
         };
         assert_eq!(shown(&panel), None);
-        panel.point(Some([60.0, place(Action::Fold)[1]]), &settings, now);
+        panel.point(Some([200.0, place(Action::Fold)[1]]), &settings, now);
         assert_eq!(shown(&panel), None);
         for (at, words) in ["First", "Second"].into_iter().enumerate() {
             let sign = place(Action::Explain(at));

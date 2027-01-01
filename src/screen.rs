@@ -596,9 +596,7 @@ impl Eyes {
     /// Whether the player seems to buy or to roll, so that quick looks at the
     /// shop are worth their price.
     pub fn is_busy(&self) -> bool {
-        self.clear == Some(true)
-            && self.away == 0
-            && self.glance.is_busy(Instant::now(), BUSY)
+        self.clear == Some(true) && self.away == 0 && self.glance.is_busy(Instant::now(), BUSY)
     }
 
     /// Looks at the shop and the gold only.

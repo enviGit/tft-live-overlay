@@ -75,7 +75,7 @@ Richiede Windows 10 o 11 a 64 bit; per leggere dietro il pannello serve la versi
 
 **F8** nasconde e mostra tutto.
 
-Vendi con un tasto diverso da E? Sceglilo nelle impostazioni e il programma noterà subito le vendite. Guarda solo questo tasto, durante la partita.
+Il programma prende il tasto di vendita dalle scorciatoie del gioco, quindi nota subito le vendite. Puoi anche sceglierlo nelle impostazioni. Guarda solo questo tasto, durante la partita.
 
 ## Stato
 

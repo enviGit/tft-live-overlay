@@ -75,7 +75,7 @@ Nécessite Windows 10 ou 11 en 64 bits ; pour lire derrière le panneau, la vers
 
 **F8** cache et montre tout.
 
-Vous vendez avec une autre touche que E ? Choisissez-la dans les réglages et le programme verra les ventes aussitôt. Il ne regarde que cette touche, pendant la partie.
+Le programme reprend la touche de vente des raccourcis du jeu et voit donc les ventes aussitôt. Vous pouvez aussi la choisir dans les réglages. Il ne regarde que cette touche, pendant la partie.
 
 ## État
 

@@ -75,7 +75,7 @@ Necesita Windows 10 u 11 de 64 bits; para leer detrás del panel, la versión 20
 
 **F8** oculta y muestra todo.
 
-¿Vendes con otra tecla que no sea la E? Elígela en los ajustes y el programa verá las ventas al instante. Solo mira esa tecla, durante la partida.
+El programa toma la tecla de venta de los atajos del juego, así que ve las ventas al instante. También puedes elegirla en los ajustes. Solo mira esa tecla, durante la partida.
 
 ## Estado
 

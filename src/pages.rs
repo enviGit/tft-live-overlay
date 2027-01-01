@@ -1315,8 +1315,12 @@ impl Pages<'_> {
             self.switch(tr("Augment and item grades"), Switch::Augments),
         ]);
         let risk = [
-            tr("What to buy, build and roll for, and who is ahead. Riot's rules do not allow this to other programs, so it is off until you switch it on."),
-            tr("For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent."),
+            tr(
+                "What to buy, build and roll for, and who is ahead. Riot's rules do not allow this to other programs, so it is off until you switch it on.",
+            ),
+            tr(
+                "For the lobby, the names of the other players go to tactics.tools, which has their public profiles. Nothing else about a match is ever sent.",
+            ),
         ];
         body.heading_with(tr("At your own risk"), risk.join("\n\n"));
         body.card(&[
@@ -1399,7 +1403,9 @@ impl Pages<'_> {
                 .lead(Lead::Sign(sign::BOOK, PURPLE))
                 .trail(Trail::Text(patch.to_string()));
             if engine.is_dated {
-                row = row.sub(tr("Names and numbers in this program are from an older patch"));
+                row = row.sub(tr(
+                    "Names and numbers in this program are from an older patch",
+                ));
             }
             rows.push(row);
         }

@@ -75,7 +75,7 @@ Needs 64-bit Windows 10 or 11; reading behind the panel needs version 2004 or ne
 
 **F8** hides and shows everything.
 
-Do you sell with a key other than E? Choose it in the settings, so that the program notices sales at once. It looks at this one key only, during a match.
+The program takes the key that sells from the hotkeys of the game, so it notices sales at once. You can also choose the key in the settings. It looks at this one key only, during a match.
 
 ## Status
 

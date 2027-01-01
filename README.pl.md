@@ -75,7 +75,7 @@ Wymaga 64-bitowego Windows 10 lub 11, a czytanie pod okienkiem wersji 2004 lub n
 
 **F8** chowa i pokazuje wszystko.
 
-Sprzedajesz innym klawiszem niż E? Wybierz go w ustawieniach, a program od razu zauważy sprzedaż. Sprawdza tylko ten jeden klawisz, w trakcie meczu.
+Klawisz sprzedaży program bierze z ustawień gry, więc od razu zauważa sprzedaż. Możesz go też wybrać w ustawieniach programu. Sprawdza tylko ten jeden klawisz, w trakcie meczu.
 
 ## Stan prac
 

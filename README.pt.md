@@ -75,7 +75,7 @@ Precisa do Windows 10 ou 11 de 64 bits; para ler atrás do painel, versão 2004 
 
 **F8** esconde e mostra tudo.
 
-Você vende com outra tecla que não seja E? Escolha-a nas configurações e o programa percebe as vendas na hora. Ele só olha para essa tecla, durante a partida.
+O programa usa a tecla de venda dos atalhos do jogo, por isso percebe as vendas na hora. Você também pode escolhê-la nas configurações. Ele só olha para essa tecla, durante a partida.
 
 ## Situação
 
