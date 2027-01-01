@@ -53,6 +53,7 @@ pub mod sign {
     pub const SAVE: char = '\u{e8c7}';
     pub const STAR: char = '\u{e734}';
     pub const STARRED: char = '\u{e735}';
+    pub const UNLOCK: char = '\u{e785}';
     pub const UP: char = '\u{e70e}';
 }
 
