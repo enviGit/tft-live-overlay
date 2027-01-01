@@ -1067,7 +1067,8 @@ mod tests {
             ("K'Sante", 1),
             ("Leona", 1),
         ];
-        let ksante = at(&game, "K'Sante");
+        // One of the other tanks makes way, never Kennen.
+        let tanks = ["K'Sante", "Leona"].map(|name| at(&game, name));
         field(&mut game, &team);
         game.level = 5;
         game.gold = 50;
@@ -1077,7 +1078,10 @@ mod tests {
             let found = game.facts().swaps(None);
             found.iter().map(|one| (one.out, one.new)).collect()
         };
-        assert_eq!(outs(&game), [(Some(ksante), aurora)]);
+        let [(Some(out), new)] = outs(&game)[..] else {
+            panic!("{:?}", outs(&game))
+        };
+        assert!(tanks.contains(&out) && new == aurora);
         // Two of them collect nothing, so Kennen may go.
         game.units.remove(0);
         game.level = 4;

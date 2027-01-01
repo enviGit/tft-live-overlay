@@ -213,10 +213,15 @@ impl Facts<'_> {
         })
     }
 
+    /// Whether the shop never offers a champion yet.
+    fn is_locked(&self, champion: usize) -> bool {
+        self.names.champions[champion].unlock.is_some() && !self.hand.is_unlocked(champion)
+    }
+
     /// Champions that still need copies, with the stars to reach. The most
     /// important one first: three stars that are close for an expensive one,
     /// then the carry and those with the most items, and at last those that only
-    /// a high level brings.
+    /// a high level brings. Nobody rolls for a locked one.
     fn goals(&self, comp: &Comp) -> Vec<(usize, u8)> {
         let champions = &self.names.champions;
         let planned = comp.board.iter().filter_map(|spot| {
@@ -246,7 +251,8 @@ impl Facts<'_> {
         found.sort_unstable_by(|a, b| b.cmp(a));
         let mut all: Vec<(usize, u8)> = Vec::new();
         for ((.., champion), stars) in found {
-            if all.iter().all(|(other, _)| *other != champion) {
+            let is_new = all.iter().all(|(other, _)| *other != champion);
+            if is_new && !self.is_locked(champion) {
                 all.push((champion, stars));
             }
         }
@@ -1038,6 +1044,26 @@ mod tests {
         // There is nothing above the last level.
         (game.level, game.gold) = (10, 90);
         assert_eq!(game.facts().money(&comp), None);
+    }
+
+    /// The shop cannot offer Vayne before she is unlocked.
+    #[test]
+    fn nobody_rolls_for_a_locked_champion() {
+        let mut game = Game::new();
+        let comp = game.comp("reroll3");
+        let shop = game.cards(["Vayne", "Zoe", "Lux", "Swain", "Sett"]);
+        let Card::Champion(vayne) = shop[0] else {
+            panic!("no Vayne")
+        };
+        for spot in comp.board.iter().filter(|spot| spot.champion != vayne) {
+            game.field(spot.champion, 3, &[]);
+        }
+        (game.level, game.gold) = (8, 70);
+        assert!(aims(&game, &comp).is_empty());
+        let found = game.facts().money(&comp);
+        assert!(matches!(found, Some(Money::Push { done: true, .. })));
+        game.hand.see_shop(shop);
+        assert_eq!(aims(&game, &comp), [(vayne, 2, 3)]);
     }
 
     /// Without a hurry the 2 XP of a round are not bought.
