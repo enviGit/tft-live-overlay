@@ -135,16 +135,16 @@ impl Pages<'_> {
         steps.extend(view.swaps.iter().map(|one| self.fielding(one)));
         if let Some((level, price)) = view.level {
             let missing = price.saturating_sub(engine.live.gold.unwrap_or(price));
-            let (urgency, sub) = if missing > 0 {
+            let (urgency, color, sub) = if missing > 0 {
                 let sub = fill("{missing} gold missing", &[("missing", &missing)]);
-                (Urgency::Later, sub)
+                (Urgency::Later, SECOND, sub)
             } else {
-                (Urgency::Gold, tr("As planned").into())
+                (Urgency::Gold, WHITE, tr("As planned").into())
             };
             let row = Row::new(fill("Go to level {level}", &[("level", &level)]))
                 .sub(sub)
                 .lead(Lead::Sign(sign::LEVEL, BLUE))
-                .trail(Trail::Value(gold(price), WHITE));
+                .trail(Trail::Value(gold(price), color));
             steps.push(Step::plain(urgency, row));
         }
         match &view.money {
@@ -374,8 +374,9 @@ impl Pages<'_> {
             let steps = self.steps().into_iter().take(FEW).enumerate();
             let mut rows: Vec<Row> = steps
                 .map(|(at, step)| match (at, step.urgency) {
-                    (_, Urgency::Later) | (1.., _) => step.short,
-                    _ => step.short.first(),
+                    (_, Urgency::Later) => step.short.color(SECOND),
+                    (0, _) => step.short.first(),
+                    _ => step.short,
                 })
                 .collect();
             if rows.is_empty() {

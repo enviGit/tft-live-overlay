@@ -201,6 +201,12 @@ impl App {
         }
     }
 
+    /// Where a window of this size stands.
+    fn stand(&self, size: [i32; 2], monitor: &RECT) -> [i32; 2] {
+        let [x, y] = self.place;
+        fit([x + self.lean(size[0]), y], size, monitor)
+    }
+
     /// Takes the place where the panel stands now for the one it belongs to.
     fn settle(&mut self) {
         let width = in_pixels(self.panel.size(), self.scale())[0];
@@ -227,8 +233,7 @@ impl App {
         let turning = self.panel.moving(now);
         let frame = self.panel.frame(&self.engine.settings, now);
         let size = in_pixels(frame.size, scale);
-        let [x, y] = self.place;
-        self.shown = fit([x + self.lean(size[0]), y], size, &monitor);
+        self.shown = self.stand(size, &monitor);
         let new = (frame, self.shown, scale);
         if self.painted.as_ref() != Some(&new) && self.put(window, &new.0, size, scale).is_some() {
             self.painted = Some(new);
@@ -359,15 +364,17 @@ impl App {
     /// The panel in numbers, for tests: every place to click on the screen.
     fn trace(&self) -> Value {
         let scale = self.scale();
-        let [left, top] = self.shown;
+        // Where it stands once nothing moves any more.
+        let size = in_pixels(self.panel.size(), scale);
+        let [left, top] = self.stand(size, &monitor(self.place));
         let zones = self.panel.places().into_iter().map(|(action, [x, y])| {
             let at = |side: f32, start: i32| start + (side * scale) as i32;
             json!([format!("{action:?}"), at(x, left), at(y, top)])
         });
         json!({
             "screen": format!("{:?}", self.panel.screen),
-            "size": self.panel.size().map(|side| (side * scale).ceil()),
-            "place": self.shown,
+            "size": size,
+            "place": [left, top],
             "scrolls": self.panel.can_scroll(),
             "seen": self.panel.is_seen,
             "steps": titles(&self.engine),

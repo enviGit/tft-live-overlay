@@ -832,6 +832,15 @@ try {
     Show-InPictures $true; Save-Panel "duo"
     Push "Open(Lobby)"; Save-Panel "lobby"; Save-Scrolled "lobby-2"; Push "Back"
     Push "EveryRival"; Save-Scrolled "duo-2"; Save-Scrolled "duo-3"
+    # A fight, and the carousel after it. The compact view has the warning too.
+    Push "Open(Settings)"; Push "View(1)"; Push "Back"; Save-Panel "duo-compact"
+    Set-Round "4-3"; Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::PlanningDeparture]"
+    Expect "components before the carousel" { param($s) $s.phase -eq "Combat" -and $s.round -eq "4-3" -and $s.panel.steps -contains "From the next carousel" }
+    Push "Open(Settings)"; Push "View(0)"; Push "Back"; Save-Panel "fight"
+    Write-Log "Scheduled phase garbage collection / Phase[ETFTPhaseType::CombatDeparture]"; Set-Round "4-4"
+    Expect "components from the carousel first" { param($s) $s.phase -eq "Planning" -and $s.round -eq "4-4" -and $s.panel.steps[0] -eq "From the carousel" }
+    Save-Panel "carousel"; Set-Round "4-5"
+    Expect "no carousel any more" { param($s) $s.round -eq "4-5" -and $s.panel.steps -notcontains "From the carousel" }
     Push "Open(Settings)"; Push "Open(Regions)"; Save-Panel "regions"; Push "Region(None)"
     Expect "back in the settings" { param($s) $s.panel.screen -eq "Settings" }
     Push "Open(Regions)"; Push "Region(Some(1))"; Expect "EUNE again" { param($s) $s.home -eq "eune" }
